@@ -30,12 +30,12 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                    <MapPin className="h-3 w-3" />
+                    <MapPin className="h-3 w-3 shrink-0" />
                     <span className="truncate">{resort.region || 'Mountain'}</span>
                   </div>
-                  <h3 className="mt-1 truncate font-display text-base font-bold text-ink">{resort.name}</h3>
+                  <h3 className="mt-1 font-display text-base font-bold leading-snug text-ink">{resort.name}</h3>
                 </div>
                 {isBest && (
                   <span
