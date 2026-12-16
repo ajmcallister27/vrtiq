@@ -1,6 +1,24 @@
 apply plugin: 'com.android.application'
 
+// Release signing is read from environment variables or ~/.gradle/gradle.properties.
+// Never commit the keystore or its passwords. See STORE_GUIDE.md.
+def vrtiqReleaseKeystore = System.getenv('VRTIQ_ANDROID_KEYSTORE') ?: findProperty('VRTIQ_ANDROID_KEYSTORE')
+def vrtiqReleaseStorePassword = System.getenv('VRTIQ_ANDROID_KEYSTORE_PASSWORD') ?: findProperty('VRTIQ_ANDROID_KEYSTORE_PASSWORD')
+def vrtiqReleaseKeyAlias = System.getenv('VRTIQ_ANDROID_KEY_ALIAS') ?: findProperty('VRTIQ_ANDROID_KEY_ALIAS')
+def vrtiqReleaseKeyPassword = System.getenv('VRTIQ_ANDROID_KEY_PASSWORD') ?: findProperty('VRTIQ_ANDROID_KEY_PASSWORD')
+def hasVrtiqReleaseKeystore = vrtiqReleaseKeystore && file(vrtiqReleaseKeystore).exists()
+
 android {
+    signingConfigs {
+        release {
+            if (hasVrtiqReleaseKeystore) {
+                storeFile file(vrtiqReleaseKeystore)
+                storePassword vrtiqReleaseStorePassword
+                keyAlias vrtiqReleaseKeyAlias
+                keyPassword vrtiqReleaseKeyPassword
+            }
+        }
+    }
     namespace = "com.vrtiq.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -8,7 +26,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -20,6 +38,9 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasVrtiqReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

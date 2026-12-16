@@ -10,14 +10,31 @@ import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { get } from './lib/db.js';
+import { createVoiceService } from './lib/voice.js';
 
-export function createApp({ db, jwtSecret, serveStatic = true, snowFetch = null, geocodeFetch = null } = {}) {
+export function createApp({
+  db,
+  jwtSecret,
+  serveStatic = true,
+  snowFetch = null,
+  geocodeFetch = null,
+  elevenLabsFetch = null,
+  elevenLabsApiKey = process.env.ELEVENLABS_API_KEY || '',
+  elevenLabsModelId = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4_turbo',
+  elevenLabsApiBaseUrl = process.env.ELEVENLABS_API_BASE_URL || 'https://api.elevenlabs.io',
+} = {}) {
   if (!db) throw new Error('createApp requires a database connection.');
   const app = express();
   app.locals.db = db;
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
   app.locals.snowFetch = snowFetch;
   app.locals.geocodeFetch = geocodeFetch;
+  app.locals.voiceService = createVoiceService({
+    apiKey: elevenLabsApiKey,
+    modelId: elevenLabsModelId,
+    apiBaseUrl: elevenLabsApiBaseUrl,
+    fetchImpl: elevenLabsFetch,
+  });
   const isLibsql = db.dialect === 'libsql';
   const isRemoteLibsql = isLibsql && typeof db.target === 'string' && /^(https?|libsql|wss?):/i.test(db.target);
   const databaseInfo = {
@@ -37,9 +54,14 @@ export function createApp({ db, jwtSecret, serveStatic = true, snowFetch = null,
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
+  const isAlwaysAllowedOrigin = (origin) => (
+    /^https:\/\/([a-z0-9-]+\.)?vrtiq\.com$/i.test(origin)
+    || /^(capacitor|ionic):\/\/localhost$/i.test(origin)
+    || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  );
   app.use(cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.length === 0 || isAlwaysAllowedOrigin(origin) || allowedOrigins.includes(origin)) {
         callback(null, true);
         return;
       }

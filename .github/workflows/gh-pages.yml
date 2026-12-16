@@ -1,7 +1,7 @@
-# Builds the vrtIQ frontend and deploys it to GitHub Pages on every push to master.
-# The site is served at https://vrtiq.com and calls the Render API through
-# VITE_API_BASE_URL (https://vrtiq.onrender.com/api/v1).
-name: Deploy static content to Pages
+# Deploys the vrtIQ landing page to GitHub Pages at https://vrtiq.com.
+# The app moved to https://app.vrtiq.com and is served by the Render web
+# service from backend/dist (same origin as the /api/v1 routes).
+name: Deploy landing page to Pages
 
 on:
   push:
@@ -26,25 +26,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Set up Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: '24.22.1'
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: |
-          npm run build
-          cp dist/index.html dist/404.html
-        env:
-          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+      - name: Add landing fallback page
+        run: cp landing/index.html landing/404.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Upload artifact
+      - name: Upload landing site
         uses: actions/upload-pages-artifact@v4
         with:
-          path: './dist'
+          path: './landing'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

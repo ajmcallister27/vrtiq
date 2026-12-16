@@ -5,6 +5,9 @@
 export const VOICE_URI_KEY = 'vrtiq_voice_uri';
 export const VOICE_NAME_KEY = 'vrtiq_voice_name';
 export const VOICE_LANG_KEY = 'vrtiq_voice_lang';
+export const VOICE_PROVIDER_KEY = 'vrtiq_voice_provider';
+export const VOICE_ID_KEY = 'vrtiq_voice_id';
+export const ELEVEN_VOICE_PREFIX = 'elevenlabs:';
 
 const NATURAL_PATTERN = /natural|neural|enhanced|premium|siri/i;
 const PREMIUM_NAME_PATTERN = /aria|guy|jenny|ava|andrew|emma|brian|sonia|ryan|libby|samantha|alex|karen|daniel|moira|tessa|zoe/i;
@@ -72,15 +75,47 @@ export function sortVoicesForPicker(voices) {
   });
 }
 
+export function elevenVoiceKey(id) {
+  return id ? `${ELEVEN_VOICE_PREFIX}${id}` : '';
+}
+
+export function isElevenVoiceKey(key) {
+  return typeof key === 'string' && key.startsWith(ELEVEN_VOICE_PREFIX);
+}
+
+export function elevenVoiceIdFromKey(key) {
+  return isElevenVoiceKey(key) ? key.slice(ELEVEN_VOICE_PREFIX.length) : '';
+}
+
+export function elevenVoiceOptionLabel(voice) {
+  if (!voice) return '';
+  const description = String(voice.description || '').trim();
+  return description ? `${voice.name} — ${description}` : String(voice.name || '');
+}
+
 export function readVoicePreference() {
-  return {
-    uri: safeGet(VOICE_URI_KEY) || '',
-    name: safeGet(VOICE_NAME_KEY) || '',
-    lang: safeGet(VOICE_LANG_KEY) || '',
-  };
+  const uri = safeGet(VOICE_URI_KEY) || '';
+  const id = safeGet(VOICE_ID_KEY) || '';
+  const name = safeGet(VOICE_NAME_KEY) || '';
+  const lang = safeGet(VOICE_LANG_KEY) || '';
+  const savedProvider = safeGet(VOICE_PROVIDER_KEY) || '';
+  let provider = savedProvider === 'elevenlabs' || savedProvider === 'browser' ? savedProvider : '';
+  if (!provider && (uri || name || id)) provider = 'browser';
+  return { provider, id: provider === 'elevenlabs' ? id : '', uri, name, lang };
 }
 
 export function writeVoicePreference(voice) {
+  if (!voice) return;
+  const provider = voice.provider === 'elevenlabs' || (voice.id && !voice.voiceURI) ? 'elevenlabs' : 'browser';
+  safeSet(VOICE_PROVIDER_KEY, provider);
+  if (provider === 'elevenlabs') {
+    safeSet(VOICE_ID_KEY, voice.id || '');
+    safeSet(VOICE_NAME_KEY, voice.name || '');
+    safeSet(VOICE_URI_KEY, '');
+    safeSet(VOICE_LANG_KEY, '');
+    return;
+  }
+  safeSet(VOICE_ID_KEY, '');
   safeSet(VOICE_URI_KEY, voiceKey(voice));
   safeSet(VOICE_NAME_KEY, voice?.name || '');
   safeSet(VOICE_LANG_KEY, voice?.lang || '');

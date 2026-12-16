@@ -68,6 +68,46 @@ export async function request(path, { method = 'GET', body, query, headers = {},
   return data;
 }
 
+async function requestAudio(path, { body, timeoutMs = 16000, signal } = {}) {
+  if (isOfflineNow()) throw new OfflineError();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const handleAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', handleAbort, { once: true });
+  }
+  let response;
+  try {
+    response = await fetch(buildUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new OfflineError('The voice request timed out.');
+    if (isOfflineNow() || error instanceof TypeError) throw new OfflineError('Could not reach the voice service.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', handleAbort);
+  }
+  if (!response.ok) {
+    let data = null;
+    let message = 'Voice audio failed.';
+    try {
+      const text = await response.text();
+      if (text) {
+        try { data = JSON.parse(text); } catch { data = { error: text }; }
+        message = data?.error || data?.message || message;
+      }
+    } catch { /* ignore */ }
+    throw new ApiError(message, response.status, data);
+  }
+  return response.blob();
+}
+
 export const api = {
   request,
   auth: {
@@ -84,6 +124,13 @@ export const api = {
   },
   routing: {
     recommend: (payload) => request('/routing/recommend', { method: 'POST', body: payload, auth: false }),
+  },
+  voice: {
+    config: () => request('/voice/config', { auth: false, timeoutMs: 8000 }),
+    speak: ({ text, voiceId }, options = {}) => requestAudio('/voice/speak', {
+      body: { text, voice_id: voiceId },
+      ...options,
+    }),
   },
   admin: {
     resorts: () => request('/admin/resorts'),

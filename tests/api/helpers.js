@@ -6,7 +6,7 @@ import { openDatabase } from '../../backend/server/lib/db.js';
 import { seedDatabase, SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { createApp } from '../../backend/server/app.js';
 
-export async function createFixture({ now = new Date(), snowFetch = null, geocodeFetch = null } = {}) {
+export async function createFixture({ now = new Date(), snowFetch = null, geocodeFetch = null, elevenLabsFetch = null, elevenLabsApiKey = undefined, elevenLabsModelId = undefined } = {}) {
   let db;
   let tempDir = null;
   if (process.env.VRTIQ_TEST_DB_CLIENT === 'libsql') {
@@ -16,7 +16,16 @@ export async function createFixture({ now = new Date(), snowFetch = null, geocod
     db = await openDatabase({ filename: ':memory:' });
   }
   await seedDatabase(db, { now });
-  const app = createApp({ db, jwtSecret: 'test-secret', serveStatic: false, snowFetch, geocodeFetch });
+  const app = createApp({
+    db,
+    jwtSecret: 'test-secret',
+    serveStatic: false,
+    snowFetch,
+    geocodeFetch,
+    elevenLabsFetch,
+    ...(elevenLabsApiKey !== undefined ? { elevenLabsApiKey } : {}),
+    ...(elevenLabsModelId !== undefined ? { elevenLabsModelId } : {}),
+  });
   const close = async () => {
     try {
       if (typeof db.close === 'function') await db.close();

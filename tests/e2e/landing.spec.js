@@ -1,0 +1,191 @@
+import { test, expect } from '@playwright/test';
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const landingRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../landing');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.json': 'application/json',
+};
+
+let server;
+let baseUrl;
+
+test.beforeAll(async () => {
+  server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      let pathname = decodeURIComponent(url.pathname);
+      if (pathname === '/') pathname = '/index.html';
+      const filePath = path.resolve(landingRoot, `.${pathname}`);
+      if (!filePath.startsWith(landingRoot)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+      }
+      const body = await fs.readFile(filePath);
+      res.writeHead(200, { 'content-type': MIME[path.extname(filePath)] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      try {
+        // GitHub Pages serves the landing 404.html (a copy of index.html) for unknown paths.
+        const fallback = await fs.readFile(path.join(landingRoot, 'index.html'));
+        res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(fallback);
+      } catch {
+        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.end('Not found');
+      }
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+test.afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+const SUMMARY = {
+  generated_at: '2026-12-16T23:30:00.000Z',
+  best_pick_resort_id: 'alpental',
+  resorts: [
+    {
+      id: 'alpental',
+      name: 'Alpental',
+      avg_wait_minutes: 12,
+      open_lifts_count: 4,
+      total_lifts_count: 5,
+      new_snow_24h_inches: 6,
+      best_lift: { id: 'armstrong-express', name: 'Armstrong Express', wait_minutes: 9, data_mode: 'live' },
+      updated_at: '2026-12-16T23:29:50.000Z',
+    },
+    {
+      id: 'snoqualmie-west',
+      name: 'Summit at Snoqualmie-West',
+      avg_wait_minutes: null,
+      open_lifts_count: 0,
+      total_lifts_count: 5,
+      new_snow_24h_inches: 1.5,
+      best_lift: null,
+      updated_at: '2026-12-16T23:29:50.000Z',
+    },
+  ],
+};
+
+test('landing page shows lift-line photos, app screenshots, live data, and the app link', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  let summaryCalls = 0;
+  await page.route('**/api/v1/widget/summary', async (route) => {
+    summaryCalls += 1;
+    await route.fulfill({ json: SUMMARY });
+  });
+
+  await page.goto(`${baseUrl}/`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('20-minute line');
+  await expect(page.getByTestId('landing-open-app')).toHaveAttribute('href', 'https://app.vrtiq.com/');
+  await expect(page.getByTestId('landing-open-app')).toContainText('Open vrtIQ free');
+  await expect(page.getByTestId('landing-open-app-bottom')).toHaveAttribute('href', 'https://app.vrtiq.com/');
+  await expect(page.getByTestId('landing-nav-open-app')).toHaveAttribute('href', 'https://app.vrtiq.com/');
+  await expect(page.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy.html');
+
+  // Lift-line photos and real app screenshots all load.
+  const images = await page.locator('img').evaluateAll((nodes) => nodes.map((img) => ({
+    src: img.getAttribute('src'),
+    complete: img.complete,
+    width: img.naturalWidth,
+    alt: img.getAttribute('alt') || '',
+  })));
+  for (const src of ['/assets/lift-line-hero.webp', '/assets/lift-line-crowd.webp', '/assets/app-board-wide.webp', '/assets/app-board-phone.webp', '/assets/app-glance-phone.webp', '/assets/app-voice-panel.webp']) {
+    expect(images.some((image) => image.src === src)).toBe(true);
+  }
+  await page.locator('footer').scrollIntoViewIfNeeded();
+  await expect.poll(async () => page.locator('img').evaluateAll((nodes) => nodes.every((img) => img.complete && img.naturalWidth > 0))).toBe(true);
+  const crowdAlt = images.find((image) => image.src === '/assets/lift-line-crowd.webp').alt;
+  expect(crowdAlt).toMatch(/ski|snowboard|lift line/i);
+
+  // Live data cards show open and closed mountains with honest values.
+  await expect(page.getByTestId('landing-live-resort')).toHaveCount(2);
+  const cards = page.getByTestId('landing-live-resort');
+  await expect(cards.nth(0)).toContainText('Alpental');
+  await expect(cards.nth(0)).toContainText('Best pick now');
+  await expect(cards.nth(0)).toContainText('Open now');
+  await expect(cards.nth(0)).toContainText('12 min');
+  await expect(cards.nth(0)).toContainText('4 of 5');
+  await expect(cards.nth(0)).toContainText('6 in');
+  await expect(cards.nth(0)).toContainText('Best right now: Armstrong Express · 9 min');
+  await expect(cards.nth(1)).toContainText('Summit at Snoqualmie-West');
+  await expect(cards.nth(1)).toContainText('No open lifts');
+  await expect(cards.nth(1)).toContainText('0 of 5');
+  await expect(cards.nth(1)).toContainText('1.5 in');
+  await expect(page.getByTestId('landing-live-updated')).toContainText('Live · updated');
+  expect(summaryCalls).toBe(1);
+  await page.getByTestId('landing-live-refresh').click();
+  await expect.poll(() => summaryCalls).toBe(2);
+
+  // No uncaught script errors; the landing page does not register a service worker.
+  expect(pageErrors).toEqual([]);
+  const registrationCount = await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return 0;
+    return (await navigator.serviceWorker.getRegistrations()).length;
+  });
+  expect(registrationCount).toBe(0);
+});
+
+test('landing page fits phones and recovers when live data fails', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  let fail = true;
+  await page.route('**/api/v1/widget/summary', async (route) => {
+    if (fail) await route.abort();
+    else await route.fulfill({ json: SUMMARY });
+  });
+  await page.goto(`${baseUrl}/`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('20-minute line');
+  await expect(page.getByTestId('landing-open-app')).toBeVisible();
+  await expect(page.getByTestId('landing-live-error')).toContainText('Live data is taking a break right now');
+  await expect(page.getByTestId('landing-live-updated')).toContainText('offline');
+
+  fail = false;
+  await page.getByTestId('landing-live-retry').click();
+  await expect(page.getByTestId('landing-live-resort')).toHaveCount(2);
+  await expect(page.getByTestId('landing-live-updated')).toContainText('Live · updated');
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.getByTestId('landing-open-app-bottom').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('landing-open-app-bottom')).toBeVisible();
+  const overflowAfterScroll = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflowAfterScroll).toBeLessThanOrEqual(1);
+  await context.close();
+});
+
+test('old app paths on vrtiq.com redirect to app.vrtiq.com', async ({ page }) => {
+  await page.route('https://app.vrtiq.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>vrtIQ app</h1>' }));
+  await page.goto(`${baseUrl}/admin`);
+  await expect(page).toHaveURL('https://app.vrtiq.com/admin');
+  await expect(page.getByRole('heading', { name: 'vrtIQ app' })).toBeVisible();
+});
+
+test('privacy page is readable on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(`${baseUrl}/privacy.html`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
+  await expect(page.getByText('Effective December 16, 2026')).toBeVisible();
+  await expect(page.locator('main')).toContainText('Raw GPS coordinates');
+  await expect(page.locator('main').getByRole('link', { name: 'dev@vrtiq.app' })).toHaveAttribute('href', 'mailto:dev@vrtiq.app');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await context.close();
+});

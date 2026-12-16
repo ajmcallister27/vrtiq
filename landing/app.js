@@ -1,0 +1,165 @@
+(function () {
+  'use strict';
+
+  // Old bookmarks from when the app lived at vrtiq.com go to the app domain.
+  var appPaths = ['/admin', '/glance', '/login'];
+  if (appPaths.some(function (path) { return window.location.pathname === path || window.location.pathname.indexOf(path + '/') === 0; })) {
+    window.location.replace('https://app.vrtiq.com' + window.location.pathname + window.location.search + window.location.hash);
+    return;
+  }
+
+  var grid = document.querySelector('[data-testid="landing-live-grid"]');
+  var updated = document.querySelector('[data-testid="landing-live-updated"]');
+  var refreshButton = document.querySelector('[data-testid="landing-live-refresh"]');
+  if (!grid) return;
+
+  var meta = document.querySelector('meta[name="vrtiq-api-base"]');
+  var apiBase = String((meta && meta.content) || 'https://vrtiq.onrender.com/api/v1').replace(/\/+$/, '');
+  var REFRESH_MS = 60 * 1000;
+  var loading = false;
+  var timer = null;
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatWait(value) {
+    var wait = Number(value);
+    return Number.isFinite(wait) ? Math.round(wait) + ' min' : null;
+  }
+
+  function formatSnow(value) {
+    var snow = Number(value);
+    if (!Number.isFinite(snow)) return '—';
+    return (Math.abs(snow - Math.round(snow)) < 0.05 ? String(Math.round(snow)) : snow.toFixed(1)) + ' in';
+  }
+
+  function timeLabel(iso) {
+    var date = iso ? new Date(iso) : new Date();
+    if (Number.isNaN(date.getTime())) date = new Date();
+    try {
+      return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    } catch (error) {
+      return date.toISOString().slice(11, 16) + ' UTC';
+    }
+  }
+
+  function setUpdated(text) {
+    if (updated) updated.textContent = text;
+  }
+
+  function setLoading(isLoading) {
+    loading = isLoading;
+    if (refreshButton) {
+      refreshButton.disabled = isLoading;
+      refreshButton.classList.toggle('is-spinning', isLoading);
+    }
+  }
+
+  function resortCard(resort, bestPickId) {
+    var openCount = Number(resort.open_lifts_count) || 0;
+    var totalCount = Number(resort.total_lifts_count) || 0;
+    var hasOpen = openCount > 0;
+    var waitText = hasOpen ? formatWait(resort.avg_wait_minutes) : null;
+    var bestLift = resort.best_lift;
+    var bestWait = bestLift ? formatWait(bestLift.wait_minutes) : null;
+    var isBestPick = bestPickId && resort.id === bestPickId;
+    var snowText = formatSnow(resort.new_snow_24h_inches);
+    var statusClass = hasOpen ? 'status-open' : 'status-closed';
+    var statusText = hasOpen ? 'Open now' : 'No open lifts';
+    var waitValue = waitText
+      ? '<span class="wait-pill">' + escapeHtml(waitText) + '</span>'
+      : '<span class="wait-closed">No open lifts</span>';
+    var bestLine = bestLift && bestWait
+      ? 'Best right now: <strong>' + escapeHtml(bestLift.name) + '</strong> · ' + escapeHtml(bestWait)
+      : (hasOpen ? 'Live wait data is still settling. Open the app for the full board.' : 'No lift is open at this mountain right now.');
+
+    return ''
+      + '<article class="live-card' + (isBestPick ? ' live-card-best' : '') + '" data-testid="landing-live-resort">'
+      + '  <div class="live-card-head">'
+      + '    <div>'
+      + (isBestPick ? '      <span class="live-best-tag">Best pick now</span>' : '')
+      + '      <h3>' + escapeHtml(resort.name) + '</h3>'
+      + '    </div>'
+      + '    <span class="status-pill ' + statusClass + '"><span class="status-dot" aria-hidden="true"></span>' + statusText + '</span>'
+      + '  </div>'
+      + '  <div class="live-stats">'
+      + '    <div class="live-stat live-stat-wait"><span class="live-stat-label">Avg wait</span><strong>' + waitValue + '</strong></div>'
+      + '    <div class="live-stat"><span class="live-stat-label">Lifts open</span><strong>' + escapeHtml(openCount) + ' of ' + escapeHtml(totalCount) + '</strong></div>'
+      + '    <div class="live-stat"><span class="live-stat-label">New snow (24h)</span><strong>' + escapeHtml(snowText) + '</strong></div>'
+      + '  </div>'
+      + '  <p class="live-best-line' + (bestLift && bestWait ? '' : ' is-muted') + '">' + bestLine + '</p>'
+      + '</article>';
+  }
+
+  function renderResorts(payload) {
+    var resorts = Array.isArray(payload && payload.resorts) ? payload.resorts : [];
+    if (resorts.length === 0) {
+      grid.innerHTML = '<div class="live-message" data-testid="landing-live-empty"><strong>No mountains are on the board yet.</strong><span>Open the app to check again in a moment.</span></div>';
+      return;
+    }
+    var bestPickId = payload && payload.best_pick_resort_id ? payload.best_pick_resort_id : null;
+    grid.innerHTML = resorts.map(function (resort) { return resortCard(resort, bestPickId); }).join('');
+  }
+
+  function renderError() {
+    grid.innerHTML = ''
+      + '<div class="live-message" data-testid="landing-live-error">'
+      + '  <strong>Live data is taking a break right now.</strong>'
+      + '  <span>Open the app for the newest waits and snow.</span>'
+      + '  <button type="button" class="btn btn-small btn-dark" data-testid="landing-live-retry">Try again</button>'
+      + '</div>';
+    var retry = grid.querySelector('[data-testid="landing-live-retry"]');
+    if (retry) retry.addEventListener('click', function () { loadLiveData(); });
+    setUpdated('Live data is offline');
+  }
+
+  async function loadLiveData() {
+    if (loading) return;
+    setLoading(true);
+    if (!grid.querySelector('.live-card')) {
+      grid.innerHTML = '<p class="live-loading" data-testid="landing-live-status">Loading live lift waits…</p>';
+    }
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 9000);
+    try {
+      var response = await fetch(apiBase + '/widget/summary', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Live board returned ' + response.status);
+      var payload = await response.json();
+      renderResorts(payload);
+      grid.setAttribute('data-state', 'ready');
+      setUpdated('Live · updated ' + timeLabel(payload && payload.generated_at));
+    } catch (error) {
+      renderError();
+      grid.setAttribute('data-state', 'error');
+    } finally {
+      clearTimeout(timeout);
+      setLoading(false);
+    }
+  }
+
+  if (refreshButton) {
+    refreshButton.addEventListener('click', function () { loadLiveData(); });
+  }
+
+  loadLiveData();
+  timer = window.setInterval(function () {
+    if (!document.hidden) loadLiveData();
+  }, REFRESH_MS);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) loadLiveData();
+  });
+  window.addEventListener('pagehide', function () {
+    if (timer) window.clearInterval(timer);
+  });
+})();

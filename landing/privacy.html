@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Privacy Policy — vrtIQ</title>
+    <meta name="description" content="How vrtIQ handles location, motion, wait reports, and voice data. No account, no ads, and no raw location stored on our servers." />
+    <meta name="theme-color" content="#0F172A" />
+    <link rel="canonical" href="https://vrtiq.com/privacy.html" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body data-testid="privacy-page">
+    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="/" aria-label="vrtIQ home">
+          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <span>vrtIQ</span>
+        </a>
+        <a class="btn btn-small btn-primary" href="https://app.vrtiq.com/">Open the app</a>
+      </div>
+    </header>
+
+    <main class="legal">
+      <div class="container legal-wrap">
+        <h1>Privacy Policy</h1>
+        <p class="legal-updated">Effective December 16, 2026</p>
+
+        <p>vrtIQ is a free lift-wait app for skiers and snowboarders. It shows live lift waits, forecasts, snow data, and the best next lift. This policy explains what stays on your phone and what is sent to our servers.</p>
+
+        <h2>No account for riders</h2>
+        <p>You do not make an account to use vrtIQ. We do not ask for your name, email address, phone number, contacts, photos, or payment details. The public app has no ads and no third-party advertising trackers.</p>
+
+        <h2>Location and motion stay on your phone</h2>
+        <ul>
+          <li>With your permission, the app uses your phone location to find when you enter and leave lift-terminal areas and to time your wait.</li>
+          <li>While you ride, the app uses your phone barometer or GPS elevation to tell whether the chair is moving or stopped.</li>
+          <li>Raw GPS coordinates, GPS trails, pressure readings, and altitude readings stay on your phone. They are not sent to our servers or stored in our database.</li>
+          <li>You can use the app without location permission by browsing live waits in fallback mode. Background location is used only if you allow it, so the app can keep low-power lift-area checks running.</li>
+        </ul>
+
+        <h2>What the app sends to our servers</h2>
+        <ul>
+          <li><strong>Anonymous app key:</strong> your phone creates a random key. Our server turns it into a daily rotating hash and stores only the hash, never the raw key. It is used to count app use and active riders without identifying you.</li>
+          <li><strong>Anonymous wait reports:</strong> lift ID, time, wait length in seconds, the source (for example automatic area timing or a manual report), and whether the report was saved offline. Personal details and raw location are stripped before storage.</li>
+          <li><strong>Chair motion summary:</strong> while you ride, the app sends only whether the chair is moving or stopped, the source (barometer or GPS), and how long that state has lasted. It does not send raw sensor readings.</li>
+          <li><strong>App state:</strong> resort ID, lift ID if any, and whether you are browsing, waiting, or riding. This helps show live conditions and rider counts.</li>
+        </ul>
+        <p>Wait estimates are saved so later reports can check how accurate they were. They contain lift-level data, not personal data.</p>
+
+        <h2>Realistic voice cues</h2>
+        <p>Voice cues are off by default. If you choose a realistic voice, the text of the cue and the voice ID you picked are sent through our server to ElevenLabs to make the audio. No personal information is included. Our server keeps generated audio in memory for up to 24 hours so repeated cues are fast. If you use a device voice, speech is made on your device. The cue text is not sent to ElevenLabs or our server.</p>
+
+        <h2>Saved on your device</h2>
+        <p>Your phone keeps your app settings, selected mountains, pinned lifts, voice choice, a cached board snapshot for dead zones, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
+
+        <h2>Mountain staff accounts</h2>
+        <p>Mountain staff can sign in to the admin page with an email address and password. This is separate from the public app. The login token is stored in the browser and used only to manage that mountain's lifts and map areas.</p>
+
+        <h2>Service providers</h2>
+        <p>We use service providers to run vrtIQ:</p>
+        <ul>
+          <li><strong>Render</strong> hosts the app and API. Standard request logs such as IP address, browser type, and time may be kept by the host for security and reliability.</li>
+          <li><strong>Turso</strong> hosts our database.</li>
+          <li><strong>ElevenLabs</strong> makes realistic voice audio when you choose that feature.</li>
+          <li><strong>Open-Meteo, the National Weather Service, and NRCS SNOTEL</strong> provide public weather and snow data for mountain areas.</li>
+        </ul>
+        <p>We do not sell personal information. We share data only as needed to run these services or when the law requires it.</p>
+
+        <h2>Data retention and security</h2>
+        <p>Anonymous wait reports, snow data, and aggregate app-use counts are kept while we operate the service. Data is sent over HTTPS. We limit the voice feature with text limits, short-lived caching, and rate limits to prevent abuse.</p>
+
+        <h2>Children</h2>
+        <p>vrtIQ is not directed to children under 13. We do not knowingly collect personal information from children.</p>
+
+        <h2>Changes</h2>
+        <p>If this policy changes, we will update the date at the top of this page. Big changes will be noted in the app.</p>
+
+        <h2>Contact</h2>
+        <p>Questions about privacy? Email <a href="mailto:dev@vrtiq.app">dev@vrtiq.app</a>.</p>
+
+        <a class="btn btn-dark legal-back" href="/">Back to vrtIQ</a>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-wrap">
+        <div class="footer-brand">
+          <a class="brand brand-dark" href="/" aria-label="vrtIQ home">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span>vrtIQ</span>
+          </a>
+          <p>Less waiting. More laps.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://app.vrtiq.com/">Open the app</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="mailto:dev@vrtiq.app">dev@vrtiq.app</a>
+        </nav>
+        <p class="footer-copy">© 2026 vrtIQ</p>
+      </div>
+    </footer>
+  </body>
+</html>

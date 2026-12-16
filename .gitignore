@@ -9,8 +9,9 @@ node_modules
 .pnp.js
 
 # Build output
-dist
-dist-ssr
+/dist
+/dist-ssr
+# backend/dist is committed on purpose so Render serves the app at app.vrtiq.com
 coverage
 playwright-report
 test-results

@@ -4,7 +4,8 @@ vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It sho
 
 ## What is included
 
-- **Public lift board** at `/` with multi-resort comparison, resort chips and search, lift cards, flat-exit notes, wait badges, arrival estimates, provenance, pinned-lift alerts, daily-goal routing, helmet audio with a voice picker and test cues, a glance view at `/glance`, and offline caching. When every lift at a resort is closed or on hold, the board shows "No open lifts" instead of an average wait. The voice picker lists natural, neural, and enhanced voices first so spoken cues sound realistic, remembers the choice, and can test the next-lift and no-open-lift cues.
+- **Public lift board** at `/` with multi-resort comparison, resort chips and search, lift cards, flat-exit notes, wait badges, arrival estimates, provenance, pinned-lift alerts, daily-goal routing, helmet audio with realistic ElevenLabs voices, a glance view at `/glance`, and offline caching. When every lift at a resort is closed or on hold, the board shows "No open lifts" instead of an average wait. The voice picker lists realistic ElevenLabs voices first (when the server has an ElevenLabs key), falls back to natural/neural/device voices, remembers the choice, and can test the next-lift and no-open-lift cues. If ElevenLabs is missing or fails, the device voice speaks the cue.
+- **Landing page** at `https://vrtiq.com`, served from `landing/`. It uses lift-line photos, real app screenshots, live wait/snow cards from the public API, and links to the app at `https://app.vrtiq.com`. A privacy policy for store listings is at `https://vrtiq.com/privacy.html`.
 - **Live snow data from an API** for each resort. The server uses Open-Meteo (no key) first and falls back to the National Weather Service plus the nearest NRCS SNOTEL station for base depth when Open-Meteo is rate limited. It refreshes snow on start, every 30 minutes, and in the background on board and admin requests. Open-Meteo also gives up to 14 past days of daily snow, saved as snow history. Each lift prediction shows the snow effect only when real rider wait reports at that mountain measure it: the forecast with snow, the forecast without snow, and the difference in minutes. With no real reports yet, the snow effect is 0 and the card says it is not measured yet. Fixed snow multipliers and capacity-based crowd estimates are not used.
 - **Passive geofencing engine** with a resort perimeter and three lift zones: queue entry, chair load, and top unload. It filters walk-away false positives, rejects waits under 15 seconds or over 7,200 seconds, confirms uphill movement, and queues observations offline.
 - **Predictive forecast engine** with a 15-minute staleness cutoff, time-decayed live median, 60/40 blending, historical curves, snow and powder demand, closure-overflow propagation, downhill arrival surge, and optional RFID throughput.
@@ -22,7 +23,7 @@ vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It sho
 - PWA manifest and service worker from `vite-plugin-pwa`.
 - Capacitor 8 shells in `android/` and `ios/` use `@capacitor-community/background-geolocation` for native background checkpoints and `@capgo/capacitor-barometer` for phone barometer readings while riding.
 
-No paid third-party service is required. Snow data comes from the free Open-Meteo forecast API. The admin map editor uses free OpenStreetMap tiles and needs no key.
+Snow data comes from the free Open-Meteo forecast API (with NWS and NRCS SNOTEL fallback). The admin map editor uses free OpenStreetMap tiles. Realistic voice cues use ElevenLabs and need an `ELEVENLABS_API_KEY` on the server; without a key, the app uses device voices. See `STORE_GUIDE.md` for the key setup and store release steps.
 
 ## Run locally
 
@@ -70,11 +71,14 @@ Copy `.env.example` to `.env` for local use.
 | `TURSO_DATABASE_URL` | empty | Production libSQL database URL |
 | `TURSO_AUTH_TOKEN` | empty | Production libSQL auth token |
 | `JWT_SECRET` | development fallback | Signs admin tokens |
-| `CORS_ALLOWED_ORIGINS` | empty | Comma-separated allowed browser origins |
+| `CORS_ALLOWED_ORIGINS` | empty | Comma-separated allowed browser origins. `vrtiq.com`, `*.vrtiq.com`, local development origins, and Capacitor origins are always allowed. |
 | `AUTO_SEED` | `true` | Migrate and seed on server start |
 | `SNOW_API_DISABLED` | `false` | Set to `true` to skip automatic snow API refreshes |
 | `NWS_USER_AGENT` | `vrtIQ/2.0 (https://vrtiq.com; dev@vrtiq.app)` | Contact header sent to the National Weather Service fallback API |
-| `VITE_API_BASE_URL` | `/api/v1` | Frontend API base when the API is on another origin |
+| `ELEVENLABS_API_KEY` | empty | Server-only ElevenLabs key for realistic voice cues. Empty means device voices only. |
+| `ELEVENLABS_MODEL_ID` | `eleven_v4_turbo` | ElevenLabs speech model. Use `eleven_v4` for top quality or `eleven_flash_v2_5` for lower cost. |
+| `ELEVENLABS_API_BASE_URL` | `https://api.elevenlabs.io` | Override only for tests or proxies |
+| `VITE_API_BASE_URL` | `/api/v1` | Frontend API base. Use `/api/v1` when the app is served by the same Express server; `npm run build:native` sets the full Render URL for native shells. |
 
 ## Tests
 
@@ -84,7 +88,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm test` runs the unit and API suites. `npm run test:e2e` builds the app, starts a fresh test server on port 3100 with `data/e2e.db`, and runs the browser tests.
+`npm test` runs the unit and API suites. `npm run test:e2e` builds the app, starts a fresh test server on port 3100 with `data/e2e.db`, and runs the browser tests. The browser suite covers the landing page (with a local static server), the voice picker with mocked ElevenLabs audio and device fallback, admin map editing, and the public board.
 
 ## API overview
 
@@ -92,7 +96,9 @@ Public routes:
 
 - `GET /api/v1/resorts`
 - `GET /api/v1/board?resorts=alpental,snoqualmie-west`
-- `GET /api/v1/widget/summary`
+- `GET /api/v1/widget/summary` (also powers the live data band on the landing page)
+- `GET /api/v1/voice/config` (reports whether ElevenLabs is connected and returns the realistic voices)
+- `POST /api/v1/voice/speak` (`{ text, voice_id }` returns MP3 audio, cached in memory and rate limited)
 - `GET /api/v1/tracking/zones`
 - `POST /api/v1/observations/batch`
 - `POST /api/v1/app/presence` (anonymous presence heartbeat for app-use counts and current lift riders; while riding it also accepts `motion_state`, `motion_source`, and `motion_seconds`)
@@ -116,23 +122,25 @@ Observation payloads are sanitized at the ingest boundary. Only lift-level field
 
 ## Native shells
 
-The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, the barometer plugin, Android location and foreground-service permissions, and iOS location and motion usage descriptions with the `location` background mode.
+The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, the barometer plugin, Android location and foreground-service permissions, and iOS location and motion usage descriptions with the `location` background mode. Icons and splash screens use the vrtIQ mountain logo. Store-ready screenshots, a feature graphic, and app icons live in `store-assets/`.
 
 ```bash
-npm run build
+npm run build:native   # builds with VITE_API_BASE_URL=https://vrtiq.onrender.com/api/v1
 npx cap sync
 npx cap open android   # Android Studio
-npx cap open ios       # Xcode
+npx cap open ios       # Xcode (macOS only)
 ```
 
-Native builds were not compiled in this environment. The browser PWA checks location while it is open. Phone browsers do not give web pages access to the barometer, so the browser app uses GPS elevation for chair motion. The native shells read the phone barometer and can keep low-power checkpoint checks on in the background after the user grants location permission. Test both platforms on real devices before release.
+Android was compiled in this workspace: `./gradlew assembleDebug` produced a signed debug APK, and `./gradlew bundleRelease` produced an unsigned release AAB. Release signing reads `VRTIQ_ANDROID_KEYSTORE`, `VRTIQ_ANDROID_KEYSTORE_PASSWORD`, `VRTIQ_ANDROID_KEY_ALIAS`, and `VRTIQ_ANDROID_KEY_PASSWORD` from the environment or `~/.gradle/gradle.properties`. The iPhone project was synced and checked, but iOS builds need macOS and Xcode. Native apps were not run on a physical device or emulator here. See `STORE_GUIDE.md` for the full Android and iPhone store walkthrough.
+
+The browser PWA checks location while it is open. Phone browsers do not give web pages access to the barometer, so the browser app uses GPS elevation for chair motion. The native shells read the phone barometer and can keep low-power checkpoint checks on in the background after the user grants location permission. Test both platforms on real devices before release.
 
 ## Deploy
 
-The production setup keeps the existing services:
+The production setup uses the existing services:
 
-- **Frontend:** GitHub Pages at `https://vrtiq.com`, deployed by `.github/workflows/gh-pages.yml` on every push to `master`. The workflow builds with the `VITE_API_BASE_URL` repository secret (`https://vrtiq.onrender.com/api/v1`).
-- **API:** Render web service `vrtiq` at `https://vrtiq.onrender.com`, auto-deployed from `master`. The API source lives in `backend/`, which is the service's root directory. `render.yaml` matches the existing Render settings: build `npm ci && npm run generate` and start `npm start`. Pushes that change `backend/` auto-deploy to Render. The service expects these secrets in the Render dashboard: `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN`.
+- **Landing page (root domain):** GitHub Pages at `https://vrtiq.com`, deployed by `.github/workflows/gh-pages.yml` on every push to `master`. The workflow uploads the static `landing/` folder and adds a `404.html` copy. The old app service worker is cleared by `landing/sw.js` and `landing/registerSW.js`.
+- **App and API:** Render web service `vrtiq`, auto-deployed from `master`. The API source lives in `backend/`, the service root. The Express server serves the built app from `backend/dist/` at `/` and the API at `/api/v1` on the same origin. This makes `https://app.vrtiq.com` (once the custom domain is attached in Render) and `https://vrtiq.onrender.com` serve the app directly. `render.yaml` matches the Render settings: build `npm ci && npm run generate`, start `npm start`. Add `ELEVENLABS_API_KEY` in the Render dashboard to turn on ElevenLabs voices. After changing `src/`, run `npm run build:render` and commit `backend/dist/`.
 - **Database:** the existing Turso database. When both Turso variables are set, the server connects through `@libsql/client`, applies `backend/server/migrations/*.sql` in order, seeds idempotently, and stores all new tables beside the legacy Prisma tables. Without Turso variables, it falls back to the local SQLite file at `DATABASE_PATH`.
 
 Post-deploy checks:
@@ -140,7 +148,10 @@ Post-deploy checks:
 ```bash
 curl -f https://vrtiq.onrender.com/health/ready
 curl -f https://vrtiq.onrender.com/api/v1/resorts
-curl -f https://vrtiq.com/manifest.webmanifest
+curl -fsS https://vrtiq.onrender.com/api/v1/voice/config
+curl -f https://vrtiq.com/
+curl -f https://vrtiq.com/privacy.html
+curl -f https://app.vrtiq.com/health/ready   # after adding the Render custom domain + CNAME
 ```
 
-Confirm `https://vrtiq.com` loads the board with snow data, the footer admin link opens the admin login, and the snow insight graph loads from the Render API. `/health/ready` includes `database.engine` (`libsql` for Turso, `sqlite` for the local fallback) and `database.persistent` so you can confirm the production database target without exposing credentials.
+Confirm `https://vrtiq.com` shows the landing page with live wait cards, `https://vrtiq.onrender.com/` (and `https://app.vrtiq.com/` once DNS is active) shows the app board with snow data, and `https://vrtiq.com/privacy.html` loads. `/health/ready` includes `database.engine` (`libsql` for Turso, `sqlite` for the local fallback) and `database.persistent` so you can confirm the production database target without exposing credentials. Domain setup, ElevenLabs key setup, Android signing, and App Store steps are in `STORE_GUIDE.md`.

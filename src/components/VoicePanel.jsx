@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Play, Square, Volume2, X } from 'lucide-react';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
-import { isNaturalVoice, voiceKey, voiceOptionLabel } from '@/lib/voice';
+import { isNaturalVoice } from '@/lib/voice';
 
 function nextLiftCue(primary) {
   if (!primary) return 'You reached the top. No open lift meets your goal right now.';
@@ -16,30 +16,52 @@ export default function VoicePanel({ primary = null, onClose }) {
   const {
     audioEnabled,
     batterySaver,
-    voices,
+    voiceOptions,
+    voicesLoading,
+    selectedProvider,
     selectedVoice,
     selectedVoiceKey,
     setSelectedVoice,
     speak,
     stopSpeaking,
     speechAvailable,
-    voiceLoadDone,
   } = useDeviceConditions();
   const [status, setStatus] = useState(null);
 
   const cue = nextLiftCue(primary);
-  const natural = isNaturalVoice(selectedVoice);
+  const elevenOptions = voiceOptions.filter((option) => option.provider === 'elevenlabs');
+  const browserOptions = voiceOptions.filter((option) => option.provider === 'browser');
+  const natural = selectedProvider === 'elevenlabs' || isNaturalVoice(selectedVoice);
+  const canSpeak = speechAvailable || elevenOptions.length > 0;
 
-  const play = (text, label) => {
+  const play = async (text, label) => {
     stopSpeaking();
-    const ok = speak(text, { force: true });
-    setStatus(ok ? `Playing the ${label}.` : 'This browser could not play the voice. Try Chrome, Edge, or Safari.');
+    setStatus('Preparing the voice…');
+    const ok = await speak(text, { force: true });
+    setStatus(ok
+      ? `Playing the ${label}.`
+      : 'Could not play the voice. Check your connection or pick another voice.');
   };
 
   const handleStop = () => {
     stopSpeaking();
     setStatus('Voice stopped.');
   };
+
+  let hint;
+  if (voicesLoading && voiceOptions.length === 0) {
+    hint = 'Loading voices…';
+  } else if (voiceOptions.length === 0) {
+    hint = 'No voices found. Test cues use the default device voice.';
+  } else if (selectedProvider === 'elevenlabs' && selectedVoice) {
+    hint = `${selectedVoice.name} is a realistic voice from ElevenLabs.`;
+  } else if (natural && selectedVoice) {
+    hint = `${selectedVoice.name} is a natural voice. It should sound realistic.`;
+  } else if (elevenOptions.length > 0) {
+    hint = 'Tip: ElevenLabs voices sound the most realistic. Device voices work offline.';
+  } else {
+    hint = 'Tip: voices marked natural, neural, or enhanced sound the most realistic. Natural voices are listed first.';
+  }
 
   return (
     <div data-testid="voice-panel" className="mt-3 rounded-2xl border border-line bg-canvas/70 p-3.5 sm:p-4">
@@ -49,7 +71,13 @@ export default function VoicePanel({ primary = null, onClose }) {
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink">Voice cues</div>
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
-              When you get off a lift, vrtIQ reads the next best lift aloud. Choose a voice here and test the cues. Tests play even when voice cues are off.
+              When you get off a lift, vrtIQ reads the next best lift aloud.
+              {' '}
+              {elevenOptions.length > 0
+                ? 'Pick a realistic ElevenLabs voice or a device voice, then test the cues here.'
+                : 'Choose a voice here and test the cues.'}
+              {' '}
+              Tests play even when voice cues are off.
             </p>
           </div>
         </div>
@@ -64,7 +92,7 @@ export default function VoicePanel({ primary = null, onClose }) {
         </button>
       </div>
 
-      {!speechAvailable ? (
+      {!canSpeak && !voicesLoading ? (
         <p data-testid="voice-unsupported" className="mt-3 rounded-xl border border-line bg-white px-3 py-2.5 text-xs font-medium text-muted">
           This browser cannot speak text. Try Chrome, Edge, or Safari on your phone or computer.
         </p>
@@ -77,17 +105,29 @@ export default function VoicePanel({ primary = null, onClose }) {
                 data-testid="voice-select"
                 value={selectedVoiceKey}
                 onChange={(event) => { setSelectedVoice(event.target.value); setStatus(null); }}
-                disabled={voices.length === 0}
+                disabled={voiceOptions.length === 0}
                 className="field mt-1"
               >
-                {voices.length === 0 ? (
-                  <option value="">{voiceLoadDone ? 'No voices found. Default voice will be used.' : 'Loading device voices…'}</option>
-                ) : voices.map((voice) => {
-                  const key = voiceKey(voice);
-                  return (
-                    <option key={key} value={key}>{voiceOptionLabel(voice)}</option>
-                  );
-                })}
+                {voiceOptions.length === 0 ? (
+                  <option value="">{voicesLoading ? 'Loading voices…' : 'No voices found. Default voice will be used.'}</option>
+                ) : (
+                  <>
+                    {elevenOptions.length > 0 && (
+                      <optgroup label="ElevenLabs realistic voices">
+                        {elevenOptions.map((option) => (
+                          <option key={option.key} value={option.key}>{option.label}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {browserOptions.length > 0 && (
+                      <optgroup label="Device voices">
+                        {browserOptions.map((option) => (
+                          <option key={option.key} value={option.key}>{option.label}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </>
+                )}
               </select>
             </label>
             <button
@@ -102,13 +142,7 @@ export default function VoicePanel({ primary = null, onClose }) {
           </div>
 
           <p data-testid="voice-quality-hint" className="mt-2 text-[11px] leading-relaxed text-muted">
-            {voices.length === 0
-              ? (voiceLoadDone
-                ? 'This browser has no extra voices. Test cues use the default device voice.'
-                : 'Your device is still loading its voices. The default device voice will be used for now.')
-              : natural && selectedVoice
-                ? `${selectedVoice.name} is a natural voice. It should sound realistic.`
-                : 'Tip: voices marked natural, neural, or enhanced sound the most realistic. Natural voices are listed first.'}
+            {hint}
           </p>
 
           <div className="mt-3 rounded-xl border border-line bg-white px-3 py-2.5">

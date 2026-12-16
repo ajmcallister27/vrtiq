@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
+    "build:render": "npm run build && node scripts/copy-app-to-render.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "generate": "node -e \"console.log('No code generation step is required.')\"",
     "start": "node backend/server/index.js",
     "db:migrate": "node backend/server/cli.js migrate",

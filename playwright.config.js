@@ -15,7 +15,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'rm -f data/e2e.db data/e2e.db-wal data/e2e.db-shm && npm run build && PORT=3100 DATABASE_PATH=./data/e2e.db JWT_SECRET=e2e-secret AUTO_SEED=true SNOW_API_DISABLED=true node backend/server/index.js',
+    command: 'rm -f data/e2e.db data/e2e.db-wal data/e2e.db-shm && npm run build && PORT=3100 DATABASE_PATH=./data/e2e.db JWT_SECRET=e2e-secret AUTO_SEED=true SNOW_API_DISABLED=true ELEVENLABS_API_KEY= node backend/server/index.js',
     url: 'http://127.0.0.1:3100/health/ready',
     reuseExistingServer: false,
     timeout: 120_000,
