@@ -72,8 +72,6 @@ function pushPredictionSample(statements, { resortId, lift, predictedAt, observe
  * Runs once when the analytics tables are empty.
  */
 export async function seedAdminAnalytics(db, { now = new Date() } = {}) {
-  const existing = await get(db, 'SELECT COUNT(*) AS count FROM wait_predictions');
-  if (existing && Number(existing.count) > 50) return { seeded: false };
 
   const nowDate = new Date(now);
   const nowMs = nowDate.getTime();
