@@ -1,6 +1,5 @@
 import { all, get, parseJsonColumn } from './db.js';
 import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
-import { publicSponsor, selectEligibleSponsors } from './sponsors.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 
 export function hydrateResortRow(row) {
@@ -21,14 +20,6 @@ export async function getLatestSnow(db, resortId) {
   )) || null;
 }
 
-export async function getSponsorRow(db, id) {
-  return (await get(db, 'SELECT * FROM sponsored_placements WHERE id = ?', id)) || null;
-}
-
-export async function listResortSponsors(db, resortId) {
-  return all(db, 'SELECT * FROM sponsored_placements WHERE resort_id = ? ORDER BY created_at DESC', resortId);
-}
-
 export function serializeSnow(row) {
   if (!row) {
     return {
@@ -38,17 +29,27 @@ export function serializeSnow(row) {
       surface_condition: 'No report',
       wind_mph: 0,
       demand_multiplier: 1,
+      temperature_f: null,
+      weather_code: null,
+      source: null,
+      fetched_at: null,
+      forecast: [],
     };
   }
   return {
     id: row.id,
     resort_id: row.resort_id,
     recorded_date: row.recorded_date,
-    new_snow_24h_inches: row.new_snow_24h_inches,
-    base_depth_inches: row.base_depth_inches,
-    surface_condition: row.surface_condition,
-    wind_mph: row.wind_mph,
-    demand_multiplier: row.demand_multiplier,
+    new_snow_24h_inches: Number(row.new_snow_24h_inches) || 0,
+    base_depth_inches: Number(row.base_depth_inches) || 0,
+    surface_condition: row.surface_condition || 'No report',
+    wind_mph: Number(row.wind_mph) || 0,
+    demand_multiplier: Number(row.demand_multiplier) || 1,
+    temperature_f: row.temperature_f === null || row.temperature_f === undefined ? null : Number(row.temperature_f),
+    weather_code: row.weather_code === null || row.weather_code === undefined ? null : Number(row.weather_code),
+    source: row.source || 'seed',
+    fetched_at: row.fetched_at || null,
+    forecast: parseJsonColumn(row.forecast_json, []) || [],
   };
 }
 
@@ -58,6 +59,8 @@ export function serializeWaitState(row) {
   let updatedAgoMinutes = 0;
   const updatedMs = new Date(row.updated_at).getTime();
   if (Number.isFinite(updatedMs)) updatedAgoMinutes = Math.max(0, Math.floor((Date.now() - updatedMs) / 60_000));
+  const forecastWait = Number(row.forecast_wait_minutes ?? row.displayed_wait_minutes) || 0;
+  const forecastWithoutSnow = Number(row.forecast_without_snow_minutes ?? forecastWait) || 0;
   return {
     lift_id: row.lift_id,
     displayed_wait_minutes: Number(row.displayed_wait_minutes),
@@ -68,10 +71,16 @@ export function serializeWaitState(row) {
     provenance_label: row.provenance_label,
     updated_at: row.updated_at,
     updated_ago_minutes: updatedAgoMinutes,
+    forecast: {
+      wait_minutes: forecastWait,
+      wait_without_snow_minutes: forecastWithoutSnow,
+      snow_impact_minutes: Number(row.snow_impact_minutes ?? 0),
+      snow_multiplier: Number(row.snow_multiplier ?? 1),
+    },
   };
 }
 
-export async function buildResortBoard(db, resortRow, { now = new Date(), sponsorRows = null } = {}) {
+export async function buildResortBoard(db, resortRow, { now = new Date() } = {}) {
   const resort = hydrateResortRow(resortRow);
   const lifts = (await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).map(hydrateLiftRow);
   const snow = await getLatestSnow(db, resort.id);
@@ -81,17 +90,8 @@ export async function buildResortBoard(db, resortRow, { now = new Date(), sponso
   for (const lift of lifts) {
     let stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', lift.id);
     if (!stateRow) {
-      const recalculated = await recalculateLiftWaitState(db, lift.id, { now });
-      stateRow = {
-        lift_id: lift.id,
-        displayed_wait_minutes: recalculated.displayed_wait_minutes,
-        predicted_arrival_wait_minutes: recalculated.predicted_arrival_wait_minutes,
-        data_mode: recalculated.data_mode,
-        last_live_reading_at: recalculated.last_live_reading_at,
-        confidence_score: recalculated.confidence_score,
-        provenance_label: recalculated.provenance_label,
-        updated_at: recalculated.updated_at,
-      };
+      await recalculateLiftWaitState(db, lift.id, { now });
+      stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', lift.id);
     }
     liftCards.push({
       id: lift.id,
@@ -107,7 +107,6 @@ export async function buildResortBoard(db, resortRow, { now = new Date(), sponso
       vertical_feet: lift.vertical_feet,
       ride_time_minutes: lift.ride_time_minutes,
       uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
-      adjacent_overflow_lift_ids: lift.adjacent_overflow_lift_ids,
       state: serializeWaitState(stateRow),
     });
   }
@@ -119,9 +118,6 @@ export async function buildResortBoard(db, resortRow, { now = new Date(), sponso
   const avgPredicted = openLifts.length > 0
     ? Math.round(openLifts.reduce((sum, lift) => sum + lift.state.predicted_arrival_wait_minutes, 0) / openLifts.length)
     : 0;
-
-  const sponsors = sponsorRows || await listResortSponsors(db, resort.id);
-  const eligible = selectEligibleSponsors(sponsors, avgWait, local.hour);
 
   return {
     id: resort.id,
@@ -145,8 +141,6 @@ export async function buildResortBoard(db, resortRow, { now = new Date(), sponso
       wind_mph: snow ? Number(snow.wind_mph) : 0,
     },
     lifts: liftCards,
-    sponsor: publicSponsor(eligible[0] || null),
-    sponsor_candidate_count: eligible.length,
   };
 }
 
@@ -164,11 +158,9 @@ export async function buildBoard(db, { resortIds = null, now = new Date(), inclu
   }
 
   const nowDate = now instanceof Date ? now : new Date(now);
-  const sponsorsByResort = new Map();
-  for (const row of rows) sponsorsByResort.set(row.id, await listResortSponsors(db, row.id));
   const resorts = [];
   for (const row of rows) {
-    resorts.push(await buildResortBoard(db, row, { now: nowDate, sponsorRows: sponsorsByResort.get(row.id) }));
+    resorts.push(await buildResortBoard(db, row, { now: nowDate }));
   }
 
   const candidates = resorts.filter((resort) => resort.summary.open_lifts_count > 0);
@@ -199,6 +191,7 @@ export async function buildResortList(db, { now = new Date() } = {}) {
     base_elevation_ft: resort.base_elevation_ft,
     summit_elevation_ft: resort.summit_elevation_ft,
     summary: resort.summary,
+    snow: resort.snow,
     is_best_pick: resort.is_best_pick,
   }));
 }

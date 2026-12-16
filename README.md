@@ -1,27 +1,27 @@
 # vrtIQ
 
-vrtIQ is a free, pass-agnostic lift-wait intelligence app for skiers and snowboarders. It uses passive geofence checkpoints, predictive forecasting, and hands-free routing. Riders never need an account and never type a wait time.
+vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift wait times, adds live snow data to every lift prediction, and helps riders pick the best lift. Riders never need an account and never type a wait time.
 
 ## What is included
 
-- **Consumer Lift Time Board** at `/` with Ski/Snowboard mode, multi-resort comparison, resort chips and search, lift cards, snowboard traverse warnings, wait badges, arrival estimates, provenance, pinned-lift alerts, daily-goal routing, helmet audio, a glance view at `/glance`, and offline caching.
+- **Public lift board** at `/` with Ski/Snowboard mode, multi-resort comparison, resort chips and search, lift cards, snowboard traverse warnings, wait badges, arrival estimates, provenance, pinned-lift alerts, daily-goal routing, helmet audio, a glance view at `/glance`, and offline caching.
+- **Live snow data from an API** (Open-Meteo, no key) for each resort. The server refreshes snow on start, every 30 minutes, and in the background on board and admin requests. Each lift prediction shows the snow effect: the forecast with snow, the forecast without snow, and the difference in minutes.
 - **Passive geofencing engine** with a resort perimeter and three lift zones: queue entry, chair load, and top unload. It filters walk-away false positives, rejects waits under 15 seconds or over 7,200 seconds, confirms uphill movement, and queues observations offline.
 - **Predictive forecast engine** with a 15-minute staleness cutoff, time-decayed live median, 60/40 blending, historical curves, snow and powder demand, closure-overflow propagation, downhill arrival surge, and optional RFID throughput.
 - **Anti-herding router** with `most_vert`, `blue_runs`, `shortest_lines`, and `balanced` goals. It tracks active routed riders in a rolling 10-minute window and uses capacity-weighted assignment for concurrent riders.
-- **Admin and resort creation portal** at `/admin` with role-based access, a guided resort wizard, Leaflet/OpenStreetMap geofence drawing and GeoJSON paste, point-in-polygon testing, lift and curve editors, live status and snow controls, ski-school QR seed campaigns, sponsor campaigns, feed testing, RFID key rotation, and a zero-PII telemetry audit.
-- **B2B analytics** at `/b2b` with lift utilization heatmaps, staffing alerts, grooming priority, and a midday lodge surge monitor.
-- **Mountain simulator** at `/simulator` with a five-step rider journey, airplane mode, battery slider, 16-minute staleness trigger, and a 100-rider anti-herding stress test.
+- **Admin area** at `/admin`, linked only at the bottom of the public page. It requires an admin or resort-operator account. It includes a snow insight graph that shows how snow conditions change expected visitors for each day of the week, a live snow refresh, lift status controls, lift and curve editing, RFID key rotation, and a zero-PII telemetry audit.
+- **PWA** with an installable manifest, offline service worker, and cached board snapshots.
 - **Automated tests** with Vitest unit and API suites and Playwright browser tests.
 
 ## Stack
 
-- React 18, Vite, Tailwind CSS, React Router, Leaflet, Recharts, and `qrcode`.
+- React 18, Vite, Tailwind CSS, React Router, Recharts, and Lucide icons.
 - Node.js 24 with Express and the built-in `node:sqlite` driver in `backend/`.
 - SQLite database with SQL migrations and an idempotent seed.
 - PWA manifest and service worker from `vite-plugin-pwa`.
 - Capacitor 8 shells in `android/` and `ios/` use `@capacitor-community/background-geolocation` for native background checkpoints.
 
-No paid third-party service is required. OpenStreetMap tiles are used by the admin map.
+No paid third-party service is required. Snow data comes from the free Open-Meteo forecast API.
 
 ## Run locally
 
@@ -48,7 +48,7 @@ The Express server serves `dist/` and falls back to `index.html` for client rout
 
 ## Seed accounts
 
-Admin and B2B portals use seeded accounts. The consumer app has no login.
+The public board has no login. The admin area uses seeded accounts.
 
 | Role | E-mail | Password |
 | --- | --- | --- |
@@ -56,12 +56,7 @@ Admin and B2B portals use seeded accounts. The consumer app has no login.
 | Alpental operator | `operator@alpental.com` | `alpental-demo-2026` |
 | Snoqualmie-West operator | `operator@summitwest.com` | `summitwest-demo-2026` |
 
-Seed ski-school QR tokens:
-
-- `ALP-SCHOOL-26` for Alpental Ski School
-- `WEST-SCHOOL-26` for Summit West Snowsports
-
-Open `/?seed_token=ALP-SCHOOL-26` to test QR onboarding. Change all seeded passwords and `JWT_SECRET` before a public deployment.
+Change all seeded passwords and `JWT_SECRET` before a public deployment.
 
 ## Environment
 
@@ -73,9 +68,10 @@ Copy `.env.example` to `.env` for local use.
 | `DATABASE_PATH` | `./data/vrtiq.db` | Local SQLite fallback when Turso is not set |
 | `TURSO_DATABASE_URL` | empty | Production libSQL database URL |
 | `TURSO_AUTH_TOKEN` | empty | Production libSQL auth token |
-| `JWT_SECRET` | development fallback | Signs admin and B2B tokens |
+| `JWT_SECRET` | development fallback | Signs admin tokens |
 | `CORS_ALLOWED_ORIGINS` | empty | Comma-separated allowed browser origins |
 | `AUTO_SEED` | `true` | Migrate and seed on server start |
+| `SNOW_API_DISABLED` | `false` | Set to `true` to skip automatic snow API refreshes |
 | `VITE_API_BASE_URL` | `/api/v1` | Frontend API base when the API is on another origin |
 
 ## Tests
@@ -96,18 +92,16 @@ Public routes:
 - `GET /api/v1/board?resorts=alpental,snoqualmie-west`
 - `GET /api/v1/widget/summary`
 - `GET /api/v1/tracking/zones`
-- `POST /api/v1/seed-tokens/validate`
 - `POST /api/v1/observations/batch`
 - `POST /api/v1/routing/recommend`
-- `POST /api/v1/sponsors/:id/impression` and `/click`
 - `POST /api/v1/integrations/rfid-throughput`
-- `POST /api/v1/simulator/staleness`
 
 Authenticated routes:
 
 - `POST /api/v1/auth/login`, `GET /api/v1/auth/me`
-- `/api/v1/admin/*` for resort, lift, curve, snow, feed, RFID, seed-token, sponsor, user, and telemetry management
-- `/api/v1/b2b/*` for resort-scoped crowd-flow analytics
+- `/api/v1/admin/*` for resort, lift, curve, RFID, user, and telemetry management
+- `GET /api/v1/admin/insights/snow` for the weekday snow-demand graph
+- `POST /api/v1/admin/snow/refresh` to pull fresh snow data from the weather API
 
 Observation payloads are sanitized at the ingest boundary. Only lift-level fields are stored: `lift_id`, `observed_at_utc`, `wait_seconds`, `source`, and `is_offline_backfill`. User IDs, device IDs, IP addresses, raw coordinates, and GPS trails are stripped and never persisted.
 
@@ -140,4 +134,4 @@ curl -f https://vrtiq.onrender.com/api/v1/resorts
 curl -f https://vrtiq.com/manifest.webmanifest
 ```
 
-Confirm `https://vrtiq.com` loads the board, admin login works, and B2B analytics load from the Render API. `/health/ready` includes `database.engine` (`libsql` for Turso, `sqlite` for the local fallback) and `database.persistent` so you can confirm the production database target without exposing credentials.
+Confirm `https://vrtiq.com` loads the board with snow data, the footer admin link opens the admin login, and the snow insight graph loads from the Render API. `/health/ready` includes `database.engine` (`libsql` for Turso, `sqlite` for the local fallback) and `database.persistent` so you can confirm the production database target without exposing credentials.

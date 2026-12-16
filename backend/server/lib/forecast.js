@@ -1,4 +1,4 @@
-import { all, get, parseJsonColumn, run, runInRollback } from './db.js';
+import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, getDayType, getLocalParts, nowIso, uuid } from './util.js';
 
 export const STALENESS_MINUTES = 15;
@@ -92,8 +92,8 @@ export function computePredictiveBase({ targetLift, allLifts = [], curvesByLift 
   const snowMultiplier = snowDemandMultiplier(snow);
   const powderMultiplier = selectPowderMultiplier(curve, snow);
   const demandMultiplier = snowMultiplier * powderMultiplier;
-  let baseWait = baseline * demandMultiplier;
   let overflowMinutes = 0;
+  let overflowWithoutSnowMinutes = 0;
   const overflowSources = [];
 
   const targetCapacity = Math.max(1, asNumber(targetLift.uphill_capacity_per_hour, 1));
@@ -112,8 +112,10 @@ export function computePredictiveBase({ targetLift, allLifts = [], curvesByLift 
     const otherForecast = otherBaseline * snowMultiplier * selectPowderMultiplier(otherCurve, snow);
     const capacityRatio = asNumber(other.uphill_capacity_per_hour, 1) / targetCapacity;
     const contribution = otherForecast * capacityRatio * OVERFLOW_WEIGHT;
+    const contributionWithoutSnow = otherBaseline * capacityRatio * OVERFLOW_WEIGHT;
     if (contribution > 0) {
       overflowMinutes += contribution;
+      overflowWithoutSnowMinutes += contributionWithoutSnow;
       overflowSources.push({
         lift_id: other.id,
         lift_name: other.name,
@@ -124,13 +126,16 @@ export function computePredictiveBase({ targetLift, allLifts = [], curvesByLift 
     }
   }
 
-  baseWait += overflowMinutes;
+  const baseWait = baseline * demandMultiplier + overflowMinutes;
+  const baseWaitWithoutSnow = baseline + overflowWithoutSnowMinutes;
   return {
     baseline_wait_minutes: baseline,
     snow_multiplier: snowMultiplier,
     powder_multiplier: powderMultiplier,
     demand_multiplier: demandMultiplier,
     base_wait_minutes: baseWait,
+    base_wait_without_snow_minutes: baseWaitWithoutSnow,
+    snow_impact_minutes: baseWait - baseWaitWithoutSnow,
     overflow_minutes: overflowMinutes,
     overflow_sources: overflowSources,
   };
@@ -223,12 +228,17 @@ export function calculateWaitState({ lift, curves = [], snow = null, allLifts = 
     confidence_score: Number(confidence.toFixed(3)),
     provenance_label: provenanceLabel,
     updated_at: nowIso(nowDate),
+    forecast_wait_minutes: roundWait(predictiveBase),
+    forecast_without_snow_minutes: roundWait(predictive.base_wait_without_snow_minutes),
+    snow_impact_minutes: Math.round(predictive.snow_impact_minutes),
+    snow_multiplier: Number(predictive.demand_multiplier.toFixed(4)),
     diagnostics: {
       recent_observation_count: count,
       staleness_cutoff_minutes: STALENESS_MINUTES,
       live_wait_minutes: liveWait === null ? null : Number(liveWait.toFixed(2)),
       predictive_base_wait_minutes: Number(predictiveBase.toFixed(2)),
       baseline_wait_minutes: predictive.baseline_wait_minutes,
+      snow_impact_minutes: Number(predictive.snow_impact_minutes.toFixed(2)),
       snow_multiplier: Number(predictive.snow_multiplier.toFixed(4)),
       powder_multiplier: Number(predictive.powder_multiplier.toFixed(4)),
       demand_multiplier: Number(predictive.demand_multiplier.toFixed(4)),
@@ -324,8 +334,8 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
   await run(
     db,
     `INSERT INTO lift_wait_states
-      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at, forecast_wait_minutes, forecast_without_snow_minutes, snow_impact_minutes, snow_multiplier)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(lift_id) DO UPDATE SET
        displayed_wait_minutes = excluded.displayed_wait_minutes,
        predicted_arrival_wait_minutes = excluded.predicted_arrival_wait_minutes,
@@ -333,7 +343,11 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
        last_live_reading_at = excluded.last_live_reading_at,
        confidence_score = excluded.confidence_score,
        provenance_label = excluded.provenance_label,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at,
+       forecast_wait_minutes = excluded.forecast_wait_minutes,
+       forecast_without_snow_minutes = excluded.forecast_without_snow_minutes,
+       snow_impact_minutes = excluded.snow_impact_minutes,
+       snow_multiplier = excluded.snow_multiplier`,
     computed.lift_id,
     computed.displayed_wait_minutes,
     computed.predicted_arrival_wait_minutes,
@@ -341,7 +355,11 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     computed.last_live_reading_at,
     computed.confidence_score,
     computed.provenance_label,
-    computed.updated_at
+    computed.updated_at,
+    computed.forecast_wait_minutes,
+    computed.forecast_without_snow_minutes,
+    computed.snow_impact_minutes,
+    computed.snow_multiplier
   );
 
   return computed;
@@ -365,46 +383,6 @@ export async function recalculateAllWaitStates(db, { now = new Date() } = {}) {
     if (state) states.push(state);
   }
   return states;
-}
-
-/**
- * Simulator helper: age live observations by 16 minutes for a lift and
- * recalculate its state so the 15-minute staleness cutoff is observable.
- */
-/**
- * Simulator helper: demonstrate the 15-minute staleness cutoff by aging live
- * observations inside a rolled-back savepoint. Real data is never modified.
- * Pass persist: true only from trusted maintenance jobs.
- */
-export async function ageObservationsForStaleness(db, liftId, { minutes = 16, now = new Date(), persist = false } = {}) {
-  const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', liftId);
-  if (!lift) return null;
-  const beforeRow = await getLiftStateRow(db, liftId);
-  const nowMs = new Date(now).getTime();
-  const cutoffIso = new Date(nowMs - STALENESS_MINUTES * 60_000).toISOString();
-  const recent = await all(
-    db,
-    'SELECT observation_id, observed_at_utc FROM anonymized_queue_observations WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc <= ?',
-    liftId,
-    cutoffIso,
-    nowIso(now)
-  );
-  const runSimulation = async (txDb) => {
-    for (const obs of recent) {
-      const aged = new Date(new Date(obs.observed_at_utc).getTime() - minutes * 60_000).toISOString();
-      await run(txDb, 'UPDATE anonymized_queue_observations SET observed_at_utc = ? WHERE observation_id = ?', aged, obs.observation_id);
-    }
-    return recalculateLiftWaitState(txDb, liftId, { now });
-  };
-  const after = persist ? await runSimulation(db) : await runInRollback(db, runSimulation);
-  return {
-    lift_id: liftId,
-    shifted_observations: recent.length,
-    before_mode: beforeRow?.data_mode || null,
-    after_mode: after.data_mode,
-    simulated: !persist,
-    state: after,
-  };
 }
 
 export async function insertObservation(db, observation) {

@@ -1,5 +1,5 @@
 // Pure geospatial + 3-zone lift geofence state machine.
-// Used by the PWA/native location bridge, the Mountain Simulator, and unit tests.
+// Used by the PWA/native location bridge and unit tests.
 
 export const STATES = Object.freeze({
   OUTSIDE_RESORT: 'OUTSIDE_RESORT',

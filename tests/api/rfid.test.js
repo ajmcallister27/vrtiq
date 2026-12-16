@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { all, get, run } from '../../backend/server/lib/db.js';
+import { all } from '../../backend/server/lib/db.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs } from './helpers.js';
 
-describe('RFID throughput integration, sponsor trigger filtering, and click tracking', () => {
+describe('RFID throughput integration', () => {
   let fixture;
   let { db, app } = {};
   let superToken;
@@ -139,101 +139,5 @@ describe('RFID throughput integration, sponsor trigger filtering, and click trac
       .set('x-rfid-api-key', rotate.body.rfid_api_key)
       .send({ lift_id: 'armstrong-express', scans_per_minute: 10 });
     expect(oldKey.status).toBe(401);
-  });
-
-  it('filters sponsors by active flag, strict wait trigger, and inclusive local-hour window', async () => {
-    // Deterministic wait state: every open Alpental lift shows 20 minutes, average = 20.
-    for (const liftId of ['armstrong-express', 'chair-2', 'international', 'st-bernard']) {
-      await run(db, 'UPDATE lift_wait_states SET displayed_wait_minutes = 20, predicted_arrival_wait_minutes = 20 WHERE lift_id = ?', liftId);
-    }
-    const boardBefore = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(boardBefore.body.resorts[0].summary.avg_wait_minutes).toBe(20);
-    const localHour = boardBefore.body.resorts[0].local_hour;
-
-    // Deactivate seeded sponsors so the new campaign is the only candidate.
-    const seeded = await request(app).get('/api/v1/admin/resorts/alpental/sponsors').set(auth(superToken));
-    expect(seeded.status).toBe(200);
-    for (const sponsor of seeded.body.sponsors) {
-      const pause = await request(app).put(`/api/v1/admin/sponsors/${sponsor.id}`).set(auth(superToken)).send({ is_active: false });
-      expect(pause.status).toBe(200);
-    }
-
-    const created = await request(app)
-      .post('/api/v1/admin/resorts/alpental/sponsors')
-      .set(auth(superToken))
-      .send({
-        business_name: 'Trigger Test Lodge',
-        category: 'lodge_dining',
-        headline: 'Warm up with cocoa',
-        offer_details: '$4 cocoa during peak waits',
-        cta_text: 'See menu',
-        cta_url: 'https://example.com/cocoa',
-        trigger_min_wait_minutes: 15,
-        active_start_hour: 0,
-        active_end_hour: 23,
-        is_active: true,
-      });
-    expect(created.status).toBe(201);
-    const sponsorId = created.body.sponsor.id;
-    expect(created.body.sponsor).toMatchObject({ impressions: 0, clicks: 0, ctr_pct: 0, is_active: true });
-
-    // avgWait 20 > trigger 15 and window 0–23 includes any local hour → eligible.
-    const eligible = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(eligible.body.resorts[0].sponsor).toMatchObject({
-      id: sponsorId,
-      business_name: 'Trigger Test Lodge',
-      headline: 'Warm up with cocoa',
-      trigger_min_wait_minutes: 15,
-    });
-    expect(eligible.body.resorts[0].sponsor.impressions).toBeUndefined();
-
-    // Strict trigger: avgWait 20 is NOT > 20.
-    const raised = await request(app).put(`/api/v1/admin/sponsors/${sponsorId}`).set(auth(superToken)).send({ trigger_min_wait_minutes: 20 });
-    expect(raised.status).toBe(200);
-    const strict = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(strict.body.resorts[0].sponsor).toBeNull();
-
-    // Lower trigger, but move the window to a single hour that is not the current local hour.
-    const excludedHour = localHour === 0 ? 1 : 0;
-    const windowed = await request(app).put(`/api/v1/admin/sponsors/${sponsorId}`).set(auth(superToken)).send({
-      trigger_min_wait_minutes: 15, active_start_hour: excludedHour, active_end_hour: excludedHour,
-    });
-    expect(windowed.status).toBe(200);
-    const outOfWindow = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(outOfWindow.body.resorts[0].sponsor).toBeNull();
-
-    // Restore all-day window but pause the campaign.
-    const paused = await request(app).put(`/api/v1/admin/sponsors/${sponsorId}`).set(auth(superToken)).send({
-      active_start_hour: 0, active_end_hour: 23, is_active: false,
-    });
-    expect(paused.status).toBe(200);
-    const pausedBoard = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(pausedBoard.body.resorts[0].sponsor).toBeNull();
-
-    // Reactivate: eligible again, then track impressions and clicks.
-    const resumed = await request(app).put(`/api/v1/admin/sponsors/${sponsorId}`).set(auth(superToken)).send({ is_active: true });
-    expect(resumed.status).toBe(200);
-    const back = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(back.body.resorts[0].sponsor.id).toBe(sponsorId);
-
-    for (let i = 0; i < 2; i += 1) {
-      const impression = await request(app).post(`/api/v1/sponsors/${sponsorId}/impression`).send({});
-      expect(impression.status).toBe(200);
-    }
-    const click = await request(app).post(`/api/v1/sponsors/${sponsorId}/click`).send({});
-    expect(click.status).toBe(200);
-    expect(click.body).toMatchObject({ ok: true, clicks: 1, cta_url: 'https://example.com/cocoa' });
-
-    const list = await request(app).get('/api/v1/admin/resorts/alpental/sponsors').set(auth(superToken));
-    const row = list.body.sponsors.find((s) => s.id === sponsorId);
-    expect(row).toMatchObject({ impressions: 2, clicks: 1, ctr_pct: 50, is_active: true });
-
-    const missing = await request(app).post('/api/v1/sponsors/not-real/impression').send({});
-    expect(missing.status).toBe(404);
-
-    const deleted = await request(app).delete(`/api/v1/admin/sponsors/${sponsorId}`).set(auth(superToken));
-    expect(deleted.status).toBe(200);
-    const afterDelete = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
-    expect(afterDelete.body.resorts[0].sponsor).toBeNull();
   });
 });

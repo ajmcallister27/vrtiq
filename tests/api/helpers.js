@@ -6,7 +6,7 @@ import { openDatabase } from '../../backend/server/lib/db.js';
 import { seedDatabase, SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { createApp } from '../../backend/server/app.js';
 
-export async function createFixture({ now = new Date() } = {}) {
+export async function createFixture({ now = new Date(), snowFetch = null } = {}) {
   let db;
   let tempDir = null;
   if (process.env.VRTIQ_TEST_DB_CLIENT === 'libsql') {
@@ -16,7 +16,7 @@ export async function createFixture({ now = new Date() } = {}) {
     db = await openDatabase({ filename: ':memory:' });
   }
   await seedDatabase(db, { now });
-  const app = createApp({ db, jwtSecret: 'test-secret', serveStatic: false });
+  const app = createApp({ db, jwtSecret: 'test-secret', serveStatic: false, snowFetch });
   const close = async () => {
     try {
       if (typeof db.close === 'function') await db.close();
@@ -49,5 +49,43 @@ export function square(lng, lat, halfLng = 0.0005, halfLat = 0.0003) {
   return {
     type: 'Polygon',
     coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+  };
+}
+
+export function makeSnowApiFetch({ fail = () => false } = {}) {
+  return async () => {
+    if (fail()) throw new Error('weather service down');
+    const now = new Date();
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    const today = fmt.format(now);
+    const tomorrow = fmt.format(new Date(now.getTime() + 24 * 60 * 60_000));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        timezone: 'America/Los_Angeles',
+        current_units: { temperature_2m: '°F', snowfall: 'inch', snow_depth: 'ft', wind_speed_10m: 'mp/h', rain: 'inch' },
+        current: {
+          time: `${today}T10:00`, temperature_2m: 25, snowfall: 0.5, snow_depth: 4.0,
+          weather_code: 73, wind_speed_10m: 8, wind_gusts_10m: 15, rain: 0,
+        },
+        hourly_units: { snowfall: 'inch' },
+        hourly: { time: [`${today}T09:00`, `${today}T10:00`], snowfall: [0.5, 0.5] },
+        daily_units: {
+          snowfall_sum: 'inch', snow_depth_max: 'ft', temperature_2m_max: '°F',
+          temperature_2m_min: '°F', wind_speed_10m_max: 'mp/h',
+        },
+        daily: {
+          time: [today, tomorrow],
+          snowfall_sum: [1.0, 2.0],
+          snow_depth_max: [4.0, 4.2],
+          temperature_2m_max: [27, 24],
+          temperature_2m_min: [17, 14],
+          wind_speed_10m_max: [10, 14],
+        },
+      }),
+    };
   };
 }

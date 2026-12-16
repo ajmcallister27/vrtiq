@@ -1,11 +1,12 @@
 import express from 'express';
 import { all, get, parseJsonColumn, run } from '../lib/db.js';
-import { buildBoard, buildResortList, buildWidgetSummary, hydrateResortRow, getSponsorRow } from '../lib/board.js';
-import { ageObservationsForStaleness, insertObservation, recalculateLiftWaitState, OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from '../lib/forecast.js';
+import { buildBoard, buildResortList, buildWidgetSummary } from '../lib/board.js';
+import { insertObservation, recalculateLiftWaitState, OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from '../lib/forecast.js';
 import { processObservationBatch } from '../lib/ingest.js';
 import { zeroPiiIngestMiddleware } from '../lib/privacy.js';
 import { recommendRoutes } from '../lib/routing.js';
 import { hashApiKey, safeKeyEquals } from '../lib/auth.js';
+import { triggerSnowRefresh } from '../lib/snow.js';
 import { clamp, nowIso } from '../lib/util.js';
 
 function parseResortIds(query) {
@@ -15,19 +16,26 @@ function parseResortIds(query) {
   return ids.length > 0 ? [...new Set(ids)] : null;
 }
 
+function refreshSnowInBackground(db, req) {
+  triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
+}
+
 export function createPublicRouter(db) {
   const router = express.Router();
 
   router.get('/resorts', async (req, res) => {
+    refreshSnowInBackground(db, req);
     res.json({ resorts: await buildResortList(db), generated_at: nowIso() });
   });
 
   router.get('/board', async (req, res) => {
+    refreshSnowInBackground(db, req);
     const resortIds = parseResortIds(req.query);
     res.json(await buildBoard(db, { resortIds }));
   });
 
   router.get('/widget/summary', async (req, res) => {
+    refreshSnowInBackground(db, req);
     const resortIds = parseResortIds(req.query);
     res.json(await buildWidgetSummary(db, { resortIds }));
   });
@@ -54,28 +62,6 @@ export function createPublicRouter(db) {
     res.json({ resorts, lifts, generated_at: nowIso() });
   });
 
-  router.post('/seed-tokens/validate', async (req, res) => {
-    const tokenCode = String(req.body?.token_code || '').trim().toUpperCase();
-    if (!tokenCode) return res.json({ valid: false, error: 'Token code is required.' });
-    const token = await get(
-      db,
-      `SELECT t.*, r.name AS resort_name FROM instructor_seed_tokens t JOIN resorts r ON r.id = t.resort_id WHERE t.token_code = ?`,
-      tokenCode
-    );
-    if (!token || !token.is_active) return res.json({ valid: false, error: 'This seed token is not active.' });
-    await run(db, 'UPDATE instructor_seed_tokens SET activation_count = activation_count + 1 WHERE id = ?', token.id);
-    const updated = await get(db, 'SELECT activation_count FROM instructor_seed_tokens WHERE id = ?', token.id);
-    res.json({
-      valid: true,
-      token_code: token.token_code,
-      resort_id: token.resort_id,
-      resort_name: token.resort_name,
-      group_label: token.group_label,
-      activation_count: updated.activation_count,
-      source: 'instructor_seed',
-    });
-  });
-
   router.post('/observations/batch', zeroPiiIngestMiddleware, async (req, res) => {
     const count = req.observationIngressCount || 0;
     if (!Array.isArray(req.body?.observations) || count === 0) {
@@ -95,30 +81,12 @@ export function createPublicRouter(db) {
       const goal = String(req.body?.goal || 'balanced');
       const requestedCount = req.body?.count ?? req.body?.rider_count ?? 1;
       const count = clamp(Math.floor(Number(requestedCount) || 1), 1, 500);
-      // Simulator runs and other previews compute assignments without writing
-      // active routed riders into the live anti-herding window.
-      const preview = req.body?.preview === true || req.body?.simulate === true;
+      const preview = req.body?.preview === true;
       const result = await recommendRoutes(db, { resortId, goal, count, persist: !preview });
       res.json(result);
     } catch (error) {
       next(error);
     }
-  });
-
-  router.post('/sponsors/:id/impression', async (req, res) => {
-    const sponsor = await getSponsorRow(db, req.params.id);
-    if (!sponsor) return res.status(404).json({ error: 'Sponsor placement not found.' });
-    await run(db, 'UPDATE sponsored_placements SET impressions = impressions + 1 WHERE id = ?', sponsor.id);
-    const updated = await getSponsorRow(db, sponsor.id);
-    res.json({ ok: true, sponsor_id: sponsor.id, impressions: updated.impressions });
-  });
-
-  router.post('/sponsors/:id/click', async (req, res) => {
-    const sponsor = await getSponsorRow(db, req.params.id);
-    if (!sponsor) return res.status(404).json({ error: 'Sponsor placement not found.' });
-    await run(db, 'UPDATE sponsored_placements SET clicks = clicks + 1 WHERE id = ?', sponsor.id);
-    const updated = await getSponsorRow(db, sponsor.id);
-    res.json({ ok: true, sponsor_id: sponsor.id, clicks: updated.clicks, cta_url: updated.cta_url });
   });
 
   router.post('/integrations/rfid-throughput', async (req, res) => {
@@ -143,7 +111,6 @@ export function createPublicRouter(db) {
     }
     const capacityPerMinute = Number(lift.uphill_capacity_per_hour) / 60;
     const ratio = capacityPerMinute > 0 ? scans / capacityPerMinute : 0;
-    // Apply the same 15s..7200s outlier bounds as every other observation.
     const derivedWaitSeconds = clamp(Math.round(ratio * 6 * 60), OUTLIER_MIN_SECONDS, OUTLIER_MAX_SECONDS);
     const derivedWaitMinutes = Number((derivedWaitSeconds / 60).toFixed(2));
     const now = new Date();
@@ -174,28 +141,6 @@ export function createPublicRouter(db) {
         updated_at: state.updated_at,
       },
     });
-  });
-
-  router.post('/simulator/staleness', async (req, res) => {
-    const liftId = req.body?.lift_id ? String(req.body.lift_id) : null;
-    const resortId = req.body?.resort_id ? String(req.body.resort_id) : null;
-    const minutes = clamp(Number(req.body?.minutes) || 16, 1, 180);
-    if (liftId) {
-      const result = await ageObservationsForStaleness(db, liftId, { minutes });
-      if (!result) return res.status(404).json({ error: 'Lift not found.' });
-      return res.json({ ok: true, ...result });
-    }
-    if (resortId) {
-      const lifts = await all(db, 'SELECT id FROM lifts WHERE resort_id = ?', resortId);
-      if (lifts.length === 0) return res.status(404).json({ error: 'Resort not found or has no lifts.' });
-      const results = [];
-      for (const lift of lifts) {
-        const result = await ageObservationsForStaleness(db, lift.id, { minutes });
-        if (result) results.push(result);
-      }
-      return res.json({ ok: true, resort_id: resortId, results });
-    }
-    res.status(400).json({ error: 'lift_id or resort_id is required.' });
   });
 
   return router;

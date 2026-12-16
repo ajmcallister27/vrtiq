@@ -92,23 +92,6 @@ function buildResortSeed() {
           baseLng: -121.4228, baseLat: 47.4429, topLng: -121.4235, topLat: 47.444, peakWait: 5,
         },
       ],
-      sponsors: [
-        {
-          id: 'sp-alpental-lodge', business_name: 'Alpental Lodge & Grill', category: 'lodge_dining',
-          headline: 'Hot cocoa + fries after the laps', offer_details: '$5 cocoa and fries combo from 11am–2pm.',
-          cta_text: 'View lunch menu', cta_url: 'https://example.com/alpental-lodge', trigger_min_wait_minutes: 15,
-          active_start_hour: 11, active_end_hour: 14, is_active: 1,
-        },
-        {
-          id: 'sp-summit-tune', business_name: 'Summit Ski & Board Tune', category: 'ski_shop',
-          headline: 'Fresh wax while you warm up', offer_details: '$10 off a hot wax or edge tune on powder days.',
-          cta_text: 'Book a tune', cta_url: 'https://example.com/summit-tune', trigger_min_wait_minutes: 8,
-          active_start_hour: 0, active_end_hour: 23, is_active: 1,
-        },
-      ],
-      tokens: [
-        { id: 'token-alp-school', token_code: 'ALP-SCHOOL-26', group_label: 'Alpental Ski School' },
-      ],
       liveObservations: [
         { lift_id: 'armstrong-express', entries: [{ seconds: 780, minutesAgo: 9, offline: false }, { seconds: 1020, minutesAgo: 2, offline: false }] },
         { lift_id: 'chair-2', entries: [{ seconds: 660, minutesAgo: 6, offline: false }, { seconds: 600, minutesAgo: 2, offline: true }] },
@@ -179,23 +162,6 @@ function buildResortSeed() {
           uphill_capacity_per_hour: 700, adjacent_overflow_lift_ids: ['dodge-ridge'],
           baseLng: -121.4185, baseLat: 47.4208, topLng: -121.419, topLat: 47.4222, peakWait: 5,
         },
-      ],
-      sponsors: [
-        {
-          id: 'sp-west-lodge', business_name: 'West Base Lodge', category: 'lodge_dining',
-          headline: 'Midday chili + cocoa special', offer_details: 'Warm up with a $9 chili bowl and cocoa from 11am–2pm.',
-          cta_text: 'See today’s specials', cta_url: 'https://example.com/west-lodge', trigger_min_wait_minutes: 12,
-          active_start_hour: 11, active_end_hour: 14, is_active: 1,
-        },
-        {
-          id: 'sp-snoqualmie-rentals', business_name: 'Snoqualmie Rentals & Repair', category: 'rental_tune',
-          headline: 'Demo skis ready at the base', offer_details: '20% off afternoon demos and same-day wax service.',
-          cta_text: 'Reserve gear', cta_url: 'https://example.com/snoqualmie-rentals', trigger_min_wait_minutes: 7,
-          active_start_hour: 0, active_end_hour: 23, is_active: 1,
-        },
-      ],
-      tokens: [
-        { id: 'token-west-school', token_code: 'WEST-SCHOOL-26', group_label: 'Summit West Snowsports' },
       ],
       liveObservations: [
         { lift_id: 'julies', entries: [{ seconds: 720, minutesAgo: 7, offline: false }, { seconds: 660, minutesAgo: 3, offline: false }] },
@@ -292,29 +258,6 @@ async function seedOneResort(db, spec, now) {
       spec.snow.demand_multiplier,
       timestamp
     );
-  }
-
-  for (const sponsor of spec.sponsors) {
-    if (!(await get(db, 'SELECT id FROM sponsored_placements WHERE id = ?', sponsor.id))) {
-      await run(
-        db,
-        `INSERT INTO sponsored_placements (id, resort_id, business_name, category, headline, offer_details, cta_text, cta_url, trigger_min_wait_minutes, active_start_hour, active_end_hour, impressions, clicks, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-        sponsor.id, spec.id, sponsor.business_name, sponsor.category, sponsor.headline, sponsor.offer_details,
-        sponsor.cta_text, sponsor.cta_url, sponsor.trigger_min_wait_minutes, sponsor.active_start_hour,
-        sponsor.active_end_hour, sponsor.is_active, timestamp, timestamp
-      );
-    }
-  }
-
-  for (const token of spec.tokens) {
-    if (!(await get(db, 'SELECT id FROM instructor_seed_tokens WHERE id = ? OR token_code = ?', token.id, token.token_code))) {
-      await run(
-        db,
-        'INSERT INTO instructor_seed_tokens (id, token_code, resort_id, group_label, activation_count, observations_count, is_active, created_at) VALUES (?, ?, ?, ?, 0, 0, 1, ?)',
-        token.id, token.token_code, spec.id, token.group_label, timestamp
-      );
-    }
   }
 
   // Seed recent live readings once per 15-minute window so some lifts start in

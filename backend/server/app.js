@@ -9,14 +9,14 @@ import { attachUser } from './middleware.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
-import { createB2BRouter } from './routes/b2b.js';
 import { get } from './lib/db.js';
 
-export function createApp({ db, jwtSecret, serveStatic = true } = {}) {
+export function createApp({ db, jwtSecret, serveStatic = true, snowFetch = null } = {}) {
   if (!db) throw new Error('createApp requires a database connection.');
   const app = express();
   app.locals.db = db;
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
+  app.locals.snowFetch = snowFetch;
   const isLibsql = db.dialect === 'libsql';
   const isRemoteLibsql = isLibsql && typeof db.target === 'string' && /^(https?|libsql|wss?):/i.test(db.target);
   const databaseInfo = {
@@ -67,7 +67,6 @@ export function createApp({ db, jwtSecret, serveStatic = true } = {}) {
 
   app.use('/api/v1/auth', createAuthRouter(db));
   app.use('/api/v1/admin', createAdminRouter(db));
-  app.use('/api/v1/b2b', createB2BRouter(db));
   app.use('/api/v1', createPublicRouter(db));
 
   app.use('/api', (req, res) => {

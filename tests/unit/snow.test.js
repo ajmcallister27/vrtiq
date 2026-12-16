@@ -1,0 +1,253 @@
+import { describe, expect, it } from 'vitest';
+import { get, openDatabase } from '../../backend/server/lib/db.js';
+import { seedDatabase } from '../../backend/server/seed.js';
+import {
+  buildSnowApiUrl, buildSnowDemandInsights, demandMultiplierForSnow, describeSurface,
+  fetchSnowFromApi, getResortCoordinates, getSnowScenarioKey, normalizeSnowApiResponse,
+  refreshResortSnow,
+} from '../../backend/server/lib/snow.js';
+
+const RESORT = {
+  id: 'alpental',
+  name: 'Alpental',
+  region: 'Snoqualmie Pass, WA',
+  timezone: 'America/Los_Angeles',
+  perimeter_polygon: JSON.stringify({
+    type: 'Polygon',
+    coordinates: [[[-121.436, 47.439], [-121.418, 47.4375], [-121.4085, 47.4495], [-121.4145, 47.456], [-121.432, 47.4545], [-121.436, 47.439]]],
+  }),
+};
+
+const SAMPLE_IMPERIAL = {
+  timezone: 'America/Los_Angeles',
+  current_units: { temperature_2m: '°F', snowfall: 'inch', snow_depth: 'ft', wind_speed_10m: 'mp/h', rain: 'inch' },
+  current: {
+    time: '2026-12-16T10:00', temperature_2m: 24, snowfall: 0.4, snow_depth: 4.5,
+    weather_code: 73, wind_speed_10m: 9, wind_gusts_10m: 18, rain: 0,
+  },
+  hourly_units: { snowfall: 'inch' },
+  hourly: {
+    time: ['2026-12-15T11:00', '2026-12-15T12:00', '2026-12-16T09:00', '2026-12-16T10:00'],
+    snowfall: [0.2, 0.3, 0.5, 0.4],
+  },
+  daily_units: {
+    snowfall_sum: 'inch', snow_depth_max: 'ft', temperature_2m_max: '°F',
+    temperature_2m_min: '°F', wind_speed_10m_max: 'mp/h',
+  },
+  daily: {
+    time: ['2026-12-15', '2026-12-16', '2026-12-17'],
+    snowfall_sum: [0.5, 1.2, 3.0],
+    snow_depth_max: [4.4, 4.5, 4.7],
+    temperature_2m_max: [28, 26, 22],
+    temperature_2m_min: [18, 16, 12],
+    wind_speed_10m_max: [10, 12, 20],
+  },
+};
+
+const NOW = new Date('2026-12-16T18:00:00.000Z');
+
+describe('snow API normalization', () => {
+  it('finds resort coordinates and builds the weather API URL', () => {
+    const coords = getResortCoordinates(RESORT);
+    expect(coords.lat).toBeCloseTo(47.4473, 3);
+    expect(coords.lng).toBeCloseTo(-121.4218, 3);
+    const url = buildSnowApiUrl(coords);
+    expect(url).toContain('api.open-meteo.com/v1/forecast');
+    expect(url).toContain('latitude=47.4473');
+    expect(url).toContain('longitude=-121.4218');
+    expect(url).toContain('snowfall');
+    expect(url).toContain('snow_depth');
+    expect(url).toContain('wind_speed_10m');
+  });
+
+  it('normalizes imperial API data into a snow report and 3-day forecast', () => {
+    const record = normalizeSnowApiResponse(SAMPLE_IMPERIAL, { resort: RESORT, now: NOW });
+    expect(record).toMatchObject({
+      recorded_date: '2026-12-16',
+      new_snow_24h_inches: 1.4,
+      base_depth_inches: 54,
+      surface_condition: 'Light fresh snow',
+      wind_mph: 9,
+      demand_multiplier: 1.03,
+      source: 'open-meteo',
+      weather_code: 73,
+      temperature_f: 24,
+      fetched_at: NOW.toISOString(),
+    });
+    expect(record.forecast).toEqual([
+      { date: '2026-12-16', snowfall_inches: 1.2, base_depth_inches: 54, high_f: 26, low_f: 16, wind_mph_max: 12 },
+      { date: '2026-12-17', snowfall_inches: 3, base_depth_inches: 56, high_f: 22, low_f: 12, wind_mph_max: 20 },
+    ]);
+  });
+
+  it('converts metric API data when the response uses metric units', () => {
+    const metric = {
+      timezone: 'America/Los_Angeles',
+      current_units: { temperature_2m: '°C', snowfall: 'cm', snow_depth: 'm', wind_speed_10m: 'km/h', rain: 'mm' },
+      current: {
+        time: '2026-12-16T10:00', temperature_2m: 0, snowfall: 1.27, snow_depth: 1.0,
+        weather_code: 71, wind_speed_10m: 16.09, wind_gusts_10m: 24.14, rain: 0,
+      },
+      hourly_units: { snowfall: 'cm' },
+      hourly: { time: ['2026-12-16T09:00', '2026-12-16T10:00'], snowfall: [2.54, 2.54] },
+      daily_units: { snowfall_sum: 'cm', snow_depth_max: 'm', temperature_2m_max: '°C', temperature_2m_min: '°C', wind_speed_10m_max: 'km/h' },
+      daily: {
+        time: ['2026-12-16'], snowfall_sum: [5.08], snow_depth_max: [1.0],
+        temperature_2m_max: [0], temperature_2m_min: [-5], wind_speed_10m_max: [16.09],
+      },
+    };
+    const record = normalizeSnowApiResponse(metric, { resort: RESORT, now: NOW });
+    expect(record.new_snow_24h_inches).toBe(2);
+    expect(record.base_depth_inches).toBe(39);
+    expect(record.wind_mph).toBe(10);
+    expect(record.temperature_f).toBe(32);
+    expect(record.surface_condition).toBe('Powder over packed base');
+    expect(record.demand_multiplier).toBe(1.08);
+    expect(record.forecast[0]).toMatchObject({ snowfall_inches: 2, base_depth_inches: 39, high_f: 32, low_f: 23, wind_mph_max: 10 });
+  });
+
+  it('rejects API error payloads', () => {
+    expect(() => normalizeSnowApiResponse({ error: true, reason: 'bad request' }, { resort: RESORT, now: NOW })).toThrow(/bad request/);
+    expect(() => normalizeSnowApiResponse(null, { resort: RESORT, now: NOW })).toThrow(/invalid response/);
+  });
+
+  it('fetches through the injected fetch implementation', async () => {
+    let requestedUrl = null;
+    const fetchImpl = async (url) => {
+      requestedUrl = url;
+      return { ok: true, status: 200, json: async () => SAMPLE_IMPERIAL };
+    };
+    const record = await fetchSnowFromApi(RESORT, { fetchImpl, now: NOW });
+    expect(requestedUrl).toContain('api.open-meteo.com');
+    expect(record.source).toBe('open-meteo');
+    await expect(fetchSnowFromApi(RESORT, { fetchImpl: async () => ({ ok: false, status: 503 }), now: NOW })).rejects.toThrow(/HTTP 503/);
+  });
+});
+
+describe('snow conditions and demand multipliers', () => {
+  it('describes surface conditions from weather, snow, wind, and temperature', () => {
+    expect(describeSurface({ weatherCode: 61, newSnow24h: 0, baseDepth: 40, tempF: 34, windMph: 5, rain: 0.2 })).toBe('Wet snow and rain');
+    expect(describeSurface({ weatherCode: 73, newSnow24h: 7, baseDepth: 40, tempF: 22, windMph: 5 })).toBe('Fresh powder');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 3, baseDepth: 40, tempF: 25, windMph: 5 })).toBe('Powder over packed base');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 1, baseDepth: 40, tempF: 25, windMph: 5 })).toBe('Light fresh snow');
+    expect(describeSurface({ weatherCode: 71, newSnow24h: 0, baseDepth: 40, tempF: 25, windMph: 5 })).toBe('Light snow');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 0, baseDepth: 40, tempF: 25, windMph: 28 })).toBe('Wind-packed snow');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 0, baseDepth: 4, tempF: 25, windMph: 5 })).toBe('Thin cover');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 0, baseDepth: 40, tempF: 46, windMph: 5 })).toBe('Soft spring snow');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 0, baseDepth: 40, tempF: 20, windMph: 5 })).toBe('Cold packed powder');
+    expect(describeSurface({ weatherCode: 3, newSnow24h: 0, baseDepth: 40, tempF: 30, windMph: 5 })).toBe('Packed powder');
+  });
+
+  it('maps weather to demand multipliers', () => {
+    expect(demandMultiplierForSnow({ weatherCode: 61, newSnow24h: 0, baseDepth: 40, tempF: 34, windMph: 5, rain: 0.2 })).toBe(0.85);
+    expect(demandMultiplierForSnow({ newSnow24h: 7, baseDepth: 40, tempF: 22, windMph: 5 })).toBe(1.15);
+    expect(demandMultiplierForSnow({ newSnow24h: 3, baseDepth: 40, tempF: 25, windMph: 5 })).toBe(1.08);
+    expect(demandMultiplierForSnow({ newSnow24h: 1, baseDepth: 40, tempF: 25, windMph: 5 })).toBe(1.03);
+    expect(demandMultiplierForSnow({ newSnow24h: 0, baseDepth: 40, tempF: 25, windMph: 32 })).toBe(0.88);
+    expect(demandMultiplierForSnow({ newSnow24h: 0, baseDepth: 5, tempF: 25, windMph: 5 })).toBe(0.82);
+    expect(demandMultiplierForSnow({ newSnow24h: 0, baseDepth: 40, tempF: 48, windMph: 5 })).toBe(0.95);
+    expect(demandMultiplierForSnow({ newSnow24h: 0, baseDepth: 40, tempF: 28, windMph: 5 })).toBe(1);
+  });
+
+  it('maps snow reports to graph scenarios', () => {
+    expect(getSnowScenarioKey({ new_snow_24h_inches: 8, surface_condition: 'Fresh powder' })).toBe('powder');
+    expect(getSnowScenarioKey({ new_snow_24h_inches: 3, surface_condition: 'Powder over packed base' })).toBe('fresh');
+    expect(getSnowScenarioKey({ new_snow_24h_inches: 1, surface_condition: 'Light fresh snow' })).toBe('light');
+    expect(getSnowScenarioKey({ new_snow_24h_inches: 0, surface_condition: 'Packed powder' })).toBe('none');
+    expect(getSnowScenarioKey({ new_snow_24h_inches: 0, surface_condition: 'Wet snow and rain' })).toBe('rain');
+    expect(getSnowScenarioKey(null)).toBe('none');
+  });
+});
+
+describe('admin snow demand insights', () => {
+  const lifts = [
+    { id: 'a', status: 'open', uphill_capacity_per_hour: 2400 },
+    { id: 'b', status: 'open', uphill_capacity_per_hour: 1200 },
+    { id: 'c', status: 'closed', uphill_capacity_per_hour: 900 },
+  ];
+  const snow = {
+    new_snow_24h_inches: 7,
+    base_depth_inches: 58,
+    surface_condition: 'Fresh powder',
+    wind_mph: 8,
+    demand_multiplier: 1.15,
+    source: 'open-meteo',
+    fetched_at: NOW.toISOString(),
+    forecast_json: JSON.stringify([{ date: '2026-12-16', snowfall_inches: 2 }, { date: '2026-12-17', snowfall_inches: 4 }]),
+  };
+
+  it('builds expected visitors for every weekday and snow condition', () => {
+    const insight = buildSnowDemandInsights({ resort: RESORT, snow, lifts, now: NOW });
+    // Open capacity 3600/hr × 5.5h / 9 rides = 2200 typical visitors.
+    expect(insight.typical_daily_visitors).toBe(2200);
+    expect(insight.capacity_basis).toEqual({ hourly_uphill_capacity: 3600, open_lifts_count: 2, total_lifts_count: 3 });
+    expect(insight.days).toHaveLength(7);
+    expect(insight.days.map((d) => d.short)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    const saturday = insight.days.find((d) => d.short === 'Sat');
+    expect(saturday.typical_visitors).toBe(Math.round(2200 * 1.28));
+    expect(saturday.scenarios.powder.expected_visitors).toBe(Math.round(2200 * 1.28 * 1.32));
+    expect(saturday.scenarios.rain.expected_visitors).toBe(Math.round(2200 * 1.28 * 0.82));
+    expect(saturday.scenarios.powder.change_pct).toBe(32);
+    expect(saturday.scenarios.rain.change_pct).toBe(-18);
+    // 2026-12-16 10:00 in Los Angeles is a Wednesday.
+    expect(insight.days.find((d) => d.is_today).short).toBe('Wed');
+    expect(insight.current).toMatchObject({ scenario_key: 'powder', scenario_label: 'Fresh powder (6+ in)', multiplier: 1.32, day: 'Wednesday' });
+    expect(insight.current.today_visitors).toBe(Math.round(2200 * 0.85 * 1.32));
+    expect(insight.current.change_pct).toBe(32);
+    expect(insight.forecast).toHaveLength(2);
+    expect(insight.snow.source).toBe('open-meteo');
+  });
+
+  it('handles missing snow data without crashing', () => {
+    const insight = buildSnowDemandInsights({ resort: RESORT, snow: null, lifts, now: NOW });
+    expect(insight.current.scenario_key).toBe('none');
+    expect(insight.current.change_pct).toBe(0);
+    expect(insight.snow.surface_condition).toBe('No report');
+    expect(insight.forecast).toEqual([]);
+  });
+});
+
+describe('snow refresh persistence', () => {
+  it('stores API snow data, recalculates lift predictions, skips fresh data, and keeps the last report on failure', async () => {
+    const db = await openDatabase({ filename: ':memory:' });
+    await seedDatabase(db);
+    const resortRow = await get(db, 'SELECT * FROM resorts WHERE id = ?', 'alpental');
+    const now = new Date();
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const today = fmt.format(now);
+    const payload = {
+      ...SAMPLE_IMPERIAL,
+      current: { ...SAMPLE_IMPERIAL.current, time: `${today}T10:00` },
+      hourly: { ...SAMPLE_IMPERIAL.hourly, time: [`${today}T09:00`, `${today}T10:00`], snowfall: [0.5, 0.5] },
+      daily: { ...SAMPLE_IMPERIAL.daily, time: [today] },
+    };
+    let calls = 0;
+    const fetchImpl = async () => { calls += 1; return { ok: true, status: 200, json: async () => payload }; };
+
+    const first = await refreshResortSnow(db, resortRow, { fetchImpl, now, force: true });
+    expect(first.updated).toBe(true);
+    expect(first.snow.source).toBe('open-meteo');
+    expect(first.snow.new_snow_24h_inches).toBe(1);
+    expect(first.snow.surface_condition).toBe('Light fresh snow');
+    expect(calls).toBe(1);
+
+    const state = await get(db, "SELECT * FROM lift_wait_states WHERE lift_id = 'st-bernard'");
+    expect(state.snow_multiplier).toBeCloseTo(1.03, 4);
+    expect(state.forecast_wait_minutes).toBeGreaterThanOrEqual(state.forecast_without_snow_minutes);
+    expect(state.snow_impact_minutes).toBeGreaterThanOrEqual(0);
+
+    // Fresh API data is reused inside the refresh window unless forced.
+    const skipped = await refreshResortSnow(db, resortRow, { fetchImpl, now: new Date(now.getTime() + 60_000) });
+    expect(skipped.updated).toBe(false);
+    expect(skipped.skipped).toBe(true);
+    expect(calls).toBe(1);
+
+    // A failed refresh keeps the last saved API report.
+    const failed = await refreshResortSnow(db, resortRow, { fetchImpl: async () => { throw new Error('network down'); }, now, force: true });
+    expect(failed.updated).toBe(false);
+    expect(failed.error).toContain('network down');
+    expect(failed.snow.source).toBe('open-meteo');
+    expect(failed.snow.new_snow_24h_inches).toBe(1);
+    await db.close();
+  });
+});

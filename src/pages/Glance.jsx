@@ -9,7 +9,7 @@ import { getPinnedLiftIds } from '@/lib/pins';
 import { getRoutingGoal } from '@/lib/onboarding';
 import { BrandMark, BrandWordmark } from '@/components/Brand';
 import { WaitBadge, LiftStatusPill } from '@/components/Badges';
-import { GOAL_LABELS, formatClockTime, formatRelativeTime } from '@/lib/format';
+import { GOAL_LABELS, formatClockTime, formatRelativeTime, provenanceText } from '@/lib/format';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
 
@@ -88,13 +88,13 @@ export default function Glance() {
             {batterySaver && (
               <span data-testid="glance-battery-saver" className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-sm font-bold text-amber-200">
                 <BatteryWarning className="h-4 w-4" />
-                Cold-Weather Battery Saver Active (&lt;20%) · {batteryLevel}%
+                Battery saver on · {batteryLevel}%
               </span>
             )}
             {isOffline && (
               <span data-testid="glance-offline" className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-bold text-white">
                 <WifiOff className="h-4 w-4" />
-                Offline · Cached {cachedAt ? formatClockTime(cachedAt) : 'snapshot'}{pendingCount > 0 ? ` · ${pendingCount} pending` : ''}
+                Offline · saved {cachedAt ? formatClockTime(cachedAt) : 'data'}{pendingCount > 0 ? ` · ${pendingCount} waiting` : ''}
               </span>
             )}
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-sm font-semibold text-slate-200">
@@ -108,11 +108,11 @@ export default function Glance() {
           </div>
         </div>
 
-        {/* Recommendation */}
+        {/* Best lift */}
         <section className="mt-6 rounded-3xl border border-white/15 bg-white/[0.06] p-5 sm:p-7" data-testid="glance-recommendation">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-sky-300">
             <Route className="h-4 w-4" />
-            Next run · {GOAL_LABELS[getRoutingGoal()]}
+            Best lift now · {GOAL_LABELS[getRoutingGoal()]}
           </div>
           {recommendation?.primary ? (
             <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
@@ -125,12 +125,12 @@ export default function Glance() {
               </div>
               <div className="text-right">
                 <div className="font-display text-6xl font-bold leading-none tabular-nums sm:text-8xl">{recommendation.primary.predicted_arrival_wait_minutes}</div>
-                <div className="mt-1 text-base font-bold uppercase tracking-widest text-slate-300">min est. wait</div>
+                <div className="mt-1 text-base font-bold uppercase tracking-widest text-slate-300">min at the bottom</div>
               </div>
             </div>
           ) : (
             <p className="mt-3 text-2xl font-semibold text-slate-300">
-              {isOffline ? 'Routing reconnects when signal returns.' : recommendation?.message || 'Checking the mountain…'}
+              {isOffline ? 'The best lift updates when you are back online.' : recommendation?.message || 'Checking the mountain…'}
             </p>
           )}
         </section>
@@ -158,12 +158,12 @@ export default function Glance() {
                         <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
                       </div>
                       <div className="mt-2 text-base font-semibold text-muted sm:text-lg">{resort.name} · {resort.region}</div>
-                      <div className="mt-1 text-sm font-medium text-muted">{formatRelativeTime(state.last_live_reading_at || state.updated_at)} · {state.provenance_label}</div>
+                      <div className="mt-1 text-sm font-medium text-muted">{provenanceText(state)}</div>
                     </div>
                     <div className="flex items-center gap-4 sm:gap-6">
                       <div className="text-right">
-                        <div className="text-xs font-bold uppercase tracking-wider text-muted">At bottom</div>
-                        <div className="font-display text-3xl font-bold tabular-nums sm:text-5xl">{open ? `${state.predicted_arrival_wait_minutes} min` : '—'}</div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-muted">At the bottom</div>
+                        <div className="font-display text-3xl font-bold tabular-nums sm:text-5xl">{open ? `about ${state.predicted_arrival_wait_minutes} min` : '—'}</div>
                       </div>
                       <WaitBadge minutes={state.displayed_wait_minutes} status={lift.status} liftId={`glance-wait-${lift.id}`} size="xl" />
                     </div>

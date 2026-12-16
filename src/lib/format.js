@@ -9,8 +9,8 @@ export const LIFT_TYPE_LABELS = {
 export const STATUS_LABELS = {
   open: 'Open',
   closed: 'Closed',
-  hold: 'Hold',
-  wind_hold: 'Wind Hold',
+  hold: 'On hold',
+  wind_hold: 'Wind hold',
 };
 
 export const TERRAIN_LABELS = {
@@ -27,17 +27,21 @@ export const PASS_TIER_LABELS = {
 };
 
 export const GOAL_LABELS = {
-  most_vert: 'Most Vert',
-  blue_runs: 'Stick to Blue Runs',
-  shortest_lines: 'Shortest Lines (< 5m)',
-  balanced: 'Balanced',
+  most_vert: 'Most vertical',
+  blue_runs: 'Blue runs',
+  shortest_lines: 'Shortest lines',
+  balanced: 'Best overall',
 };
 
-export const SPONSOR_CATEGORY_LABELS = {
-  lodge_dining: 'Lodge dining',
-  ski_shop: 'Ski shop',
-  rental_tune: 'Rental / tune',
+export const DATA_MODE_LABELS = {
+  live: 'Live',
+  blended: 'Live + forecast',
+  predictive_forecast: 'Forecast',
 };
+
+export function dataModeLabel(mode) {
+  return DATA_MODE_LABELS[mode] || 'Forecast';
+}
 
 export function waitTone(minutes) {
   const value = Number(minutes) || 0;
@@ -70,8 +74,8 @@ export function formatRelativeTime(iso, nowMs = Date.now()) {
   const mins = relativeMinutes(iso, nowMs);
   if (mins === null) return 'just now';
   if (mins < 1) return 'just now';
-  if (mins === 1) return '1m ago';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins === 1) return '1 min ago';
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
@@ -90,6 +94,38 @@ export function formatHour12(hour) {
   if (h === 0) return '12 AM';
   if (h === 12) return '12 PM';
   return h > 12 ? `${h - 12} PM` : `${h} AM`;
+}
+
+export function provenanceText(state) {
+  if (!state) return '';
+  if (state.data_mode === 'live') {
+    return `Live reading · updated ${formatRelativeTime(state.last_live_reading_at || state.updated_at)}`;
+  }
+  if (state.data_mode === 'blended') {
+    return `Live reading + forecast · updated ${formatRelativeTime(state.last_live_reading_at || state.updated_at)}`;
+  }
+  return `Forecast · updated ${formatRelativeTime(state.updated_at)}`;
+}
+
+export function forecastDayLabel(dateStr) {
+  if (!dateStr) return '';
+  const pad = (value) => String(value).padStart(2, '0');
+  const toKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  if (dateStr === toKey(today)) return 'Today';
+  if (dateStr === toKey(tomorrow)) return 'Tomorrow';
+  const parsed = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString([], { weekday: 'short' });
+}
+
+export function formatShortDate(dateStr) {
+  if (!dateStr) return '';
+  const parsed = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
 export function terrainBadgeClass(terrain) {

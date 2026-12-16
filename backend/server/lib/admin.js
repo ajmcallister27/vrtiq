@@ -1,8 +1,7 @@
-import crypto from 'node:crypto';
 import { all, get, parseJsonColumn, run, transaction } from './db.js';
 import { generateRfidApiKey, hashApiKey, hashPassword } from './auth.js';
 import { getLiftStateRow, hydrateLiftRow, recalculateLiftWaitState, recalculateResortWaitStates, insertObservation } from './forecast.js';
-import { getLatestSnow, hydrateResortRow, serializeSnow, serializeWaitState, getSponsorRow } from './board.js';
+import { getLatestSnow, hydrateResortRow, serializeSnow, serializeWaitState } from './board.js';
 import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
 import { clamp, getLocalParts, nowIso, slugify, uuid, normalizeStatus } from './util.js';
@@ -13,7 +12,6 @@ export const LIFT_STATUSES = ['open', 'closed', 'hold', 'wind_hold'];
 export const TERRAIN_DIFFICULTIES = ['green', 'blue', 'black', 'double_black'];
 export const FEED_TYPES = ['manual', 'json_endpoint', 'html_scraper'];
 export const DAY_TYPES = ['weekday', 'weekend', 'holiday'];
-export const SPONSOR_CATEGORIES = ['lodge_dining', 'ski_shop', 'rental_tune'];
 export const ROLES = ['super_admin', 'resort_operator'];
 
 export function httpError(statusCode, message) {
@@ -476,105 +474,6 @@ export async function saveLiftCurves(db, liftId, rows, { generateDefault = false
   return all(db, 'SELECT * FROM historical_wait_curves WHERE lift_id = ? ORDER BY day_type, hour_local', liftId);
 }
 
-export async function createSponsorRecord(db, resortId, body, { now = new Date() } = {}) {
-  if (!(await get(db, 'SELECT id FROM resorts WHERE id = ?', resortId))) throw httpError(404, 'Resort not found.');
-  const input = body || {};
-  const fields = validateSponsorInput(input, null);
-  const id = uuid();
-  const timestamp = nowIso(now);
-  await run(
-    db,
-    `INSERT INTO sponsored_placements (id, resort_id, business_name, category, headline, offer_details, cta_text, cta_url, trigger_min_wait_minutes, active_start_hour, active_end_hour, impressions, clicks, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-    id, resortId, fields.business_name, fields.category, fields.headline, fields.offer_details, fields.cta_text,
-    fields.cta_url, fields.trigger_min_wait_minutes, fields.active_start_hour, fields.active_end_hour, fields.is_active, timestamp, timestamp
-  );
-  return getSponsorRow(db, id);
-}
-
-function validateSponsorInput(input, existing) {
-  const merged = existing ? { ...existing, ...input } : input;
-  const businessName = String(merged.business_name || '').trim();
-  const category = String(merged.category || '');
-  const headline = String(merged.headline || '').trim();
-  const offerDetails = String(merged.offer_details || '').trim();
-  const ctaText = String(merged.cta_text || 'Learn more').trim() || 'Learn more';
-  const ctaUrl = String(merged.cta_url || '').trim();
-  if (!businessName) throw httpError(400, 'business_name is required.');
-  if (!SPONSOR_CATEGORIES.includes(category)) throw httpError(400, `category must be one of: ${SPONSOR_CATEGORIES.join(', ')}.`);
-  if (!headline) throw httpError(400, 'headline is required.');
-  try {
-    const parsed = new URL(ctaUrl);
-    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocol');
-  } catch {
-    throw httpError(400, 'cta_url must be a valid http or https URL.');
-  }
-  const trigger = asInt(merged.trigger_min_wait_minutes, 15);
-  const startHour = asInt(merged.active_start_hour, 11);
-  const endHour = asInt(merged.active_end_hour, 14);
-  if (trigger === null || trigger < 0 || trigger > 120) throw httpError(400, 'trigger_min_wait_minutes must be an integer between 0 and 120.');
-  if (startHour === null || startHour < 0 || startHour > 23 || endHour === null || endHour < 0 || endHour > 23) {
-    throw httpError(400, 'Active hours must be integers between 0 and 23.');
-  }
-  const rawActive = merged.is_active !== undefined ? merged.is_active : true;
-  const isActive = rawActive === true || rawActive === 1 || rawActive === 'true' || rawActive === '1' ? 1 : 0;
-  return {
-    business_name: businessName,
-    category,
-    headline,
-    offer_details: offerDetails,
-    cta_text: ctaText,
-    cta_url: ctaUrl,
-    trigger_min_wait_minutes: trigger,
-    active_start_hour: startHour,
-    active_end_hour: endHour,
-    is_active: isActive,
-  };
-}
-
-export async function updateSponsorRecord(db, sponsorId, body, { now = new Date() } = {}) {
-  const existing = await getSponsorRow(db, sponsorId);
-  if (!existing) throw httpError(404, 'Sponsor placement not found.');
-  const fields = validateSponsorInput(body || {}, existing);
-  await run(
-    db,
-    `UPDATE sponsored_placements SET business_name = ?, category = ?, headline = ?, offer_details = ?, cta_text = ?, cta_url = ?, trigger_min_wait_minutes = ?, active_start_hour = ?, active_end_hour = ?, is_active = ?, updated_at = ? WHERE id = ?`,
-    fields.business_name, fields.category, fields.headline, fields.offer_details, fields.cta_text, fields.cta_url,
-    fields.trigger_min_wait_minutes, fields.active_start_hour, fields.active_end_hour, fields.is_active, nowIso(now), sponsorId
-  );
-  return getSponsorRow(db, sponsorId);
-}
-
-function generateTokenCode(prefix = 'VRT') {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.randomBytes(8);
-  let body = '';
-  for (let i = 0; i < 8; i += 1) body += alphabet[bytes[i] % alphabet.length];
-  return `${prefix}-${body.slice(0, 4)}-${body.slice(4)}`;
-}
-
-export async function createSeedTokenRecord(db, resortId, body, { now = new Date() } = {}) {
-  const resort = await get(db, 'SELECT * FROM resorts WHERE id = ?', resortId);
-  if (!resort) throw httpError(404, 'Resort not found.');
-  const input = body || {};
-  const groupLabel = String(input.group_label || '').trim();
-  if (!groupLabel) throw httpError(400, 'group_label is required.');
-  let tokenCode = String(input.token_code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '-');
-  if (tokenCode) {
-    if (await get(db, 'SELECT id FROM instructor_seed_tokens WHERE token_code = ?', tokenCode)) throw httpError(409, 'That token code already exists.');
-  } else {
-    const prefix = resort.id.split('-').map((part) => part[0]).join('').toUpperCase().slice(0, 3) || 'VRT';
-    do { tokenCode = generateTokenCode(prefix); } while (await get(db, 'SELECT id FROM instructor_seed_tokens WHERE token_code = ?', tokenCode));
-  }
-  const id = uuid();
-  await run(
-    db,
-    'INSERT INTO instructor_seed_tokens (id, token_code, resort_id, group_label, activation_count, observations_count, is_active, created_at) VALUES (?, ?, ?, ?, 0, 0, 1, ?)',
-    id, tokenCode, resortId, groupLabel, nowIso(now)
-  );
-  return get(db, 'SELECT * FROM instructor_seed_tokens WHERE id = ?', id);
-}
-
 export async function getAdminResortDetail(db, resortId) {
   const row = await get(db, 'SELECT * FROM resorts WHERE id = ?', resortId);
   if (!row) throw httpError(404, 'Resort not found.');
@@ -592,17 +491,6 @@ export async function getAdminResortDetail(db, resortId) {
       state: serializeWaitState(await getLiftStateRow(db, lift.id)),
     });
   }
-  const sponsors = await all(db, 'SELECT * FROM sponsored_placements WHERE resort_id = ? ORDER BY created_at DESC', resortId);
-  const tokens = await all(db, 'SELECT * FROM instructor_seed_tokens WHERE resort_id = ? ORDER BY created_at DESC', resortId);
-  const seedCounts = await all(
-    db,
-    `SELECT o.lift_id, COUNT(*) AS observations
-     FROM anonymized_queue_observations o
-     JOIN lifts l ON l.id = o.lift_id
-     WHERE l.resort_id = ? AND o.source = 'instructor_seed'
-     GROUP BY o.lift_id`,
-    resortId
-  );
   const snow = await getLatestSnow(db, resortId);
   const snowHistory = await all(db, 'SELECT * FROM snow_conditions WHERE resort_id = ? ORDER BY recorded_date DESC, created_at DESC LIMIT 12', resortId);
   return {
@@ -610,9 +498,6 @@ export async function getAdminResortDetail(db, resortId) {
     snow: serializeSnow(snow),
     snow_history: snowHistory,
     lifts,
-    sponsors,
-    seed_tokens: tokens,
-    seed_observation_counts_by_lift: Object.fromEntries(seedCounts.map((row) => [row.lift_id, Number(row.observations)])),
   };
 }
 
@@ -622,24 +507,6 @@ export async function rotateRfidKey(db, resortId) {
   const key = generateRfidApiKey();
   await run(db, 'UPDATE resorts SET rfid_api_key_hash = ?, updated_at = ? WHERE id = ?', hashApiKey(key), nowIso(), resortId);
   return key;
-}
-
-export async function applySnowUpdate(db, resortId, body, { now = new Date() } = {}) {
-  const row = await get(db, 'SELECT * FROM resorts WHERE id = ?', resortId);
-  if (!row) throw httpError(404, 'Resort not found.');
-  const input = body || {};
-  const timezone = row.timezone || 'America/Los_Angeles';
-  const latest = await getLatestSnow(db, resortId);
-  const record = defaultSnowRecord(resortId, {
-    ...(latest || {}),
-    ...input,
-    recorded_date: input.recorded_date || getLocalParts(timezone, now).dateString,
-    timezone,
-  }, now);
-  if (input.new_snow_24h_inches === undefined && latest) record.new_snow_24h_inches = latest.new_snow_24h_inches;
-  await upsertSnow(db, record, now);
-  await recalculateResortWaitStates(db, resortId, { now });
-  return serializeSnow(await getLatestSnow(db, resortId));
 }
 
 export async function importResortBundle(db, bundle, { now = new Date() } = {}) {
@@ -684,12 +551,6 @@ export async function importResortBundle(db, bundle, { now = new Date() } = {}) 
       if (!lift) continue;
       const refs = parseJsonColumn(lift.adjacent_overflow_lift_ids, []);
       if (refs.length > 0) await validateOverflowIds(txDb, resort.id, lift.id, refs);
-    }
-    if (Array.isArray(bundle.sponsors)) {
-      for (const sponsor of bundle.sponsors) await createSponsorRecord(txDb, resort.id, sponsor, { now });
-    }
-    if (Array.isArray(bundle.seed_tokens)) {
-      for (const token of bundle.seed_tokens) await createSeedTokenRecord(txDb, resort.id, token, { now });
     }
   });
 

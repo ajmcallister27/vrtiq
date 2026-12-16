@@ -1,16 +1,13 @@
 import express from 'express';
 import { all, get, run, transaction } from '../lib/db.js';
-import { hydrateLiftRow, recalculateResortWaitStates } from '../lib/forecast.js';
-import { getLatestSnow, hydrateResortRow, serializeSnow } from '../lib/board.js';
-import { fetchAndParseStatusFeed } from '../lib/feed.js';
+import { recalculateResortWaitStates } from '../lib/forecast.js';
+import { getLatestSnow, serializeSnow } from '../lib/board.js';
+import { buildSnowDemandInsights, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
 import {
-  applySnowUpdate,
   buildTelemetryHealth,
   createAdminUser,
   createLiftRecord,
   createResortRecord,
-  createSeedTokenRecord,
-  createSponsorRecord,
   getAdminResortDetail,
   httpError,
   importResortBundle,
@@ -19,33 +16,12 @@ import {
   saveLiftCurves,
   updateLiftRecord,
   updateResortRecord,
-  updateSponsorRecord,
 } from '../lib/admin.js';
 import { assertResortAccess, requireAuth, requireRoles } from '../middleware.js';
-import { normalizeStatus, nowIso } from '../lib/util.js';
+import { normalizeStatus } from '../lib/util.js';
 
 function toBool(value) {
   return value === true || value === 1 || value === 'true' || value === '1';
-}
-
-function decorateSponsor(sponsor) {
-  const impressions = Number(sponsor.impressions || 0);
-  const clicks = Number(sponsor.clicks || 0);
-  return {
-    ...sponsor,
-    is_active: Boolean(sponsor.is_active),
-    ctr_pct: impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(1)) : 0,
-  };
-}
-
-function decorateToken(token, liftCounts) {
-  return {
-    ...token,
-    is_active: Boolean(token.is_active),
-    activation_count: Number(token.activation_count || 0),
-    observations_count: Number(token.observations_count || 0),
-    seed_observations_by_lift: liftCounts || {},
-  };
 }
 
 export function createAdminRouter(db) {
@@ -63,11 +39,14 @@ export function createAdminRouter(db) {
     next();
   };
 
+  const accessibleResorts = async (user) => {
+    const rows = await all(db, 'SELECT * FROM resorts ORDER BY name ASC');
+    if (user.role === 'resort_operator') return rows.filter((row) => row.id === user.assigned_resort_id);
+    return rows;
+  };
+
   router.get('/resorts', async (req, res) => {
-    let rows = await all(db, 'SELECT * FROM resorts ORDER BY name ASC');
-    if (req.user.role === 'resort_operator') {
-      rows = rows.filter((row) => row.id === req.user.assigned_resort_id);
-    }
+    const rows = await accessibleResorts(req.user);
     const resorts = [];
     for (const row of rows) {
       const lifts = await all(db, 'SELECT id, status FROM lifts WHERE resort_id = ?', row.id);
@@ -88,6 +67,58 @@ export function createAdminRouter(db) {
       });
     }
     res.json({ resorts, role: req.user.role, user: req.user });
+  });
+
+  // Snow insight graph: expected visitors per weekday under each snow condition.
+  router.get('/insights/snow', async (req, res, next) => {
+    try {
+      const rows = await accessibleResorts(req.user);
+      if (rows.length === 0) throw httpError(404, 'No resorts are available for this account.');
+      const requested = req.query.resort_id ? String(req.query.resort_id) : null;
+      if (requested) {
+        if (req.user.role === 'resort_operator' && requested !== req.user.assigned_resort_id) {
+          throw httpError(403, 'You do not have access to that resort.');
+        }
+        if (!rows.some((row) => row.id === requested)) throw httpError(404, 'Resort not found.');
+      }
+      const selected = rows.find((row) => row.id === requested) || rows[0];
+      triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
+      const lifts = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', selected.id);
+      const latest = await getLatestSnow(db, selected.id);
+      const insight = buildSnowDemandInsights({ resort: selected, snow: latest, lifts, now: new Date() });
+      res.json({
+        generated_at: insight.generated_at,
+        resorts: rows.map((row) => ({ id: row.id, name: row.name })),
+        insight,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Pull the latest snow conditions from the weather API for the selected resort.
+  router.post('/snow/refresh', async (req, res, next) => {
+    try {
+      let resortId = req.body?.resort_id ? String(req.body.resort_id) : (req.query.resort_id ? String(req.query.resort_id) : null);
+      if (!resortId) {
+        if (req.user.role === 'resort_operator') {
+          resortId = req.user.assigned_resort_id;
+        } else {
+          const first = await get(db, 'SELECT id FROM resorts ORDER BY name ASC LIMIT 1');
+          resortId = first?.id || null;
+        }
+      }
+      if (!resortId) throw httpError(404, 'Resort not found.');
+      const resortRow = await getResortRow(resortId);
+      assertResortAccess(req.user, resortId);
+      const now = new Date();
+      const result = await refreshResortSnow(db, resortRow, { fetchImpl: req.app.locals.snowFetch || null, force: true, now });
+      const lifts = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resortId);
+      const insight = buildSnowDemandInsights({ resort: resortRow, snow: await getLatestSnow(db, resortId), lifts, now });
+      res.json({ ok: Boolean(result.updated), error: result.error || null, resort_id: resortId, snow: result.snow || insight.snow, insight });
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.post('/resorts', requireSuperAdmin, async (req, res, next) => {
@@ -171,7 +202,6 @@ export function createAdminRouter(db) {
       const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
       if (!lift) throw httpError(404, 'Lift not found.');
       assertResortAccess(req.user, lift.resort_id);
-      // Remove references to the deleted lift from siblings.
       const siblings = await all(db, 'SELECT id, adjacent_overflow_lift_ids FROM lifts WHERE resort_id = ? AND id != ?', lift.resort_id, lift.id);
       await transaction(db, async (txDb) => {
         await run(txDb, 'DELETE FROM lifts WHERE id = ?', lift.id);
@@ -218,41 +248,6 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.put('/resorts/:id/snow', async (req, res, next) => {
-    try {
-      await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const snow = await applySnowUpdate(db, req.params.id, req.body || {});
-      res.json({ snow, resort_id: req.params.id });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post('/resorts/:id/feed/test', async (req, res, next) => {
-    try {
-      const resortRow = await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const resort = hydrateResortRow(resortRow);
-      const lifts = (await all(db, 'SELECT * FROM lifts WHERE resort_id = ?', resort.id)).map(hydrateLiftRow);
-      const result = await fetchAndParseStatusFeed(resort, lifts);
-      let applied = false;
-      if (toBool(req.body?.apply) && result.ok && result.updates.length > 0) {
-        const now = new Date();
-        await transaction(db, async (txDb) => {
-          for (const update of result.updates) {
-            await run(txDb, 'UPDATE lifts SET status = ?, updated_at = ? WHERE id = ? AND resort_id = ?', update.status, nowIso(now), update.lift_id, resort.id);
-          }
-        });
-        await recalculateResortWaitStates(db, resort.id, { now });
-        applied = true;
-      }
-      res.json({ ...result, applied });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.post('/resorts/:id/rfid-key/rotate', async (req, res, next) => {
     try {
       await getResortRow(req.params.id);
@@ -264,107 +259,6 @@ export function createAdminRouter(db) {
         rfid_api_key: key,
         notice: 'Copy this key now. It is stored only as a hash and cannot be shown again.',
       });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.get('/resorts/:id/seed-tokens', async (req, res, next) => {
-    try {
-      await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const detail = await getAdminResortDetail(db, req.params.id);
-      res.json({
-        tokens: detail.seed_tokens.map((token) => decorateToken(token, detail.seed_observation_counts_by_lift)),
-        lift_counts: detail.seed_observation_counts_by_lift,
-        lifts: detail.lifts.map((lift) => ({ id: lift.id, name: lift.name })),
-        qr_path_prefix: '/?seed_token=',
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post('/resorts/:id/seed-tokens', async (req, res, next) => {
-    try {
-      await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const token = await createSeedTokenRecord(db, req.params.id, req.body || {});
-      res.status(201).json({ token: decorateToken(token, {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.put('/seed-tokens/:id', async (req, res, next) => {
-    try {
-      const token = await get(db, 'SELECT * FROM instructor_seed_tokens WHERE id = ?', req.params.id);
-      if (!token) throw httpError(404, 'Seed token not found.');
-      assertResortAccess(req.user, token.resort_id);
-      const nextActive = req.body?.is_active !== undefined ? (toBool(req.body.is_active) ? 1 : 0) : token.is_active;
-      const nextLabel = req.body?.group_label !== undefined ? String(req.body.group_label).trim() : token.group_label;
-      if (!nextLabel) throw httpError(400, 'group_label cannot be empty.');
-      await run(db, 'UPDATE instructor_seed_tokens SET is_active = ?, group_label = ? WHERE id = ?', nextActive, nextLabel, token.id);
-      const updated = await get(db, 'SELECT * FROM instructor_seed_tokens WHERE id = ?', token.id);
-      res.json({ token: decorateToken(updated, {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.delete('/seed-tokens/:id', async (req, res, next) => {
-    try {
-      const token = await get(db, 'SELECT * FROM instructor_seed_tokens WHERE id = ?', req.params.id);
-      if (!token) throw httpError(404, 'Seed token not found.');
-      assertResortAccess(req.user, token.resort_id);
-      await run(db, 'DELETE FROM instructor_seed_tokens WHERE id = ?', token.id);
-      res.json({ ok: true, id: token.id });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.get('/resorts/:id/sponsors', async (req, res, next) => {
-    try {
-      await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const sponsors = (await all(db, 'SELECT * FROM sponsored_placements WHERE resort_id = ? ORDER BY created_at DESC', req.params.id)).map(decorateSponsor);
-      res.json({ sponsors });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post('/resorts/:id/sponsors', async (req, res, next) => {
-    try {
-      await getResortRow(req.params.id);
-      assertResortAccess(req.user, req.params.id);
-      const sponsor = await createSponsorRecord(db, req.params.id, req.body || {});
-      res.status(201).json({ sponsor: decorateSponsor(sponsor) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.put('/sponsors/:id', async (req, res, next) => {
-    try {
-      const sponsor = await get(db, 'SELECT * FROM sponsored_placements WHERE id = ?', req.params.id);
-      if (!sponsor) throw httpError(404, 'Sponsor placement not found.');
-      assertResortAccess(req.user, sponsor.resort_id);
-      const updated = await updateSponsorRecord(db, sponsor.id, req.body || {});
-      res.json({ sponsor: decorateSponsor(updated) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.delete('/sponsors/:id', async (req, res, next) => {
-    try {
-      const sponsor = await get(db, 'SELECT * FROM sponsored_placements WHERE id = ?', req.params.id);
-      if (!sponsor) throw httpError(404, 'Sponsor placement not found.');
-      assertResortAccess(req.user, sponsor.resort_id);
-      await run(db, 'DELETE FROM sponsored_placements WHERE id = ?', sponsor.id);
-      res.json({ ok: true, id: sponsor.id });
     } catch (error) {
       next(error);
     }

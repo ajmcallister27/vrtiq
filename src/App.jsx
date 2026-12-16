@@ -8,41 +8,32 @@ import { TrackingProvider } from '@/lib/TrackingContext';
 import TopBar from '@/components/TopBar';
 import LiftBoard from '@/pages/LiftBoard';
 import Glance from '@/pages/Glance';
-import Simulator from '@/pages/Simulator';
 import Admin from '@/pages/Admin';
-import AdminResortNew from '@/pages/AdminResortNew';
-import AdminResortDetail from '@/pages/AdminResortDetail';
-import B2B from '@/pages/B2B';
 import NotFound from '@/pages/NotFound';
 import { LoginPage } from '@/components/AuthGate';
 
 function AppFrame() {
   const location = useLocation();
-  const bareChrome = location.pathname === '/glance' || location.pathname === '/login';
+  const bareChrome = location.pathname === '/glance' || location.pathname === '/login' || location.pathname === '/admin';
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
       {!bareChrome && <TopBar />}
-      <main>
+      <main className="flex-1">
         <Routes>
           <Route path="/" element={<LiftBoard />} />
           <Route path="/glance" element={<Glance />} />
-          <Route path="/simulator" element={<Simulator />} />
           <Route path="/admin" element={<Admin />} />
-          <Route path="/admin/resorts/new" element={<AdminResortNew />} />
-          <Route path="/admin/resorts/:id" element={<AdminResortDetail />} />
-          <Route path="/b2b" element={<B2B />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
       {!bareChrome && (
-        <footer className="border-t border-line bg-white/70">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-[11px] text-muted lg:px-6">
-            <span>vrtIQ · Free, pass-agnostic lift wait intelligence. Riders never need an account.</span>
-            <span className="flex flex-wrap gap-3">
-              <Link to="/simulator" className="font-semibold hover:text-ink">Simulator</Link>
-              <Link to="/b2b" className="font-semibold hover:text-ink">B2B analytics</Link>
-              <Link to="/admin" className="font-semibold hover:text-ink">Admin portal</Link>
+        <footer className="border-t border-line bg-white/80">
+          <div className="safe-bottom mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 pt-5 text-center text-xs text-muted sm:flex-row sm:justify-between sm:text-left lg:px-6">
+            <span>vrtIQ · Free lift wait times for riders. No account needed.</span>
+            <span className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              <Link to="/glance" className="font-semibold hover:text-ink">Glance view</Link>
+              <Link to="/admin" data-testid="footer-admin-link" className="font-semibold hover:text-ink">Admin</Link>
             </span>
           </div>
         </footer>

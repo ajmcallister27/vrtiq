@@ -49,8 +49,8 @@ export async function request(path, { method = 'GET', body, query, headers = {},
       signal: controller.signal,
     });
   } catch (error) {
-    if (error?.name === 'AbortError') throw new OfflineError('Request timed out. Using cached data if available.');
-    if (isOfflineNow() || error instanceof TypeError) throw new OfflineError('Network unavailable. Using cached data if available.');
+    if (error?.name === 'AbortError') throw new OfflineError('The request timed out. Please try again.');
+    if (isOfflineNow() || error instanceof TypeError) throw new OfflineError('You are offline. Saved mountain data will be used.');
     throw error;
   } finally {
     clearTimeout(timer);
@@ -77,7 +77,6 @@ export const api = {
   },
   resorts: () => request('/resorts', { auth: false }),
   board: (resortIds) => request('/board', { query: { resorts: resortIds?.join(',') }, auth: false }),
-  widgetSummary: (resortIds) => request('/widget/summary', { query: { resorts: resortIds?.join(',') }, auth: false }),
   trackingZones: () => request('/tracking/zones', { auth: false }),
   observations: {
     batch: (observations) => request('/observations/batch', { method: 'POST', body: { observations }, auth: false, timeoutMs: 12000 }),
@@ -85,44 +84,12 @@ export const api = {
   routing: {
     recommend: (payload) => request('/routing/recommend', { method: 'POST', body: payload, auth: false }),
   },
-  sponsors: {
-    impression: (id) => request(`/sponsors/${id}/impression`, { method: 'POST', body: {}, auth: false }),
-    click: (id) => request(`/sponsors/${id}/click`, { method: 'POST', body: {}, auth: false }),
-  },
-  seedTokens: {
-    validate: (tokenCode) => request('/seed-tokens/validate', { method: 'POST', body: { token_code: tokenCode }, auth: false }),
-  },
-  simulator: {
-    staleness: (payload) => request('/simulator/staleness', { method: 'POST', body: payload, auth: false }),
-  },
   admin: {
     resorts: () => request('/admin/resorts'),
     resort: (id) => request(`/admin/resorts/${id}`),
-    createResort: (body) => request('/admin/resorts', { method: 'POST', body }),
-    bulkImport: (bundle) => request('/admin/resorts/bulk-import', { method: 'POST', body: bundle }),
-    updateResort: (id, body) => request(`/admin/resorts/${id}`, { method: 'PUT', body }),
-    deleteResort: (id) => request(`/admin/resorts/${id}`, { method: 'DELETE' }),
-    createLift: (resortId, body) => request(`/admin/resorts/${resortId}/lifts`, { method: 'POST', body }),
-    updateLift: (liftId, body) => request(`/admin/lifts/${liftId}`, { method: 'PUT', body }),
-    deleteLift: (liftId) => request(`/admin/lifts/${liftId}`, { method: 'DELETE' }),
-    saveCurves: (liftId, payload) => request(`/admin/lifts/${liftId}/curves`, { method: 'PUT', body: payload }),
+    snowInsight: (resortId) => request('/admin/insights/snow', { query: resortId ? { resort_id: resortId } : undefined }),
+    refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId } }),
     setLiftStatus: (liftId, payload) => request(`/admin/lifts/${liftId}/status`, { method: 'POST', body: payload }),
-    updateSnow: (resortId, body) => request(`/admin/resorts/${resortId}/snow`, { method: 'PUT', body }),
-    testFeed: (resortId, payload = {}) => request(`/admin/resorts/${resortId}/feed/test`, { method: 'POST', body: payload }),
-    rotateRfid: (resortId) => request(`/admin/resorts/${resortId}/rfid-key/rotate`, { method: 'POST', body: {} }),
-    seedTokens: (resortId) => request(`/admin/resorts/${resortId}/seed-tokens`),
-    createSeedToken: (resortId, body) => request(`/admin/resorts/${resortId}/seed-tokens`, { method: 'POST', body }),
-    updateSeedToken: (tokenId, body) => request(`/admin/seed-tokens/${tokenId}`, { method: 'PUT', body }),
-    deleteSeedToken: (tokenId) => request(`/admin/seed-tokens/${tokenId}`, { method: 'DELETE' }),
-    sponsors: (resortId) => request(`/admin/resorts/${resortId}/sponsors`),
-    createSponsor: (resortId, body) => request(`/admin/resorts/${resortId}/sponsors`, { method: 'POST', body }),
-    updateSponsor: (sponsorId, body) => request(`/admin/sponsors/${sponsorId}`, { method: 'PUT', body }),
-    deleteSponsor: (sponsorId) => request(`/admin/sponsors/${sponsorId}`, { method: 'DELETE' }),
-    telemetryHealth: (resortId) => request('/admin/telemetry/health', { query: resortId ? { resort_id: resortId } : undefined }),
-  },
-  b2b: {
-    resorts: () => request('/b2b/resorts'),
-    overview: (resortId) => request('/b2b/overview', { query: resortId ? { resort_id: resortId } : undefined }),
   },
 };
 

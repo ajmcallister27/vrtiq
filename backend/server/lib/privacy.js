@@ -15,8 +15,6 @@ export const SAFE_OBSERVATION_FIELDS = Object.freeze([
   'kind',
   'arrived_at_utc',
   'velocity_mps',
-  'seed_token_code',
-  'instructor_seed_token',
   'client_observation_id',
 ]);
 
@@ -51,7 +49,7 @@ const AUDIT_FIELD_SET = new Set(AUDIT_STRIPPED_FIELD_NAMES);
 const MAX_AUDIT_FIELDS = 24;
 
 export const AUDIT_SOURCES = Object.freeze([
-  'passive_geofence', 'instructor_seed', 'simulator', 'rfid_scan', 'invalid_source',
+  'passive_geofence', 'rfid_scan', 'invalid_source',
 ]);
 
 function isPrimitive(value) {
@@ -95,15 +93,6 @@ export function sanitizeObservation(raw) {
       continue;
     }
     clean[key] = value;
-  }
-
-  // Normalize seed token aliases to one safe campaign code.
-  const tokenCode = clean.seed_token_code ?? clean.instructor_seed_token;
-  delete clean.instructor_seed_token;
-  if (tokenCode !== undefined && tokenCode !== null && String(tokenCode).trim() !== '') {
-    clean.seed_token_code = String(tokenCode).trim();
-  } else {
-    delete clean.seed_token_code;
   }
 
   return { clean, strippedFields: normalizeStrippedFields(stripped) };

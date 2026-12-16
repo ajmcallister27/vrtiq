@@ -2,6 +2,7 @@ import { openDatabase } from './lib/db.js';
 import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
+import { triggerSnowRefresh } from './lib/snow.js';
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -21,6 +22,16 @@ const server = app.listen(port, '0.0.0.0', () => {
   console.log('[vrtiq] database:', dbLabel);
 });
 
+// Fetch live snow conditions from the public weather API on start and every
+// 30 minutes. Each refresh also recalculates lift predictions with the new data.
+triggerSnowRefresh(db, { force: true }).then((results) => {
+  if (!results || results.length === 0) return;
+  const updated = results.filter((item) => item.updated).length;
+  console.log(`[vrtiq] snow data refreshed from the weather API for ${updated}/${results.length} resorts`);
+}).catch(() => {});
+const snowCron = setInterval(() => { triggerSnowRefresh(db).catch(() => {}); }, 30 * 60_000);
+snowCron.unref();
+
 // Scheduled cron tick: recalculate every lift so the 15-minute staleness cutoff
 // moves lifts from live -> blended -> predictive forecast even without traffic.
 const cron = setInterval(async () => {
@@ -37,6 +48,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(cron);
+  clearInterval(snowCron);
   console.log(`[vrtiq] ${signal} received, closing server...`);
   server.close(async () => {
     try { await db.close(); } catch { /* ignore */ }

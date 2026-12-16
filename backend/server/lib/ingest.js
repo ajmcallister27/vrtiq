@@ -1,10 +1,10 @@
-import { get, run, transaction } from './db.js';
+import { get, transaction } from './db.js';
 import { insertDownhillArrival, insertObservation, recalculateLiftWaitState } from './forecast.js';
 import { sanitizeObservation, writeAuditLog, AUDIT_SOURCES } from './privacy.js';
 import { OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from './forecast.js';
 import { nowIso } from './util.js';
 
-export const PUBLIC_OBSERVATION_SOURCES = ['passive_geofence', 'instructor_seed', 'simulator'];
+export const PUBLIC_OBSERVATION_SOURCES = ['passive_geofence'];
 export const CLIENT_OBSERVATION_ID_PATTERN = /^[A-Za-z0-9._:-]{8,80}$/;
 
 function reject(reason, clean, extra = {}) {
@@ -103,14 +103,6 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
     if (existing) {
       return { ok: true, duplicate: true, kind: 'queue_wait', lift_id: lift.id, clean, strippedFields };
     }
-  }
-
-  if (source === 'instructor_seed') {
-    const tokenCode = clean.seed_token_code;
-    if (!tokenCode) return finishReject('invalid_seed_token', lift.id);
-    const token = await get(db, 'SELECT * FROM instructor_seed_tokens WHERE token_code = ? AND is_active = 1', tokenCode);
-    if (!token || token.resort_id !== lift.resort_id) return finishReject('invalid_seed_token', lift.id);
-    await run(db, 'UPDATE instructor_seed_tokens SET observations_count = observations_count + 1 WHERE id = ?', token.id);
   }
 
   const inserted = await insertObservation(db, {

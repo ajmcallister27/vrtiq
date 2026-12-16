@@ -14,7 +14,6 @@ describe('zero-PII observation sanitizer', () => {
     wait_seconds: 300,
     source: 'passive_geofence',
     is_offline_backfill: true,
-    seed_token_code: 'ALP-SCHOOL-26',
     user_id: 'user-secret-123',
     device_id: 'device-secret-456',
     ip: '203.0.113.5',
@@ -37,7 +36,6 @@ describe('zero-PII observation sanitizer', () => {
       wait_seconds: 300,
       source: 'passive_geofence',
       is_offline_backfill: true,
-      seed_token_code: 'ALP-SCHOOL-26',
     });
     expect(strippedFields).toEqual(expect.arrayContaining([
       'user_id', 'device_id', 'ip', 'lat', 'lng', 'latitude', 'longitude', 'raw_gps', 'email', 'name', 'phone', 'metadata',
@@ -50,14 +48,15 @@ describe('zero-PII observation sanitizer', () => {
     }
   });
 
-  it('normalizes the instructor_seed_token alias to seed_token_code', () => {
+  it('strips removed ski-school token fields from incoming observations', () => {
     const { clean, strippedFields } = sanitizeObservation({
       lift_id: 'armstrong-express', observed_at_utc: '2026-01-17T18:00:00.000Z', wait_seconds: 120,
-      source: 'instructor_seed', instructor_seed_token: 'ALP-SCHOOL-26',
+      source: 'passive_geofence', seed_token_code: 'ALP-SCHOOL-26', instructor_seed_token: 'WEST-SCHOOL-26',
     });
-    expect(clean.seed_token_code).toBe('ALP-SCHOOL-26');
+    expect(clean.seed_token_code).toBeUndefined();
     expect(clean.instructor_seed_token).toBeUndefined();
-    expect(strippedFields).toEqual([]);
+    expect(strippedFields).toContain('other_redacted_field');
+    expect(JSON.stringify(clean)).not.toContain('SCHOOL');
   });
 
   it('strips nested objects even when the key is whitelisted, and rejects non-objects safely', () => {

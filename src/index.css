@@ -11,6 +11,8 @@
   body {
     @apply bg-canvas font-sans text-ink antialiased;
     min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
   }
 
   button,
@@ -33,51 +35,35 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted;
+  }
+
+  .field {
+    @apply h-11 w-full rounded-xl border border-line bg-white px-3 text-sm font-medium text-ink placeholder:text-slate-400 focus:border-skyborder focus:outline-none focus:ring-2 focus:ring-skyfill;
   }
 }
 
-/* Leaflet map surfaces */
-.leaflet-container {
-  z-index: 0;
-  border-radius: 1rem;
-  font-family: inherit;
-  background: #e2e8f0;
+.safe-bottom {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
 }
 
-.leaflet-container a {
-  color: #0284c7;
+.no-scrollbar {
+  scrollbar-width: none;
 }
 
-.leaflet-bar {
-  border-radius: 0.75rem !important;
-  border: 1px solid #e2e8f0 !important;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
-  overflow: hidden;
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
-.leaflet-bar a,
-.leaflet-bar a:hover {
-  color: #0f172a !important;
-  border-bottom-color: #e2e8f0 !important;
-}
-
-.leaflet-control-attribution {
-  font-size: 10px !important;
-  background: rgba(255, 255, 255, 0.85) !important;
-  color: #64748b !important;
-  border-top-left-radius: 0.5rem;
-}
-
-.leaflet-popup-content-wrapper {
-  border-radius: 0.875rem;
-}
-
-/* Thin scrollbars for horizontal admin tables */
+/* Thin scrollbars for horizontal chart and table areas */
 .overflow-x-auto::-webkit-scrollbar {
   height: 8px;
 }
@@ -89,6 +75,17 @@
 
 .overflow-x-auto::-webkit-scrollbar-track {
   background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs, square } from './helpers.js';
+import { auth, createFixture, loginAs, makeSnowApiFetch, square } from './helpers.js';
 
 function fullCurves(baseline) {
   const rows = [];
@@ -49,14 +49,15 @@ function testBundle() {
   };
 }
 
-describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
+describe('admin access, snow insights, resort lifecycle, and lift status', () => {
   let fixture;
   let { db, app } = {};
   let superToken;
   let operatorToken;
+  let failSnow = false;
 
   beforeAll(async () => {
-    fixture = await createFixture();
+    fixture = await createFixture({ snowFetch: makeSnowApiFetch({ fail: () => failSnow }) });
     db = fixture.db;
     app = fixture.app;
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
@@ -67,19 +68,21 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     await fixture.close();
   });
 
-  it('rejects unauthenticated access and invalid credentials', async () => {
+  it('rejects unauthenticated admin access, invalid credentials, and removed B2B routes', async () => {
     expect((await request(app).get('/api/v1/admin/resorts')).status).toBe(401);
+    expect((await request(app).get('/api/v1/admin/insights/snow')).status).toBe(401);
+    expect((await request(app).post('/api/v1/admin/snow/refresh').send({})).status).toBe(401);
     expect((await request(app).post('/api/v1/admin/resorts').send({})).status).toBe(401);
     expect((await request(app).get('/api/v1/admin/telemetry/health')).status).toBe(401);
-    expect((await request(app).get('/api/v1/b2b/resorts')).status).toBe(401);
-    expect((await request(app).get('/api/v1/b2b/overview')).status).toBe(401);
+    expect((await request(app).get('/api/v1/b2b/resorts')).status).toBe(404);
+    expect((await request(app).get('/api/v1/b2b/overview')).status).toBe(404);
     const badLogin = await request(app).post('/api/v1/auth/login').send({ email: SEED_ACCOUNTS.superAdmin.email, password: 'wrong-password' });
     expect(badLogin.status).toBe(401);
     const noBody = await request(app).post('/api/v1/auth/login').send({});
     expect(noBody.status).toBe(400);
   });
 
-  it('scopes resort operators to their assigned resort across admin and B2B routes', async () => {
+  it('scopes resort operators to their assigned resort across admin routes', async () => {
     const list = await request(app).get('/api/v1/admin/resorts').set(auth(operatorToken));
     expect(list.status).toBe(200);
     expect(list.body.role).toBe('resort_operator');
@@ -91,9 +94,15 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
 
     const other = await request(app).get('/api/v1/admin/resorts/snoqualmie-west').set(auth(operatorToken));
     expect(other.status).toBe(403);
-    expect((await request(app).put('/api/v1/admin/resorts/snoqualmie-west/snow').set(auth(operatorToken)).send({ wind_mph: 3 })).status).toBe(403);
-    expect((await request(app).get('/api/v1/admin/lifts/julies').set(auth(operatorToken))).status).toBe(404); // no GET lift detail route
     expect((await request(app).post('/api/v1/admin/lifts/julies/status').set(auth(operatorToken)).send({ status: 'closed' })).status).toBe(403);
+
+    // Snow insight graph is scoped too.
+    const insight = await request(app).get('/api/v1/admin/insights/snow').set(auth(operatorToken));
+    expect(insight.status).toBe(200);
+    expect(insight.body.insight.resort.id).toBe('alpental');
+    expect(insight.body.resorts.map((r) => r.id)).toEqual(['alpental']);
+    expect((await request(app).get('/api/v1/admin/insights/snow').query({ resort_id: 'snoqualmie-west' }).set(auth(operatorToken))).status).toBe(403);
+    expect((await request(app).post('/api/v1/admin/snow/refresh').set(auth(operatorToken)).send({ resort_id: 'snoqualmie-west' })).status).toBe(403);
 
     // Operator-level restrictions.
     expect((await request(app).post('/api/v1/admin/resorts').set(auth(operatorToken)).send({ name: 'Nope' })).status).toBe(403);
@@ -104,76 +113,78 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     // Telemetry scope.
     expect((await request(app).get('/api/v1/admin/telemetry/health').set(auth(operatorToken))).status).toBe(200);
     expect((await request(app).get('/api/v1/admin/telemetry/health').query({ resort_id: 'snoqualmie-west' }).set(auth(operatorToken))).status).toBe(403);
-
-    // B2B scope.
-    const b2bList = await request(app).get('/api/v1/b2b/resorts').set(auth(operatorToken));
-    expect(b2bList.status).toBe(200);
-    expect(b2bList.body.resorts.map((r) => r.id)).toEqual(['alpental']);
-    const b2bOwn = await request(app).get('/api/v1/b2b/overview').set(auth(operatorToken));
-    expect(b2bOwn.status).toBe(200);
-    expect(b2bOwn.body.resort.id).toBe('alpental');
-    const b2bDefault = await request(app).get('/api/v1/b2b/overview').query({ resort_id: 'alpental' }).set(auth(operatorToken));
-    expect(b2bDefault.status).toBe(200);
-    const b2bOther = await request(app).get('/api/v1/b2b/overview').query({ resort_id: 'snoqualmie-west' }).set(auth(operatorToken));
-    expect(b2bOther.status).toBe(403);
   });
 
-  it('serves full B2B analytics for super admins (heatmap, staffing alerts, grooming, lodge surge)', async () => {
+  it('serves the snow insight graph for super admins and refreshes snow from the weather API', async () => {
     const resorts = await request(app).get('/api/v1/admin/resorts').set(auth(superToken));
     expect(resorts.status).toBe(200);
     expect(resorts.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-west']);
     expect(resorts.body.resorts.every((r) => r.lift_count === 5 && typeof r.snow.base_depth_inches === 'number')).toBe(true);
 
-    const response = await request(app).get('/api/v1/b2b/overview').query({ resort_id: 'alpental' }).set(auth(superToken));
-    expect(response.status).toBe(200);
-    const body = response.body;
-    expect(body.resort).toMatchObject({ id: 'alpental', name: 'Alpental', timezone: 'America/Los_Angeles' });
-    expect(body.heatmap.hours).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    expect(body.heatmap.lifts).toHaveLength(5);
-    expect(body.heatmap.hour_averages).toHaveLength(10);
-    expect(body.operating_summary).toMatchObject({
-      open_lifts_count: 4, total_lifts_count: 5,
-      staffing_alert_count: body.staffing_alerts.length,
-    });
-    for (const lift of body.heatmap.lifts) {
-      expect(lift.cells).toHaveLength(10);
-      expect(lift.current.displayed_wait_minutes).toBeGreaterThanOrEqual(0);
-      expect(lift.current.utilization_pct).toBeGreaterThanOrEqual(0);
-      for (const cell of lift.cells) {
-        expect(cell.predicted_wait_minutes).toBeGreaterThanOrEqual(0);
-        expect(cell.utilization_pct).toBeGreaterThanOrEqual(0);
-        expect(cell.utilization_pct).toBeLessThanOrEqual(130);
-        expect(cell.queue_riders_estimate).toBeGreaterThanOrEqual(0);
-        if (lift.lift_id === 'sessel') {
-          expect(lift.status).toBe('closed');
-          expect(cell.is_open).toBe(false);
-          expect(cell.predicted_wait_minutes).toBe(0);
-        }
+    const before = await request(app).get('/api/v1/admin/insights/snow').query({ resort_id: 'alpental' }).set(auth(superToken));
+    expect(before.status).toBe(200);
+    const insight = before.body.insight;
+    expect(insight.resort).toMatchObject({ id: 'alpental', name: 'Alpental' });
+    expect(insight.days).toHaveLength(7);
+    expect(insight.days.map((d) => d.short)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    expect(insight.conditions.map((c) => c.key)).toEqual(['powder', 'fresh', 'light', 'none', 'rain']);
+    expect(insight.typical_daily_visitors).toBeGreaterThan(0);
+    for (const day of insight.days) {
+      expect(day.typical_visitors).toBeGreaterThan(0);
+      for (const condition of insight.conditions) {
+        expect(day.scenarios[condition.key].expected_visitors).toBeGreaterThan(0);
+        expect(day.scenarios[condition.key].change_pct).toBe(Math.round((condition.multiplier - 1) * 100));
       }
     }
-    expect(Array.isArray(body.staffing_alerts)).toBe(true);
-    for (const alert of body.staffing_alerts) {
-      expect(alert.queue_wait_minutes).toBeGreaterThanOrEqual(15);
-      expect(alert.signals.length).toBeGreaterThan(0);
-      expect(['warning', 'critical']).toContain(alert.severity);
-      expect(alert.recommended_action).toBeTruthy();
-    }
-    expect(body.grooming_priority.length).toBeGreaterThanOrEqual(4);
-    for (let i = 1; i < body.grooming_priority.length; i += 1) {
-      expect(body.grooming_priority[i - 1].priority_index).toBeGreaterThanOrEqual(body.grooming_priority[i].priority_index);
-    }
-    expect(body.grooming_priority[0]).toEqual(expect.objectContaining({
-      priority_index: expect.any(Number), estimated_hourly_riders: expect.any(Number), recommended_grooming_hours: expect.any(Number),
-    }));
-    expect(body.lodge_surge.window).toBe('11:00–14:00');
-    expect(body.lodge_surge.hourly.map((h) => h.hour)).toEqual([11, 12, 13, 14]);
-    expect(['normal', 'elevated', 'high']).toContain(body.lodge_surge.level);
-    expect(body.lodge_surge.surge_probability_pct).toBeGreaterThanOrEqual(15);
-    expect(body.lodge_surge.surge_probability_pct).toBeLessThanOrEqual(96);
-    expect(body.lodge_surge.message).toBeTruthy();
+    const saturday = insight.days.find((d) => d.short === 'Sat');
+    expect(saturday.scenarios.powder.expected_visitors).toBe(Math.round(insight.typical_daily_visitors * 1.28 * 1.32));
+    expect(saturday.scenarios.rain.expected_visitors).toBeLessThan(saturday.scenarios.none.expected_visitors);
+    expect(saturday.scenarios.powder.expected_visitors).toBeGreaterThan(saturday.scenarios.none.expected_visitors);
+    expect(insight.days.filter((d) => d.is_today)).toHaveLength(1);
+    const today = insight.days.find((d) => d.is_today);
+    expect(insight.current.today_visitors).toBe(today.scenarios[insight.current.scenario_key].expected_visitors);
+
+    // Refresh pulls live snow data from the weather API and recalculates lift predictions.
+    const refreshed = await request(app).post('/api/v1/admin/snow/refresh').set(auth(superToken)).send({ resort_id: 'alpental' });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.ok).toBe(true);
+    expect(refreshed.body.snow).toMatchObject({
+      source: 'open-meteo',
+      new_snow_24h_inches: 1,
+      base_depth_inches: 48,
+      surface_condition: 'Light fresh snow',
+      wind_mph: 8,
+      temperature_f: 25,
+      demand_multiplier: 1.03,
+    });
+    expect(refreshed.body.snow.fetched_at).toBeTruthy();
+    expect(refreshed.body.snow.forecast).toHaveLength(2);
+    expect(refreshed.body.insight.current.scenario_key).toBe('light');
+    expect(refreshed.body.insight.snow.source).toBe('open-meteo');
+
+    const board = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
+    expect(board.status).toBe(200);
+    const alpen = board.body.resorts[0];
+    expect(alpen.snow.source).toBe('open-meteo');
+    expect(alpen.snow.forecast).toHaveLength(2);
+    const forecastLift = alpen.lifts.find((lift) => lift.id === 'st-bernard');
+    expect(forecastLift.state.data_mode).toBe('predictive_forecast');
+    expect(forecastLift.state.forecast.snow_multiplier).toBeCloseTo(1.03, 4);
+    expect(forecastLift.state.forecast.wait_minutes).toBeGreaterThanOrEqual(forecastLift.state.forecast.wait_without_snow_minutes);
+    expect(forecastLift.state.forecast.snow_impact_minutes).toBeGreaterThanOrEqual(0);
+
+    // If the weather service fails, the last saved snow report stays in place.
+    failSnow = true;
+    const failed = await request(app).post('/api/v1/admin/snow/refresh').set(auth(superToken)).send({ resort_id: 'alpental' });
+    expect(failed.status).toBe(200);
+    expect(failed.body.ok).toBe(false);
+    expect(failed.body.error).toBeTruthy();
+    expect(failed.body.snow.source).toBe('open-meteo');
+    expect(failed.body.insight.snow.source).toBe('open-meteo');
+    failSnow = false;
   });
 
-  it('imports a Resort Configuration JSON bundle with default curves and geofences', async () => {
+  it('imports a resort bundle with default curves and geofences', async () => {
     const response = await request(app).post('/api/v1/admin/resorts/bulk-import').set(auth(superToken)).send(testBundle());
     expect(response.status).toBe(201);
     const detail = response.body;
@@ -190,6 +201,11 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
       expect(lift.chair_load_geofence.type).toBe('Polygon');
       expect(lift.top_unload_geofence.type).toBe('Polygon');
       expect(lift.state).toBeTruthy();
+      expect(lift.state.forecast).toEqual(expect.objectContaining({
+        wait_minutes: expect.any(Number),
+        snow_impact_minutes: expect.any(Number),
+        snow_multiplier: expect.any(Number),
+      }));
     }
 
     const duplicate = await request(app).post('/api/v1/admin/resorts/bulk-import').set(auth(superToken)).send(testBundle());
@@ -203,12 +219,11 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     expect(board.body.resorts[0].lifts).toHaveLength(2);
     expect(board.body.resorts[0].summary.open_lifts_count).toBe(1);
 
-    // Another resort operator cannot read or mutate the new resort.
     expect((await request(app).get('/api/v1/admin/resorts/test-ridge').set(auth(operatorToken))).status).toBe(403);
     expect((await request(app).post('/api/v1/admin/resorts/test-ridge/lifts').set(auth(operatorToken)).send({})).status).toBe(403);
   });
 
-  it('saves curves, computes closure overflow, edits lift status, creates/deletes a lift, and updates snow', async () => {
+  it('saves curves, computes snow-adjusted closure overflow, edits lift status, and creates/deletes a lift', async () => {
     const saveTarget = await request(app)
       .put('/api/v1/admin/lifts/test-ridge-express/curves')
       .set(auth(superToken))
@@ -222,11 +237,6 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
       .send({ curves: fullCurves(20) });
     expect(saveClosed.status).toBe(200);
 
-    const generated = await request(app)
-      .put('/api/v1/admin/lifts/test-ridge-express/curves')
-      .set(auth(superToken))
-      .send({ curves: fullCurves(10) });
-    expect(generated.status).toBe(200);
     const defaultGen = await request(app)
       .put('/api/v1/admin/lifts/test-ridge-express/curves')
       .set(auth(superToken))
@@ -238,13 +248,11 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     await request(app).put('/api/v1/admin/lifts/test-ridge-express/curves').set(auth(superToken)).send({ curves: fullCurves(10) });
     await request(app).put('/api/v1/admin/lifts/test-ridge-quad/curves').set(auth(superToken)).send({ curves: fullCurves(20) });
 
-    // Snow update: demand_multiplier 1 and no new snow removes powder boost, triggers recalculation.
-    const snow = await request(app)
-      .put('/api/v1/admin/resorts/test-ridge/snow')
-      .set(auth(superToken))
-      .send({ new_snow_24h_inches: 0, base_depth_inches: 66, surface_condition: 'Packed powder', wind_mph: 3, demand_multiplier: 1 });
-    expect(snow.status).toBe(200);
-    expect(snow.body.snow).toMatchObject({ new_snow_24h_inches: 0, demand_multiplier: 1, wind_mph: 3 });
+    // Manual snow edits and removed feature routes are gone.
+    expect((await request(app).put('/api/v1/admin/resorts/test-ridge/snow').set(auth(superToken)).send({ new_snow_24h_inches: 0 })).status).toBe(404);
+    expect((await request(app).post('/api/v1/admin/resorts/test-ridge/seed-tokens').set(auth(superToken)).send({ group_label: 'X' })).status).toBe(404);
+    expect((await request(app).get('/api/v1/admin/resorts/test-ridge/sponsors').set(auth(superToken))).status).toBe(404);
+    expect((await request(app).post('/api/v1/admin/resorts/test-ridge/feed/test').set(auth(superToken)).send({})).status).toBe(404);
 
     // Trigger recalculation through a lift status update.
     const open = await request(app)
@@ -258,9 +266,16 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     const express = detail.body.lifts.find((l) => l.id === 'test-ridge-express');
     const quad = detail.body.lifts.find((l) => l.id === 'test-ridge-quad');
     expect(quad.status).toBe('closed');
-    // Target baseline 10 + closed lift forecast 20 * (900/1800) * 0.65 = 10 + 6.5 = 16.5 → 17.
-    expect(express.state.displayed_wait_minutes).toBe(17);
+    // 8 in new snow + demand 1.0 → powder curve 1.35.
+    // Target 10 * 1.35 = 13.5; closed lift overflow 20 * 1.35 * (900/1800) * 0.65 = 8.775 → 22.275 → 22.
+    expect(express.state.displayed_wait_minutes).toBe(22);
     expect(express.state.data_mode).toBe('predictive_forecast');
+    expect(express.state.forecast).toMatchObject({
+      wait_minutes: 22,
+      wait_without_snow_minutes: 17,
+      snow_impact_minutes: 6,
+    });
+    expect(express.state.forecast.snow_multiplier).toBeCloseTo(1.35, 4);
     expect(express.active_runs_count).toBe(5);
 
     // Manual status change to wind_hold propagates to the board.
@@ -301,7 +316,6 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     expect(createdLift.body).toMatchObject({ id: 'test-ridge-bunny', name: 'Bunny Surface', status: 'open' });
     expect(createdLift.body.curves).toEqual([]);
 
-    // A newly created lift gets its default curve from the configurator helper.
     const generatedForNewLift = await request(app)
       .put('/api/v1/admin/lifts/test-ridge-bunny/curves')
       .set(auth(superToken))
@@ -318,53 +332,10 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     expect(listAfterDelete.body.lifts).toHaveLength(2);
     expect(listAfterDelete.body.lifts.some((l) => l.id === 'test-ridge-bunny')).toBe(false);
 
-    // Telemetry for the new resort proves zero PII columns even with no observations.
     const health = await request(app).get('/api/v1/admin/telemetry/health').query({ resort_id: 'test-ridge' }).set(auth(superToken));
     expect(health.status).toBe(200);
     expect(health.body.anonymization_audit.verified_zero_pii).toBe(true);
     expect(health.body.coverage.lifts_total).toBe(2);
-  });
-
-  it('creates, pauses, and counts ski-school QR seed tokens through admin routes and public validation', async () => {
-    const created = await request(app)
-      .post('/api/v1/admin/resorts/test-ridge/seed-tokens')
-      .set(auth(superToken))
-      .send({ group_label: 'Ridge Ski School', token_code: 'RIDGE-SCHOOL-26' });
-    expect(created.status).toBe(201);
-    expect(created.body.token).toMatchObject({
-      token_code: 'RIDGE-SCHOOL-26', group_label: 'Ridge Ski School', is_active: true, activation_count: 0, observations_count: 0,
-    });
-    const tokenId = created.body.token.id;
-
-    const duplicate = await request(app)
-      .post('/api/v1/admin/resorts/test-ridge/seed-tokens')
-      .set(auth(superToken))
-      .send({ group_label: 'Duplicate', token_code: 'RIDGE-SCHOOL-26' });
-    expect(duplicate.status).toBe(409);
-
-    const validated = await request(app).post('/api/v1/seed-tokens/validate').send({ token_code: 'RIDGE-SCHOOL-26' });
-    expect(validated.body).toMatchObject({ valid: true, activation_count: 1, resort_id: 'test-ridge' });
-
-    const listed = await request(app).get('/api/v1/admin/resorts/test-ridge/seed-tokens').set(auth(superToken));
-    expect(listed.status).toBe(200);
-    expect(listed.body.tokens.find((t) => t.id === tokenId).activation_count).toBe(1);
-    expect(listed.body.lifts).toHaveLength(2);
-    expect(listed.body.qr_path_prefix).toBe('/?seed_token=');
-
-    const paused = await request(app).put(`/api/v1/admin/seed-tokens/${tokenId}`).set(auth(superToken)).send({ is_active: false });
-    expect(paused.status).toBe(200);
-    expect(paused.body.token.is_active).toBe(false);
-    const rejected = await request(app).post('/api/v1/seed-tokens/validate').send({ token_code: 'RIDGE-SCHOOL-26' });
-    expect(rejected.body.valid).toBe(false);
-
-    const deleted = await request(app).delete(`/api/v1/admin/seed-tokens/${tokenId}`).set(auth(superToken));
-    expect(deleted.status).toBe(200);
-
-    // Manual feed test returns a clear non-ok message without making an external request.
-    const feedTest = await request(app).post('/api/v1/admin/resorts/test-ridge/feed/test').set(auth(superToken)).send({});
-    expect(feedTest.status).toBe(200);
-    expect(feedTest.body.ok).toBe(false);
-    expect(feedTest.body.error || feedTest.body.summary || feedTest.body.message).toBeTruthy();
   });
 
   it('rejects self-intersecting, zero-area, malformed-hole, and out-of-perimeter geofences', async () => {
@@ -411,11 +382,9 @@ describe('RBAC, admin resort lifecycle, forecasts, and B2B analytics', () => {
     });
     expect(outsideZoneRes.status).toBe(400);
     expect(outsideZoneRes.body.error).toMatch(/inside the resort perimeter/i);
-    // The failed bulk import transaction leaves no partial resort behind.
     const rolledBack = await request(app).get('/api/v1/admin/resorts/bad-zone').set(auth(superToken));
     expect(rolledBack.status).toBe(404);
 
-    // Shrinking a perimeter so existing lift zones fall outside is rejected.
     const shrink = await request(app)
       .put('/api/v1/admin/resorts/test-ridge')
       .set(auth(superToken))

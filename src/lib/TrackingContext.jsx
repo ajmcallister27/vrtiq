@@ -4,18 +4,17 @@ import { GeofenceEngine, eventSummary, STATES } from './geofence';
 import { getOnboardingMode, getRoutingGoal } from './onboarding';
 import { startLowPowerPositionStream } from './locationBridge';
 import { isOfflineNow } from './deviceState';
-import { buildOutboundWaitObservation, getSeedSession } from './seedSession';
 import { useDeviceConditions } from './DeviceConditions';
 
 const TrackingContext = createContext(null);
 
 function describeState(state) {
   switch (state) {
-    case STATES.IN_RESORT: return 'On mountain · session active';
-    case STATES.IN_QUEUE: return 'In lift queue · timing';
+    case STATES.IN_RESORT: return 'On mountain';
+    case STATES.IN_QUEUE: return 'In lift line';
     case STATES.RIDING_LIFT: return 'Riding lift';
-    case STATES.UNLOADING_TOP: return 'Top unload';
-    case STATES.SKIING_DOWNHILL: return 'Skiing downhill';
+    case STATES.UNLOADING_TOP: return 'At the top';
+    case STATES.SKIING_DOWNHILL: return 'Skiing down';
     default: return 'Outside resort';
   }
 }
@@ -53,14 +52,13 @@ export function TrackingProvider({ children }) {
       if (event.type === 'wait_observation') {
         const lift = lifts.find((item) => item.id === event.lift_id);
         if (!lift) continue;
-        const observation = buildOutboundWaitObservation({
-          lift,
-          wait_seconds: event.wait_seconds,
+        const observation = {
+          lift_id: lift.id,
           observed_at_utc: event.at,
+          wait_seconds: Math.round(event.wait_seconds),
           source: 'passive_geofence',
           is_offline_backfill: isOfflineNow(),
-          seedSession: getSeedSession(),
-        });
+        };
         submitObservationNow(observation);
       }
 
