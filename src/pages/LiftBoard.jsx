@@ -34,7 +34,7 @@ function readInitialSelection(searchParams) {
 function SnowReport({ resort }) {
   const snow = resort.snow || {};
   const forecast = Array.isArray(snow.forecast) ? snow.forecast : [];
-  const sourceLabel = snow.source === 'open-meteo' ? 'Live weather data' : 'Latest snow report';
+  const sourceLabel = snow.source && snow.source !== 'seed' ? 'Live weather data' : 'Latest snow report';
   const updatedLabel = snow.fetched_at ? `updated ${formatRelativeTime(snow.fetched_at)}` : (snow.recorded_date ? `report for ${formatShortDate(snow.recorded_date)}` : '');
   return (
     <div className="card mb-3 p-4" data-testid={`snow-summary-${resort.id}`}>

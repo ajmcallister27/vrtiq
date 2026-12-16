@@ -178,7 +178,7 @@ function AdminHomeContent() {
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">Snow at {insight.resort.name}</h2>
                   <p className="mt-0.5 text-xs text-muted">
-                    {snow.source === 'open-meteo' ? 'Live weather data' : 'Latest snow report'}
+                    {snow.source && snow.source !== 'seed' ? 'Live weather data' : 'Latest snow report'}
                     {snow.fetched_at ? ` · updated ${formatRelativeTime(snow.fetched_at)}` : ''}
                     {snow.temperature_f !== null && snow.temperature_f !== undefined ? ` · ${Math.round(Number(snow.temperature_f))}°F` : ''}
                   </p>

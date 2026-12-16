@@ -5,7 +5,7 @@ vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It sho
 ## What is included
 
 - **Public lift board** at `/` with Ski/Snowboard mode, multi-resort comparison, resort chips and search, lift cards, snowboard traverse warnings, wait badges, arrival estimates, provenance, pinned-lift alerts, daily-goal routing, helmet audio, a glance view at `/glance`, and offline caching.
-- **Live snow data from an API** (Open-Meteo, no key) for each resort. The server refreshes snow on start, every 30 minutes, and in the background on board and admin requests. Each lift prediction shows the snow effect: the forecast with snow, the forecast without snow, and the difference in minutes.
+- **Live snow data from an API** for each resort. The server uses Open-Meteo (no key) first and falls back to the National Weather Service plus the nearest NRCS SNOTEL station for base depth when Open-Meteo is rate limited. It refreshes snow on start, every 30 minutes, and in the background on board and admin requests. Each lift prediction shows the snow effect: the forecast with snow, the forecast without snow, and the difference in minutes.
 - **Passive geofencing engine** with a resort perimeter and three lift zones: queue entry, chair load, and top unload. It filters walk-away false positives, rejects waits under 15 seconds or over 7,200 seconds, confirms uphill movement, and queues observations offline.
 - **Predictive forecast engine** with a 15-minute staleness cutoff, time-decayed live median, 60/40 blending, historical curves, snow and powder demand, closure-overflow propagation, downhill arrival surge, and optional RFID throughput.
 - **Anti-herding router** with `most_vert`, `blue_runs`, `shortest_lines`, and `balanced` goals. It tracks active routed riders in a rolling 10-minute window and uses capacity-weighted assignment for concurrent riders.
@@ -72,6 +72,7 @@ Copy `.env.example` to `.env` for local use.
 | `CORS_ALLOWED_ORIGINS` | empty | Comma-separated allowed browser origins |
 | `AUTO_SEED` | `true` | Migrate and seed on server start |
 | `SNOW_API_DISABLED` | `false` | Set to `true` to skip automatic snow API refreshes |
+| `NWS_USER_AGENT` | `vrtIQ/2.0 (https://vrtiq.com; dev@vrtiq.app)` | Contact header sent to the National Weather Service fallback API |
 | `VITE_API_BASE_URL` | `/api/v1` | Frontend API base when the API is on another origin |
 
 ## Tests

@@ -3,8 +3,8 @@ import { get, openDatabase } from '../../backend/server/lib/db.js';
 import { seedDatabase } from '../../backend/server/seed.js';
 import {
   buildSnowApiUrl, buildSnowDemandInsights, demandMultiplierForSnow, describeSurface,
-  fetchSnowFromApi, getResortCoordinates, getSnowScenarioKey, normalizeSnowApiResponse,
-  refreshResortSnow,
+  fetchSnowFromApi, getResortCoordinates, getSnowScenarioKey, normalizeNwsData,
+  normalizeSnowApiResponse, refreshResortSnow, resetSnowProviderCaches,
 } from '../../backend/server/lib/snow.js';
 
 const RESORT = {
@@ -112,15 +112,163 @@ describe('snow API normalization', () => {
   });
 
   it('fetches through the injected fetch implementation', async () => {
-    let requestedUrl = null;
+    const requestedUrls = [];
     const fetchImpl = async (url) => {
-      requestedUrl = url;
+      requestedUrls.push(url);
       return { ok: true, status: 200, json: async () => SAMPLE_IMPERIAL };
     };
     const record = await fetchSnowFromApi(RESORT, { fetchImpl, now: NOW });
-    expect(requestedUrl).toContain('api.open-meteo.com');
+    expect(requestedUrls[0]).toContain('api.open-meteo.com');
     expect(record.source).toBe('open-meteo');
     await expect(fetchSnowFromApi(RESORT, { fetchImpl: async () => ({ ok: false, status: 503 }), now: NOW })).rejects.toThrow(/HTTP 503/);
+  });
+});
+
+const NWS_GRID = {
+  properties: {
+    snowfallAmount: {
+      uom: 'wmoUnit:mm',
+      values: [
+        { validTime: '2026-12-15T18:00:00+00:00/PT6H', value: 25.4 },
+        { validTime: '2026-12-16T00:00:00+00:00/PT6H', value: 50.8 },
+        { validTime: '2026-12-16T06:00:00+00:00/PT6H', value: 12.7 },
+        { validTime: '2026-12-16T12:00:00+00:00/PT6H', value: 0 },
+        { validTime: '2026-12-16T18:00:00+00:00/PT6H', value: 25.4 },
+        { validTime: '2026-12-17T00:00:00+00:00/PT6H', value: 50.8 },
+        { validTime: '2026-12-17T06:00:00+00:00/PT6H', value: 0 },
+        { validTime: '2026-12-17T12:00:00+00:00/PT6H', value: 0 },
+        { validTime: '2026-12-18T00:00:00+00:00/PT6H', value: 76.2 },
+      ],
+    },
+    temperature: { uom: 'wmoUnit:degC', values: [{ validTime: '2026-12-16T12:00:00+00:00/PT12H', value: -4 }] },
+    windSpeed: { uom: 'wmoUnit:km_h-1', values: [{ validTime: '2026-12-16T12:00:00+00:00/PT12H', value: 16.09 }] },
+    windGust: { uom: 'wmoUnit:km_h-1', values: [{ validTime: '2026-12-16T12:00:00+00:00/PT12H', value: 32.18 }] },
+    weather: {
+      values: [
+        { validTime: '2026-12-16T12:00:00+00:00/PT12H', value: [{ weather: 'snow', coverage: 'definite', intensity: 'moderate' }] },
+      ],
+    },
+  },
+};
+
+const NWS_FORECAST = {
+  properties: {
+    periods: [
+      { name: 'Today', isDaytime: true, startTime: '2026-12-16T10:00:00-08:00', temperature: 28, temperatureUnit: 'F', windSpeed: '3 to 12 mph' },
+      { name: 'Tonight', isDaytime: false, startTime: '2026-12-16T18:00:00-08:00', temperature: 18, temperatureUnit: 'F', windSpeed: '5 to 15 mph' },
+      { name: 'Thursday', isDaytime: true, startTime: '2026-12-17T06:00:00-08:00', temperature: 25, temperatureUnit: 'F', windSpeed: '4 mph' },
+      { name: 'Thursday Night', isDaytime: false, startTime: '2026-12-17T18:00:00-08:00', temperature: 14, temperatureUnit: 'F', windSpeed: '6 mph' },
+    ],
+  },
+};
+
+describe('National Weather Service and SNOTEL fallback', () => {
+  it('normalizes NWS gridpoint data, daily forecast, and SNOTEL base depth', () => {
+    const record = normalizeNwsData({
+      grid: NWS_GRID,
+      forecast: NWS_FORECAST,
+      snotel: { depth_inches: 36, station_triplet: '672:WA:SNTL', station_name: 'Olallie Meadows' },
+      resort: RESORT,
+      now: NOW,
+    });
+    expect(record).toMatchObject({
+      recorded_date: '2026-12-16',
+      new_snow_24h_inches: 3.5,
+      base_depth_inches: 36,
+      surface_condition: 'Powder over packed base',
+      wind_mph: 10,
+      demand_multiplier: 1.08,
+      source: 'nws',
+      weather_code: 71,
+      temperature_f: 24.8,
+      wind_gust_mph: 20,
+      fetched_at: NOW.toISOString(),
+    });
+    expect(record.forecast).toEqual([
+      { date: '2026-12-16', snowfall_inches: 3, base_depth_inches: 36, high_f: 28, low_f: 18, wind_mph_max: 15 },
+      { date: '2026-12-17', snowfall_inches: 3, base_depth_inches: 36, high_f: 25, low_f: 14, wind_mph_max: 6 },
+      { date: '2026-12-18', snowfall_inches: 0, base_depth_inches: 36, high_f: null, low_f: null, wind_mph_max: 0 },
+    ]);
+  });
+
+  it('falls back to NWS and SNOTEL when Open-Meteo is rate limited', async () => {
+    resetSnowProviderCaches();
+    const urls = [];
+    const fetchImpl = async (url) => {
+      urls.push(url);
+      if (url.includes('api.open-meteo.com')) return { ok: false, status: 429, json: async () => ({}) };
+      if (url.includes('/points/')) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            properties: {
+              gridId: 'SEW', gridX: 152, gridY: 55, timeZone: 'America/Los_Angeles',
+              forecast: 'https://api.weather.gov/gridpoints/SEW/152,55/forecast',
+            },
+          }),
+        };
+      }
+      if (url.endsWith('/gridpoints/SEW/152,55/forecast')) return { ok: true, status: 200, json: async () => NWS_FORECAST };
+      if (url.endsWith('/gridpoints/SEW/152,55')) return { ok: true, status: 200, json: async () => NWS_GRID };
+      if (url.includes('awdbRestApi') && url.includes('/stations')) {
+        return {
+          ok: true, status: 200,
+          json: async () => [
+            { stationTriplet: '672:WA:SNTL', name: 'Olallie Meadows', latitude: 47.37406, longitude: -121.44213, elevation: 4010 },
+            { stationTriplet: '999:OR:SNTL', name: 'Far Away', latitude: 44.0, longitude: -121.0, elevation: 5000 },
+          ],
+        };
+      }
+      if (url.includes('awdbRestApi') && url.includes('/data')) {
+        return {
+          ok: true, status: 200,
+          json: async () => [
+            {
+              stationTriplet: '672:WA:SNTL',
+              data: [
+                {
+                  stationElement: { elementCode: 'SNWD' },
+                  values: [
+                    { date: '2026-12-15 23:00', value: 35 },
+                    { date: '2026-12-16 00:00', value: 36 },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    };
+    const record = await fetchSnowFromApi(RESORT, { fetchImpl, now: NOW });
+    expect(urls[0]).toContain('api.open-meteo.com');
+    expect(urls.some((url) => url.includes('api.weather.gov/points/'))).toBe(true);
+    expect(urls.some((url) => url.includes('stationTriplets=672%3AWA%3ASNTL'))).toBe(true);
+    expect(record.source).toBe('nws');
+    expect(record.base_depth_inches).toBe(36);
+    expect(record.new_snow_24h_inches).toBe(3.5);
+    expect(record.surface_condition).toBe('Powder over packed base');
+  });
+
+  it('keeps the previous base depth when SNOTEL is unavailable', async () => {
+    resetSnowProviderCaches();
+    const fetchImpl = async (url) => {
+      if (url.includes('api.open-meteo.com')) return { ok: false, status: 429, json: async () => ({}) };
+      if (url.includes('/points/')) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            properties: { gridId: 'SEW', gridX: 152, gridY: 55, timeZone: 'America/Los_Angeles', forecast: 'https://api.weather.gov/gridpoints/SEW/152,55/forecast' },
+          }),
+        };
+      }
+      if (url.endsWith('/forecast')) return { ok: true, status: 200, json: async () => NWS_FORECAST };
+      if (url.endsWith('/gridpoints/SEW/152,55')) return { ok: true, status: 200, json: async () => NWS_GRID };
+      return { ok: false, status: 503, json: async () => ({}) };
+    };
+    const record = await fetchSnowFromApi(RESORT, { fetchImpl, now: NOW, fallbackBaseDepth: 50 });
+    expect(record.source).toBe('nws');
+    expect(record.base_depth_inches).toBe(50);
   });
 });
 

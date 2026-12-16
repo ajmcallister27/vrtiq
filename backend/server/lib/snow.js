@@ -5,6 +5,10 @@ import { getLocalParts, nowIso, uuid } from './util.js';
 
 export const SNOW_API_SOURCE = 'open-meteo';
 export const SNOW_API_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
+export const NWS_API_SOURCE = 'nws';
+export const NWS_API_BASE_URL = 'https://api.weather.gov';
+export const SNOTEL_API_BASE_URL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
+export const NWS_USER_AGENT = 'vrtIQ/2.0 (https://vrtiq.com; dev@vrtiq.app)';
 export const SNOW_REFRESH_MINUTES = 25;
 
 // Day-of-week demand pattern. 1.00 is a typical weekday.
@@ -239,7 +243,7 @@ export function normalizeSnowApiResponse(data, { resort, now = new Date() } = {}
   };
 }
 
-export async function fetchSnowFromApi(resort, { fetchImpl = globalThis.fetch, now = new Date(), timeoutMs = 9000 } = {}) {
+export async function fetchOpenMeteoSnowFromApi(resort, { fetchImpl = globalThis.fetch, now = new Date(), timeoutMs = 9000 } = {}) {
   const coordinates = getResortCoordinates(resort);
   if (!coordinates) throw new Error('Resort coordinates are not available.');
   if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation is available.');
@@ -260,6 +264,359 @@ export async function fetchSnowFromApi(resort, { fetchImpl = globalThis.fetch, n
     clearTimeout(timer);
   }
   return normalizeSnowApiResponse(data, { resort, now });
+}
+
+function parseValidTime(validTime) {
+  const [startRaw, durationRaw = 'PT1H'] = String(validTime || '').split('/');
+  const start = new Date(startRaw);
+  if (Number.isNaN(start.getTime())) return null;
+  let hours = 1;
+  const dayMatch = /^P(\d+)D$/.exec(durationRaw);
+  const timeMatch = /^PT(?:(\d+)H)?(?:(\d+)M)?$/.exec(durationRaw);
+  if (dayMatch) hours = Number(dayMatch[1]) * 24;
+  else if (timeMatch) hours = Number(timeMatch[1] || 0) + Number(timeMatch[2] || 0) / 60;
+  if (!Number.isFinite(hours) || hours <= 0) hours = 1;
+  return { start, end: new Date(start.getTime() + hours * 3600_000) };
+}
+
+function valueAtTime(values, now) {
+  const list = Array.isArray(values) ? values : [];
+  const nowMs = new Date(now).getTime();
+  let fallback = null;
+  for (const entry of list) {
+    const interval = parseValidTime(entry?.validTime);
+    if (!interval || entry.value === null || entry.value === undefined) continue;
+    if (interval.start.getTime() <= nowMs && nowMs < interval.end.getTime()) return Number(entry.value);
+    if (interval.start.getTime() <= nowMs) fallback = Number(entry.value);
+  }
+  if (fallback !== null) return fallback;
+  const first = list.find((entry) => entry?.value !== null && entry?.value !== undefined);
+  return first ? Number(first.value) : null;
+}
+
+function localDateInTimeZone(timezone, date) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(date));
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(date));
+  }
+}
+
+function addDaysToDateString(dateString, days) {
+  const date = new Date(`${dateString}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function nwsWeatherCode(weatherValues, now) {
+  const list = Array.isArray(weatherValues) ? weatherValues : [];
+  const nowMs = new Date(now).getTime();
+  let current = null;
+  for (const entry of list) {
+    const interval = parseValidTime(entry?.validTime);
+    if (!interval) continue;
+    if (interval.start.getTime() <= nowMs && nowMs < interval.end.getTime()) { current = entry.value; break; }
+  }
+  if (!current) {
+    for (const entry of list) {
+      const interval = parseValidTime(entry?.validTime);
+      if (!interval) continue;
+      if (interval.start.getTime() > nowMs && interval.start.getTime() - nowMs <= 12 * 3600_000) { current = entry.value; break; }
+    }
+  }
+  const types = (Array.isArray(current) ? current : []).map((item) => String(item?.weather || '').toLowerCase()).filter(Boolean);
+  if (types.some((type) => type.includes('rain') || type.includes('drizzle'))) return 61;
+  if (types.some((type) => type.includes('sleet') || type.includes('freezing') || type.includes('ice'))) return 66;
+  if (types.some((type) => type.includes('snow'))) return 71;
+  return null;
+}
+
+function parseWindMph(text) {
+  const numbers = String(text || '').match(/\d+/g);
+  if (!numbers) return 0;
+  return Math.max(...numbers.map(Number));
+}
+
+function snowfallUnitLabel(uom) {
+  const value = String(uom || 'wmoUnit:mm').toLowerCase();
+  if (value.includes('inch') || value.endsWith(':in')) return 'inch';
+  if (value.includes('cm')) return 'cm';
+  if (value.includes('mm')) return 'mm';
+  if (value.endsWith(':m')) return 'm';
+  return 'mm';
+}
+
+function windUnitLabel(uom) {
+  const value = String(uom || 'wmoUnit:km_h-1').toLowerCase();
+  if (value.includes('km_h') || value.includes('km/h')) return 'km/h';
+  if (value.includes('m_s') || value.includes('m/s')) return 'm/s';
+  if (value.includes('kt') || value.includes('knot')) return 'kn';
+  return 'mp/h';
+}
+
+function temperatureUnitLabel(uom) {
+  const value = String(uom || 'wmoUnit:degC').toLowerCase();
+  return value.includes('degc') || value.includes('°c') ? '°C' : '°F';
+}
+
+/**
+ * Normalize National Weather Service gridpoint data, daily forecast periods,
+ * and an optional SNOTEL snow depth reading into the same snow report shape
+ * used by the Open-Meteo provider.
+ */
+export function normalizeNwsData({ grid, forecast, snotel = null, resort, now = new Date(), fallbackBaseDepth = 0 } = {}) {
+  const props = grid?.properties || {};
+  const timezone = resort?.timezone || 'America/Los_Angeles';
+  const localDate = getLocalParts(timezone, now).dateString;
+  const snowfallValues = Array.isArray(props.snowfallAmount?.values) ? props.snowfallAmount.values : [];
+  const snowfallUnit = snowfallUnitLabel(props.snowfallAmount?.uom);
+  const windowStart = new Date(new Date(now).getTime() - 24 * 3600_000);
+  const windowEnd = new Date(now);
+
+  let newSnowInches = 0;
+  for (const entry of snowfallValues) {
+    const interval = parseValidTime(entry?.validTime);
+    if (!interval || entry.value === null || entry.value === undefined) continue;
+    const overlapMs = Math.min(interval.end, windowEnd) - Math.max(interval.start, windowStart);
+    if (overlapMs <= 0) continue;
+    const totalMs = interval.end.getTime() - interval.start.getTime();
+    const fraction = totalMs > 0 ? Math.min(1, overlapMs / totalMs) : 0;
+    newSnowInches += snowToInches(entry.value, snowfallUnit) * fraction;
+  }
+
+  const tempRaw = valueAtTime(props.temperature?.values, now);
+  const tempF = tempRaw === null ? 28 : temperatureToF(tempRaw, temperatureUnitLabel(props.temperature?.uom));
+  const windRaw = valueAtTime(props.windSpeed?.values, now);
+  const windMph = windRaw === null ? 0 : windToMph(windRaw, windUnitLabel(props.windSpeed?.uom));
+  const gustRaw = valueAtTime(props.windGust?.values, now);
+  const windGustMph = gustRaw === null ? windMph : windToMph(gustRaw, windUnitLabel(props.windGust?.uom));
+  const weatherCode = nwsWeatherCode(props.weather?.values, now);
+  const hasSnotelDepth = snotel && Number.isFinite(Number(snotel.depth_inches));
+  const baseDepth = Math.max(0, round0(hasSnotelDepth ? Number(snotel.depth_inches) : fallbackBaseDepth));
+
+  const normalized = {
+    newSnow24h: round1(Math.max(0, newSnowInches)),
+    baseDepth,
+    tempF,
+    windMph: Math.max(0, round0(windMph)),
+    windGustMph: Math.max(0, round0(windGustMph)),
+    rain: weatherCode === 61 ? 0.1 : 0,
+    weatherCode,
+  };
+  const surfaceCondition = describeSurface(normalized);
+  const demandMultiplier = demandMultiplierForSnow({ ...normalized, surfaceCondition });
+
+  const dayMap = new Map();
+  for (const period of forecast?.properties?.periods || []) {
+    const date = localDateInTimeZone(timezone, period.startTime);
+    if (!date) continue;
+    const entry = dayMap.get(date) || { high_f: null, low_f: null, wind_mph_max: 0 };
+    const unit = String(period.temperatureUnit || 'F').toUpperCase();
+    const temp = unit === 'C' ? temperatureToF(period.temperature, '°C') : round1(period.temperature);
+    if (period.isDaytime) entry.high_f = temp;
+    else entry.low_f = temp;
+    entry.wind_mph_max = Math.max(entry.wind_mph_max, parseWindMph(period.windSpeed));
+    dayMap.set(date, entry);
+  }
+
+  const forecastDays = [];
+  for (let i = 0; i < 3; i += 1) {
+    const date = addDaysToDateString(localDate, i);
+    let snowfall = 0;
+    for (const entry of snowfallValues) {
+      const interval = parseValidTime(entry?.validTime);
+      if (!interval || entry.value === null || entry.value === undefined) continue;
+      if (localDateInTimeZone(timezone, interval.start) === date) {
+        snowfall += snowToInches(entry.value, snowfallUnit);
+      }
+    }
+    const day = dayMap.get(date) || {};
+    forecastDays.push({
+      date,
+      snowfall_inches: round1(Math.max(0, snowfall)),
+      base_depth_inches: baseDepth,
+      high_f: day.high_f ?? null,
+      low_f: day.low_f ?? day.high_f ?? null,
+      wind_mph_max: Math.max(0, round0(day.wind_mph_max || 0)),
+    });
+  }
+
+  return {
+    recorded_date: localDate,
+    new_snow_24h_inches: normalized.newSnow24h,
+    base_depth_inches: baseDepth,
+    surface_condition: surfaceCondition,
+    wind_mph: normalized.windMph,
+    demand_multiplier: demandMultiplier,
+    source: NWS_API_SOURCE,
+    weather_code: weatherCode,
+    temperature_f: tempF,
+    wind_gust_mph: normalized.windGustMph,
+    forecast: forecastDays,
+    fetched_at: nowIso(now),
+  };
+}
+
+let snotelStationsCache = null;
+let nwsPointsCache = new Map();
+
+export function resetSnowProviderCaches() {
+  snotelStationsCache = null;
+  nwsPointsCache = new Map();
+}
+
+function haversineKm(a, b) {
+  const toRad = (deg) => (Number(deg) * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+async function fetchJsonWithTimeout(fetchImpl, url, { headers = {}, timeoutMs = 9000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(url, { headers, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error('request timed out');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getNearestSnotelStation(coordinates, { fetchImpl, now, timeoutMs }) {
+  const dayMs = 24 * 3600_000;
+  const nowMs = new Date(now).getTime();
+  if (!snotelStationsCache || nowMs - snotelStationsCache.fetchedAt > dayMs) {
+    const base = process.env.SNOTEL_API_BASE_URL || SNOTEL_API_BASE_URL;
+    const data = await fetchJsonWithTimeout(
+      fetchImpl,
+      `${base}/stations?stationTriplets=*:*:SNTL&activeOnly=true`,
+      { headers: { Accept: 'application/json' }, timeoutMs }
+    );
+    const stations = (Array.isArray(data) ? data : [])
+      .map((station) => ({
+        triplet: station.stationTriplet,
+        name: station.name,
+        lat: Number(station.latitude),
+        lng: Number(station.longitude),
+        elevation: Number(station.elevation),
+      }))
+      .filter((station) => station.triplet && Number.isFinite(station.lat) && Number.isFinite(station.lng));
+    snotelStationsCache = { fetchedAt: nowMs, stations };
+  }
+  let best = null;
+  for (const station of snotelStationsCache.stations) {
+    const distanceKm = haversineKm(coordinates, station);
+    if (!best || distanceKm < best.distanceKm) best = { ...station, distanceKm };
+  }
+  if (!best || best.distanceKm > 150) return null;
+  return best;
+}
+
+async function fetchSnotelBaseDepth(coordinates, { fetchImpl, now, timeoutMs, timezone }) {
+  const station = await getNearestSnotelStation(coordinates, { fetchImpl, now, timeoutMs });
+  if (!station) return null;
+  const base = process.env.SNOTEL_API_BASE_URL || SNOTEL_API_BASE_URL;
+  const today = localDateInTimeZone(timezone, now);
+  const begin = addDaysToDateString(today, -2);
+  const url = `${base}/data?stationTriplets=${encodeURIComponent(station.triplet)}&elements=SNWD&duration=HOURLY&beginDate=${begin}&endDate=${today}&returnFlags=false`;
+  const data = await fetchJsonWithTimeout(fetchImpl, url, { headers: { Accept: 'application/json' }, timeoutMs });
+  let latest = null;
+  for (const stationData of Array.isArray(data) ? data : []) {
+    for (const element of stationData.data || []) {
+      if (element?.stationElement?.elementCode !== 'SNWD') continue;
+      for (const value of element.values || []) {
+        if (!value || value.value === null || value.value === undefined || !Number.isFinite(Number(value.value))) continue;
+        if (!latest || String(value.date) >= String(latest.date)) latest = value;
+      }
+    }
+  }
+  if (!latest) return null;
+  return {
+    depth_inches: Number(latest.value),
+    station_triplet: station.triplet,
+    station_name: station.name,
+    observed_at: latest.date,
+  };
+}
+
+export async function fetchNwsSnowFromApi(resort, { fetchImpl = globalThis.fetch, now = new Date(), timeoutMs = 9000, fallbackBaseDepth = 0 } = {}) {
+  const coordinates = getResortCoordinates(resort);
+  if (!coordinates) throw new Error('Resort coordinates are not available.');
+  if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation is available.');
+  const headers = {
+    'User-Agent': process.env.NWS_USER_AGENT || NWS_USER_AGENT,
+    Accept: 'application/geo+json',
+  };
+  const base = process.env.NWS_API_BASE_URL || NWS_API_BASE_URL;
+  const key = `${coordinates.lat.toFixed(3)},${coordinates.lng.toFixed(3)}`;
+  const nowMs = new Date(now).getTime();
+  let point = nwsPointsCache.get(key);
+  if (!point || nowMs - point.fetchedAt > 7 * 24 * 3600_000) {
+    const points = await fetchJsonWithTimeout(
+      fetchImpl,
+      `${base}/points/${coordinates.lat.toFixed(4)},${coordinates.lng.toFixed(4)}`,
+      { headers, timeoutMs }
+    );
+    const properties = points?.properties;
+    if (!properties?.gridId) throw new Error('Weather service did not return a forecast grid.');
+    point = {
+      gridId: properties.gridId,
+      gridX: properties.gridX,
+      gridY: properties.gridY,
+      forecastUrl: properties.forecast,
+      timeZone: properties.timeZone,
+      fetchedAt: nowMs,
+    };
+    nwsPointsCache.set(key, point);
+  }
+  const gridUrl = `${base}/gridpoints/${point.gridId}/${point.gridX},${point.gridY}`;
+  const forecastUrl = point.forecastUrl || `${gridUrl}/forecast`;
+  const [grid, forecast, snotel] = await Promise.all([
+    fetchJsonWithTimeout(fetchImpl, gridUrl, { headers, timeoutMs }),
+    fetchJsonWithTimeout(fetchImpl, forecastUrl, { headers, timeoutMs }),
+    fetchSnotelBaseDepth(coordinates, {
+      fetchImpl,
+      now,
+      timeoutMs,
+      timezone: resort?.timezone || point.timeZone || 'America/Los_Angeles',
+    }).catch(() => null),
+  ]);
+  return normalizeNwsData({ grid, forecast, snotel, resort, now, fallbackBaseDepth });
+}
+
+/**
+ * Fetch snow data for a resort. Open-Meteo is tried first because it includes
+ * snow depth in one request. If it is unavailable or rate limited (common on
+ * shared cloud IPs), fall back to the National Weather Service plus the
+ * nearest NRCS SNOTEL station for base depth.
+ */
+export async function fetchSnowFromApi(resort, { fetchImpl = globalThis.fetch, now = new Date(), timeoutMs = 9000, fallbackBaseDepth = 0 } = {}) {
+  const coordinates = getResortCoordinates(resort);
+  if (!coordinates) throw new Error('Resort coordinates are not available.');
+  if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation is available.');
+  let primaryError = null;
+  try {
+    return await fetchOpenMeteoSnowFromApi(resort, { fetchImpl, now, timeoutMs });
+  } catch (error) {
+    primaryError = error;
+  }
+  try {
+    return await fetchNwsSnowFromApi(resort, { fetchImpl, now, timeoutMs, fallbackBaseDepth });
+  } catch (fallbackError) {
+    throw new Error(`${primaryError?.message || 'Weather service unavailable.'} Fallback: ${fallbackError?.message || 'unavailable.'}`);
+  }
 }
 
 async function upsertSnowReport(db, resortId, record, now) {
@@ -319,14 +676,18 @@ export async function refreshResortSnow(db, resortRow, { fetchImpl = null, now =
   const resort = resortRow?.id ? resortRow : await get(db, 'SELECT * FROM resorts WHERE id = ?', resortRow);
   if (!resort) throw new Error('Resort not found.');
   const latest = await getLatestSnow(db, resort.id);
-  if (!force && latest?.source === SNOW_API_SOURCE && latest?.fetched_at) {
+  if (!force && latest?.source && latest.source !== 'seed' && latest?.fetched_at) {
     const ageMinutes = (new Date(now).getTime() - new Date(latest.fetched_at).getTime()) / 60_000;
     if (Number.isFinite(ageMinutes) && ageMinutes >= 0 && ageMinutes < minIntervalMinutes) {
       return { updated: false, skipped: true, resort_id: resort.id, snow: serializeSnow(latest) };
     }
   }
   try {
-    const record = await fetchSnowFromApi(resort, { fetchImpl: fetchImpl || globalThis.fetch, now });
+    const record = await fetchSnowFromApi(resort, {
+      fetchImpl: fetchImpl || globalThis.fetch,
+      now,
+      fallbackBaseDepth: latest?.base_depth_inches ?? 0,
+    });
     await upsertSnowReport(db, resort.id, record, now);
     await recalculateResortWaitStates(db, resort.id, { now });
     return { updated: true, resort_id: resort.id, snow: serializeSnow(await getLatestSnow(db, resort.id)) };
