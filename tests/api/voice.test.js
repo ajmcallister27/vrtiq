@@ -99,7 +99,7 @@ describe('public voice routes', () => {
     process.env.CORS_ALLOWED_ORIGINS = 'https://other.example';
     const fixture = await createFixture({ elevenLabsApiKey: '' });
     try {
-      for (const origin of ['https://vrtiq.com', 'https://app.vrtiq.com', 'https://www.vrtiq.com', 'capacitor://localhost', 'https://localhost', 'http://localhost']) {
+      for (const origin of ['https://vrtiq.com', 'https://app.vrtiq.com', 'https://www.vrtiq.com', 'https://vrtiq.onrender.com', 'capacitor://localhost', 'https://localhost', 'http://localhost']) {
         const response = await request(fixture.app).get('/api/v1/voice/config').set('Origin', origin);
         expect(response.status).toBe(200);
         expect(response.headers['access-control-allow-origin']).toBe(origin);

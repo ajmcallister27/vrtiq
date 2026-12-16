@@ -56,6 +56,7 @@ export function createApp({
     .filter(Boolean);
   const isAlwaysAllowedOrigin = (origin) => (
     /^https:\/\/([a-z0-9-]+\.)?vrtiq\.com$/i.test(origin)
+    || origin === 'https://vrtiq.onrender.com'
     || /^(capacitor|ionic):\/\/localhost$/i.test(origin)
     || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
   );
