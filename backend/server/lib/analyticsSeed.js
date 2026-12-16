@@ -72,7 +72,7 @@ function pushPredictionSample(statements, { resortId, lift, predictedAt, observe
  * Runs once when the analytics tables are empty.
  */
 export async function seedAdminAnalytics(db, { now = new Date() } = {}) {
-  const existing = await get(db, 'SELECT COUNT(*) AS count FROM wait_predictions');
+  const existing = await get(db, 'SELECT COUNT(*) AS count FROM app_presence');
   if (existing && Number(existing.count) > 0) return { seeded: false };
 
   const nowDate = new Date(now);
@@ -170,7 +170,12 @@ export async function seedAdminAnalytics(db, { now = new Date() } = {}) {
   }
 
   for (let offset = 0; offset < statements.length; offset += 120) {
-    await batch(db, statements.slice(offset, offset + 120));
+    const chunk = statements.slice(offset, offset + 120);
+    try {
+      await batch(db, chunk);
+    } catch (error) {
+      throw new Error(`batch offset ${offset}/${statements.length}: ${error.message}; first SQL: ${String(chunk[0]?.sql || '').slice(0, 100)}`);
+    }
   }
   return { seeded: statements.length > 0, statements: statements.length };
 }
