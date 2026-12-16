@@ -1,0 +1,105 @@
+import 'express-async-errors';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { resolveJwtSecret } from './lib/auth.js';
+import { attachUser } from './middleware.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createPublicRouter } from './routes/public.js';
+import { createAdminRouter } from './routes/admin.js';
+import { createB2BRouter } from './routes/b2b.js';
+import { get } from './lib/db.js';
+
+export function createApp({ db, jwtSecret, serveStatic = true } = {}) {
+  if (!db) throw new Error('createApp requires a database connection.');
+  const app = express();
+  app.locals.db = db;
+  app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }));
+
+  const allowedOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  app.use(cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(Object.assign(new Error('Origin is not allowed by CORS policy.'), { statusCode: 403 }));
+    },
+    credentials: false,
+  }));
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/health/live', (req, res) => {
+    res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()) });
+  });
+  app.get('/health', (req, res) => {
+    res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()) });
+  });
+  app.get('/health/ready', async (req, res) => {
+    try {
+      await get(db, 'SELECT 1 AS ok');
+      res.json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'degraded', reason: 'database_unavailable' });
+    }
+  });
+
+  app.use(attachUser(db));
+
+  app.use('/api/v1/auth', createAuthRouter(db));
+  app.use('/api/v1/admin', createAdminRouter(db));
+  app.use('/api/v1/b2b', createB2BRouter(db));
+  app.use('/api/v1', createPublicRouter(db));
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  if (serveStatic) {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const indexFile = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexFile)) {
+      app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+      app.get('*', (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        res.sendFile(indexFile);
+      });
+    } else {
+      app.get('/', (req, res) => {
+        res.status(200).type('text/plain').send('vrtIQ API is running. Build the frontend with `npm run build` or run `npm run dev`.');
+      });
+    }
+  }
+
+  // 404 handler
+  app.use((req, res) => {
+    res.status(404).json({ error: 'Not found.' });
+  });
+
+  // Central error handler
+  // eslint-disable-next-line no-unused-vars
+  app.use((error, req, res, next) => {
+    const status = Number(error.statusCode || error.status || 500);
+    if (status >= 500) {
+      console.error('[vrtiq] request failed:', error.message);
+    }
+    const payload = { error: status >= 500 && process.env.NODE_ENV === 'production' ? 'Internal server error.' : error.message || 'Request failed.' };
+    if (error.code) payload.code = error.code;
+    res.status(status >= 400 && status < 600 ? status : 500).json(payload);
+  });
+
+  return app;
+}

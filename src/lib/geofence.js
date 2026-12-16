@@ -1,0 +1,492 @@
+// Pure geospatial + 3-zone lift geofence state machine.
+// Used by the PWA/native location bridge, the Mountain Simulator, and unit tests.
+
+export const STATES = Object.freeze({
+  OUTSIDE_RESORT: 'OUTSIDE_RESORT',
+  IN_RESORT: 'IN_RESORT',
+  IN_QUEUE: 'IN_QUEUE',
+  RIDING_LIFT: 'RIDING_LIFT',
+  UNLOADING_TOP: 'UNLOADING_TOP',
+  SKIING_DOWNHILL: 'SKIING_DOWNHILL',
+});
+
+export const MIN_WAIT_SECONDS = 15;
+export const MAX_WAIT_SECONDS = 7200;
+export const UPHILL_ALTITUDE_GAIN_METERS = 5;
+export const UPHILL_SPEED_MPS = 1.5;
+
+function parseGeometry(input) {
+  if (!input) return null;
+  if (typeof input === 'string') {
+    try {
+      return parseGeometry(JSON.parse(input));
+    } catch {
+      return null;
+    }
+  }
+  if (input.type === 'Feature') return parseGeometry(input.geometry);
+  if (!input.type || !Array.isArray(input.coordinates)) return null;
+  return input;
+}
+
+export function extractPolygons(input) {
+  const geometry = parseGeometry(input);
+  if (!geometry) return [];
+  if (geometry.type === 'Polygon') return [geometry.coordinates];
+  if (geometry.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
+}
+
+function isFinitePosition(position) {
+  return Array.isArray(position) && position.length >= 2
+    && Number.isFinite(Number(position[0])) && Number.isFinite(Number(position[1]));
+}
+
+function pointOnSegment(px, py, ax, ay, bx, by, epsilon = 1e-10) {
+  const cross = (py - ay) * (bx - ax) - (px - ax) * (by - ay);
+  if (Math.abs(cross) > epsilon) return false;
+  const minX = Math.min(ax, bx) - epsilon;
+  const maxX = Math.max(ax, bx) + epsilon;
+  const minY = Math.min(ay, by) - epsilon;
+  const maxY = Math.max(ay, by) + epsilon;
+  return px >= minX && px <= maxX && py >= minY && py <= maxY;
+}
+
+export function pointInRing(lng, lat, ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return false;
+  const x = Number(lng);
+  const y = Number(lat);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    if (!isFinitePosition(ring[i]) || !isFinitePosition(ring[j])) continue;
+    const xi = Number(ring[i][0]);
+    const yi = Number(ring[i][1]);
+    const xj = Number(ring[j][0]);
+    const yj = Number(ring[j][1]);
+    if (pointOnSegment(x, y, xi, yi, xj, yj)) return true;
+    const intersects = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInPolygonRings(lng, lat, rings) {
+  if (!Array.isArray(rings) || rings.length === 0) return false;
+  if (!pointInRing(lng, lat, rings[0])) return false;
+  for (let i = 1; i < rings.length; i += 1) {
+    if (pointInRing(lng, lat, rings[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * GeoJSON point-in-polygon. Accepts Polygon, MultiPolygon, Feature, or JSON string.
+ * Coordinates follow GeoJSON order: [longitude, latitude]. Points on the outer
+ * boundary count as inside; holes exclude points.
+ */
+export function pointInPolygon(lng, lat, geojson) {
+  const polygons = extractPolygons(geojson);
+  if (polygons.length === 0) return false;
+  return polygons.some((rings) => pointInPolygonRings(lng, lat, rings));
+}
+
+/** Centroid of a GeoJSON polygon's outer ring, returned as { lat, lng }. */
+export function geometryCentroid(geojson) {
+  const polygons = extractPolygons(geojson);
+  if (polygons.length === 0) return null;
+  const ring = polygons[0]?.[0];
+  if (!Array.isArray(ring) || ring.length === 0) return null;
+  const closed = ring.length > 1 && Number(ring[0][0]) === Number(ring[ring.length - 1][0]) && Number(ring[0][1]) === Number(ring[ring.length - 1][1]);
+  const vertices = closed ? ring.slice(0, -1) : ring;
+  if (vertices.length === 0) return null;
+  const sum = vertices.reduce((acc, position) => [acc[0] + Number(position[0]), acc[1] + Number(position[1])], [0, 0]);
+  return { lng: sum[0] / vertices.length, lat: sum[1] / vertices.length };
+}
+
+export function geometryBounds(geojson) {
+  const polygons = extractPolygons(geojson);
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (const rings of polygons) {
+    for (const ring of rings) {
+      for (const position of ring || []) {
+        const lng = Number(position[0]);
+        const lat = Number(position[1]);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+        minLng = Math.min(minLng, lng);
+        maxLng = Math.max(maxLng, lng);
+        minLat = Math.min(minLat, lat);
+        maxLat = Math.max(maxLat, lat);
+      }
+    }
+  }
+  if (!Number.isFinite(minLng)) return null;
+  return { minLng, maxLng, minLat, maxLat };
+}
+
+export function squarePolygonAround(lng, lat, halfLng = 0.001, halfLat = 0.001) {
+  const west = Number((lng - halfLng).toFixed(6));
+  const east = Number((lng + halfLng).toFixed(6));
+  const south = Number((lat - halfLat).toFixed(6));
+  const north = Number((lat + halfLat).toFixed(6));
+  return {
+    type: 'Polygon',
+    coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+  };
+}
+
+export function distanceMeters(a, b) {
+  const R = 6371000;
+  const lat1 = (Number(a.lat) * Math.PI) / 180;
+  const lat2 = (Number(b.lat) * Math.PI) / 180;
+  const dLat = lat2 - lat1;
+  const dLng = ((Number(b.lng) - Number(a.lng)) * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function toLocalMeters(origin, point) {
+  const latRad = (Number(origin.lat) * Math.PI) / 180;
+  return {
+    x: (Number(point.lng) - Number(origin.lng)) * 111320 * Math.cos(latRad),
+    y: (Number(point.lat) - Number(origin.lat)) * 110540,
+  };
+}
+
+/** Uphill speed component (m/s) along the vector toward the upper terminal. */
+export function uphillVectorSpeed(previous, current, topPoint) {
+  if (!previous || !current || !topPoint) return 0;
+  const dtSeconds = (current.timestampMs - previous.timestampMs) / 1000;
+  if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return 0;
+  const step = toLocalMeters(previous, current);
+  const toTop = toLocalMeters(previous, topPoint);
+  const length = Math.hypot(toTop.x, toTop.y);
+  if (length < 0.001) return 0;
+  const projected = (step.x * toTop.x + step.y * toTop.y) / length;
+  return projected / dtSeconds;
+}
+
+function normalizeSample(sample) {
+  if (!sample || typeof sample !== 'object') return null;
+  const lat = Number(sample.lat ?? sample.latitude);
+  const lng = Number(sample.lng ?? sample.lon ?? sample.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const rawTimestamp = sample.timestamp ?? sample.at ?? Date.now();
+  const timestampMs = typeof rawTimestamp === 'number' ? rawTimestamp : new Date(rawTimestamp).getTime();
+  if (!Number.isFinite(timestampMs)) return null;
+  const rawAltitude = sample.altitude ?? sample.altitudeM ?? sample.elevationM;
+  const altitude = rawAltitude === null || rawAltitude === undefined || rawAltitude === '' ? null : Number(rawAltitude);
+  const speed = Number(sample.speedMps ?? sample.speed);
+  return {
+    lat,
+    lng,
+    altitude: Number.isFinite(altitude) ? altitude : null,
+    speedMps: Number.isFinite(speed) ? Math.max(0, speed) : null,
+    timestampMs,
+  };
+}
+
+function iso(timestampMs) {
+  return new Date(timestampMs).toISOString();
+}
+
+/**
+ * Passive 3-zone geofence state machine.
+ * - Session auto-starts on resort perimeter entry.
+ * - Queue timer starts in queue_entry_geofence.
+ * - Walking away without load discards the timer (false-positive filter).
+ * - Loading requires chair_load_geofence + uphill confirmation (+5 m altitude
+ *   delta OR >1.5 m/s toward the top terminal).
+ * - Observed waits outside 15s..7200s are rejected as outliers.
+ * - Top unload emits top_unloaded, then downhill_started with arrival velocity.
+ */
+export class GeofenceEngine {
+  constructor({ resorts = [], lifts = [] } = {}) {
+    this.resorts = resorts || [];
+    this.lifts = lifts || [];
+    this.resortById = new Map(this.resorts.map((resort) => [resort.id, resort]));
+    this.liftById = new Map(this.lifts.map((lift) => [lift.id, lift]));
+    this.resetAll();
+  }
+
+  resetAll() {
+    this.state = STATES.OUTSIDE_RESORT;
+    this.currentResortId = null;
+    this.currentLiftId = null;
+    this.queueEntryAtMs = null;
+    this.queueEntryUtc = null;
+    this.queueEntryAltitude = null;
+    this.loadAtMs = null;
+    this.loadUtc = null;
+    this.lastWaitSeconds = null;
+    this.lastSample = null;
+  }
+
+  clearRideTimer() {
+    this.currentLiftId = null;
+    this.queueEntryAtMs = null;
+    this.queueEntryUtc = null;
+    this.queueEntryAltitude = null;
+    this.loadAtMs = null;
+    this.loadUtc = null;
+  }
+
+  getSnapshot() {
+    return {
+      state: this.state,
+      resort_id: this.currentResortId,
+      lift_id: this.currentLiftId,
+      queue_entry_utc: this.queueEntryUtc,
+      load_utc: this.loadUtc,
+      last_wait_seconds: this.lastWaitSeconds,
+    };
+  }
+
+  process(rawSample) {
+    const sample = normalizeSample(rawSample);
+    if (!sample) throw new Error('Invalid geofence sample: lat and lng are required.');
+    const events = [];
+    const previousState = this.state;
+    const timestampIso = iso(sample.timestampMs);
+    const transition = (to, extra = {}) => {
+      if (this.state === to) return;
+      events.push({ type: 'state_transition', from: this.state, to, at: timestampIso, ...extra });
+      this.state = to;
+    };
+    const finish = () => {
+      this.lastSample = sample;
+      return {
+        state: this.state,
+        previousState,
+        events,
+        sample: { lat: sample.lat, lng: sample.lng, altitude: sample.altitude, timestamp: timestampIso },
+        snapshot: this.getSnapshot(),
+      };
+    };
+
+    // RIDING_LIFT only watches for the current lift's top terminal.
+    if (this.state === STATES.RIDING_LIFT && this.currentLiftId) {
+      const lift = this.liftById.get(this.currentLiftId);
+      const atTop = lift && pointInPolygon(sample.lng, sample.lat, lift.top_unload_geofence);
+      if (!atTop) return finish();
+
+      const waitSeconds = this.lastWaitSeconds;
+      transition(STATES.UNLOADING_TOP, { lift_id: lift.id });
+      events.push({
+        type: 'top_unloaded',
+        lift_id: lift.id,
+        lift_name: lift.name,
+        resort_id: lift.resort_id,
+        queue_entry_utc: this.queueEntryUtc,
+        load_utc: this.loadUtc,
+        wait_seconds: waitSeconds,
+        at: timestampIso,
+      });
+
+      let velocity = sample.speedMps;
+      if (velocity === null && this.lastSample) {
+        const dt = (sample.timestampMs - this.lastSample.timestampMs) / 1000;
+        velocity = dt > 0 ? distanceMeters(this.lastSample, sample) / dt : 0;
+      }
+      velocity = Math.max(0, Number.isFinite(velocity) ? velocity : 0);
+      transition(STATES.SKIING_DOWNHILL, { lift_id: lift.id });
+      events.push({
+        type: 'downhill_started',
+        lift_id: lift.id,
+        lift_name: lift.name,
+        resort_id: lift.resort_id,
+        velocity_mps: Number(velocity.toFixed(2)),
+        at: timestampIso,
+      });
+      this.clearRideTimer();
+      return finish();
+    }
+
+    // Find the active resort perimeter (prefer the current resort if overlapping).
+    let resort = null;
+    if (this.currentResortId) {
+      const current = this.resortById.get(this.currentResortId);
+      if (current && pointInPolygon(sample.lng, sample.lat, current.perimeter_polygon)) resort = current;
+    }
+    if (!resort) {
+      resort = this.resorts.find((item) => pointInPolygon(sample.lng, sample.lat, item.perimeter_polygon)) || null;
+    }
+
+    if (!resort) {
+      if (this.state !== STATES.OUTSIDE_RESORT) {
+        if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
+          const lift = this.liftById.get(this.currentLiftId);
+          events.push({
+            type: 'queue_exited_false_positive',
+            lift_id: lift?.id || this.currentLiftId,
+            lift_name: lift?.name || this.currentLiftId,
+            resort_id: this.currentResortId,
+            elapsed_seconds: this.queueEntryAtMs ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : 0,
+            queue_entry_utc: this.queueEntryUtc,
+            reason: 'left_resort_without_loading',
+            at: timestampIso,
+          });
+        }
+        transition(STATES.OUTSIDE_RESORT, { resort_id: this.currentResortId });
+        events.push({ type: 'resort_exited', resort_id: this.currentResortId, at: timestampIso });
+        this.clearRideTimer();
+        this.currentResortId = null;
+      }
+      return finish();
+    }
+
+    if (this.currentResortId !== resort.id) {
+      // Entering a resort perimeter auto-starts a new session.
+      this.clearRideTimer();
+      this.currentResortId = resort.id;
+      this.state = STATES.OUTSIDE_RESORT;
+      transition(STATES.IN_RESORT, { resort_id: resort.id });
+      events.push({
+        type: 'session_started',
+        resort_id: resort.id,
+        resort_name: resort.name,
+        at: timestampIso,
+      });
+    } else if (this.state === STATES.OUTSIDE_RESORT) {
+      transition(STATES.IN_RESORT, { resort_id: resort.id });
+    }
+
+    const resortLifts = this.lifts.filter((lift) => lift.resort_id === resort.id);
+
+    // Active queue timer: load, stay, or false-positive exit.
+    if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
+      const lift = this.liftById.get(this.currentLiftId);
+      if (!lift) {
+        this.clearRideTimer();
+        transition(STATES.IN_RESORT, { resort_id: resort.id });
+      } else {
+        const inLoad = pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
+        const inQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
+
+        if (inLoad) {
+          const altitudeDelta = sample.altitude !== null && this.queueEntryAltitude !== null
+            ? sample.altitude - this.queueEntryAltitude
+            : null;
+          const lastAltitudeDelta = sample.altitude !== null && this.lastSample?.altitude !== null && this.lastSample?.altitude !== undefined
+            ? sample.altitude - this.lastSample.altitude
+            : null;
+          const altitudeGain = Math.max(altitudeDelta ?? -Infinity, lastAltitudeDelta ?? -Infinity);
+          const topPoint = geometryCentroid(lift.top_unload_geofence);
+          const vectorSpeed = uphillVectorSpeed(this.lastSample, sample, topPoint);
+          const confirmed = altitudeGain >= UPHILL_ALTITUDE_GAIN_METERS || vectorSpeed > UPHILL_SPEED_MPS;
+
+          if (confirmed) {
+            const waitSeconds = Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000);
+            if (waitSeconds < MIN_WAIT_SECONDS) {
+              events.push({
+                type: 'outlier_rejected',
+                reason: 'below_15s',
+                lift_id: lift.id,
+                lift_name: lift.name,
+                wait_seconds: waitSeconds,
+                at: timestampIso,
+              });
+              this.clearRideTimer();
+              transition(STATES.IN_RESORT, { resort_id: resort.id });
+              return finish();
+            }
+            if (waitSeconds > MAX_WAIT_SECONDS) {
+              events.push({
+                type: 'outlier_rejected',
+                reason: 'above_7200s',
+                lift_id: lift.id,
+                lift_name: lift.name,
+                wait_seconds: waitSeconds,
+                at: timestampIso,
+              });
+              this.clearRideTimer();
+              transition(STATES.IN_RESORT, { resort_id: resort.id });
+              return finish();
+            }
+
+            this.loadAtMs = sample.timestampMs;
+            this.loadUtc = timestampIso;
+            this.lastWaitSeconds = waitSeconds;
+            transition(STATES.RIDING_LIFT, { lift_id: lift.id });
+            events.push({
+              type: 'wait_observation',
+              lift_id: lift.id,
+              lift_name: lift.name,
+              resort_id: resort.id,
+              wait_seconds: waitSeconds,
+              queue_entry_utc: this.queueEntryUtc,
+              load_utc: this.loadUtc,
+              at: timestampIso,
+            });
+            return finish();
+          }
+          // In load zone but no uphill confirmation yet: keep timer, wait for next sample.
+          return finish();
+        }
+
+        if (inQueue) return finish();
+
+        // Left the queue corral without entering the chair-load zone: discard timer.
+        events.push({
+          type: 'queue_exited_false_positive',
+          lift_id: lift.id,
+          lift_name: lift.name,
+          resort_id: resort.id,
+          elapsed_seconds: this.queueEntryAtMs ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : 0,
+          queue_entry_utc: this.queueEntryUtc,
+          reason: 'left_queue_without_uphill_load',
+          at: timestampIso,
+        });
+        this.clearRideTimer();
+        transition(STATES.IN_RESORT, { resort_id: resort.id });
+        // Fall through: the point could be inside another open lift's queue.
+      }
+    }
+
+    // Entering an open lift's queue corral starts a timer. Closed and held
+    // lifts are ignored so their empty corrals never start queue timers.
+    if (this.state !== STATES.IN_QUEUE) {
+      const queueLift = resortLifts.find((lift) => lift.status === 'open' && pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence));
+      if (queueLift) {
+        this.currentLiftId = queueLift.id;
+        this.queueEntryAtMs = sample.timestampMs;
+        this.queueEntryUtc = timestampIso;
+        this.queueEntryAltitude = sample.altitude;
+        this.loadAtMs = null;
+        this.loadUtc = null;
+        transition(STATES.IN_QUEUE, { lift_id: queueLift.id });
+        events.push({
+          type: 'queue_entered',
+          lift_id: queueLift.id,
+          lift_name: queueLift.name,
+          resort_id: resort.id,
+          queue_entry_utc: timestampIso,
+          at: timestampIso,
+        });
+      }
+    }
+
+    return finish();
+  }
+}
+
+export function eventSummary(events = []) {
+  return events.map((event) => {
+    switch (event.type) {
+      case 'state_transition': return `${event.from} → ${event.to}`;
+      case 'session_started': return `Session started at ${event.resort_name}`;
+      case 'queue_entered': return `Queue timer started at ${event.lift_name}`;
+      case 'queue_exited_false_positive': return `False positive discarded (${event.elapsed_seconds}s at ${event.lift_name})`;
+      case 'outlier_rejected': return `Outlier rejected: ${event.wait_seconds}s (${event.reason})`;
+      case 'wait_observation': return `Wait observed: ${event.wait_seconds}s (${Math.round(event.wait_seconds / 6) / 10} min) at ${event.lift_name}`;
+      case 'top_unloaded': return `Top unload reached at ${event.lift_name}`;
+      case 'downhill_started': return `Downhill started · ${event.velocity_mps} m/s`;
+      case 'resort_exited': return 'Left resort perimeter';
+      default: return event.type;
+    }
+  });
+}

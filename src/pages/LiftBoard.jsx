@@ -1,324 +1,650 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { formatDistanceToNowStrict } from 'date-fns';
-import { Clock3, Loader2, Mountain, Navigation, Search, X } from 'lucide-react';
-import { api } from '@/api/apiClient';
-import { useAuth } from '@/lib/AuthContext';
-import { createPageUrl } from '../utils';
-import EmptyState from '../components/EmptyState';
-import { estimateLiftWaitMinutes } from '@/lib/liftInsights';
-import { getResortTimeZone } from '@/lib/resortTimeZone';
-import { useRatingMode } from '@/lib/RatingModeContext';
-import { getFavoriteResortIdSet } from '@/lib/userResorts';
+import {
+  BellRing, Check, CloudSnow, Glasses, Loader2, LocateFixed, MapPin, RefreshCw,
+  Search, Snowflake, Volume2, VolumeX, X, Route, BatteryWarning, WifiOff, Radio,
+} from 'lucide-react';
+import { api } from '@/api/client';
+import { useMode } from '@/lib/ModeContext';
+import { useDeviceConditions } from '@/lib/DeviceConditions';
+import { useTracking } from '@/lib/TrackingContext';
+import { cacheBoard, getCachedBoard } from '@/lib/offlineStore';
+import { isOfflineNow } from '@/lib/deviceState';
+import { getOnboardingMode, setOnboardingMode, getRoutingGoal, setRoutingGoal } from '@/lib/onboarding';
+import { computePinnedAlerts, getPinnedLiftIds, setAlertLevels, togglePinnedLift } from '@/lib/pins';
+import {
+  getSeedSession, hasActivatedSeedToken, markSeedTokenActivated, setSeedSession,
+} from '@/lib/seedSession';
+import { GOAL_LABELS, PASS_TIER_LABELS, formatClockTime, waitBadgeClass } from '@/lib/format';
+import PrivacyModal from '@/components/PrivacyModal';
+import ComparisonBanner from '@/components/ComparisonBanner';
+import SponsorCard from '@/components/SponsorCard';
+import LiftCard from '@/components/LiftCard';
 
-function waitPillClass(minutes, status) {
-  if (status === 'closed') {
-    return 'bg-rose-100 text-rose-700';
-  }
-  if (status === 'hold') {
-    return 'bg-amber-100 text-amber-800';
-  }
-  if (minutes <= 5) {
-    return 'bg-emerald-100 text-emerald-700';
-  }
-  if (minutes <= 15) {
-    return 'bg-sky-100 text-sky-700';
-  }
-  if (minutes <= 30) {
-    return 'bg-amber-100 text-amber-700';
-  }
-  return 'bg-orange-100 text-orange-700';
+const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
+const SELECTED_KEY = 'vrtiq_selected_resorts';
+const GOALS = ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'];
+
+function readInitialSelection(searchParams) {
+  const rawParam = searchParams.get('resorts') || searchParams.get('resort') || '';
+  if (rawParam) return [...new Set(rawParam.split(',').map((id) => id.trim()).filter(Boolean))];
+  try {
+    const saved = JSON.parse(localStorage.getItem(SELECTED_KEY) || 'null');
+    if (Array.isArray(saved) && saved.length > 0) return saved.filter((id) => typeof id === 'string');
+  } catch { /* ignore */ }
+  return DEFAULT_RESORTS;
 }
 
 export default function LiftBoard() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { mode, isSnowboard } = useMode();
+  const {
+    isOffline, simulatedOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled, audioAllowed,
+    pendingCount, speak,
+  } = useDeviceConditions();
+  const tracking = useTracking();
+
+  const [selectedResorts, setSelectedResorts] = useState(() => readInitialSelection(searchParams));
   const [resortSearch, setResortSearch] = useState('');
-  const { user } = useAuth();
-  const { ratingMode } = useRatingMode();
-  const [hasUserSelection, setHasUserSelection] = useState(false);
-  const [selectedResorts, setSelectedResorts] = useState(() => {
-    const raw = searchParams.get('resorts') || searchParams.get('resort') || '';
-    return raw.split(',').map((id) => id.trim()).filter(Boolean);
-  });
+  const [allResorts, setAllResorts] = useState([]);
+  const [board, setBoard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [boardError, setBoardError] = useState(null);
+  const [fromCache, setFromCache] = useState(false);
+  const [cachedAt, setCachedAt] = useState(null);
+  const [goal, setGoalState] = useState(getRoutingGoal);
+  const [recommendation, setRecommendation] = useState(null);
+  const [recommendationLoading, setRecommendationLoading] = useState(false);
+  const [recommendationError, setRecommendationError] = useState(null);
+  const [pinned, setPinned] = useState(getPinnedLiftIds);
+  const [pinnedAlerts, setPinnedAlerts] = useState([]);
+  const [onboarding, setOnboardingState] = useState(getOnboardingMode);
+  const [seedSession, setSeedSessionState] = useState(getSeedSession);
+  const [seedError, setSeedError] = useState(null);
+  const seedHandledRef = useRef(null);
 
-  const { data: resorts = [], isLoading: resortsLoading } = useQuery({
-    queryKey: ['resorts'],
-    queryFn: () => api.entities.Resort.list('name')
-  });
+  // Persist resort selection and keep it in the URL.
+  useEffect(() => {
+    try { localStorage.setItem(SELECTED_KEY, JSON.stringify(selectedResorts)); } catch { /* ignore */ }
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (selectedResorts.length > 0) next.set('resorts', selectedResorts.join(','));
+      else next.delete('resorts');
+      return next;
+    }, { replace: true });
+  }, [selectedResorts, setSearchParams]);
 
-  const { data: allRuns = [] } = useQuery({
-    queryKey: ['lift-board-all-runs'],
-    queryFn: () => api.entities.Run.list('name', 5000)
-  });
+  // Load the public resort directory when online.
+  useEffect(() => {
+    if (isOffline) return;
+    let cancelled = false;
+    api.resorts()
+      .then((data) => { if (!cancelled) setAllResorts(data.resorts || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isOffline, simulatedOffline]);
 
-  const { data: ratings = [] } = useQuery({
-    queryKey: ['lift-board-ratings', ratingMode],
-    queryFn: () => api.entities.DifficultyRating.filter({ mode: ratingMode }, '-created_date', 5000)
-  });
+  // Remove stale selections once the directory is known.
+  useEffect(() => {
+    if (allResorts.length === 0) return;
+    setSelectedResorts((previous) => {
+      if (previous.length === 0) return previous;
+      const valid = previous.filter((id) => allResorts.some((resort) => resort.id === id));
+      if (valid.length === previous.length) return previous;
+      if (valid.length > 0) return valid;
+      return allResorts.slice(0, 2).map((resort) => resort.id);
+    });
+  }, [allResorts]);
 
-  const visitedResortIds = useMemo(
-    () => Array.from(getFavoriteResortIdSet({ user, ratings, runs: allRuns })),
-    [allRuns, ratings, user]
-  );
+  const loadBoard = useCallback(async () => {
+    if (selectedResorts.length === 0) {
+      setBoard(null);
+      setBoardError(null);
+      setFromCache(false);
+      setLoading(false);
+      return;
+    }
+    if (!isOfflineNow()) setLoading(true);
+    if (isOfflineNow()) {
+      const cached = await getCachedBoard(selectedResorts);
+      if (cached) {
+        setBoard(cached.data);
+        setCachedAt(cached.cachedAt);
+        setFromCache(true);
+        setBoardError(null);
+        setAllResorts((previous) => previous.length > 0 ? previous : (cached.data.resorts || []).map((resort) => ({
+          id: resort.id, name: resort.name, region: resort.region, pass_tier: resort.pass_tier,
+        })));
+      } else {
+        setBoardError('You are offline and no cached board is stored for these resorts yet.');
+      }
+      setLoading(false);
+      return;
+    }
+    try {
+      const data = await api.board(selectedResorts);
+      setBoard(data);
+      setBoardError(null);
+      setFromCache(false);
+      setCachedAt(null);
+      await cacheBoard(selectedResorts, data);
+    } catch (error) {
+      const cached = await getCachedBoard(selectedResorts);
+      if (cached) {
+        setBoard(cached.data);
+        setCachedAt(cached.cachedAt);
+        setFromCache(true);
+        setBoardError(null);
+      } else {
+        setBoardError(error?.message || 'Could not load the Lift Time Board.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedResorts]);
+
+  useEffect(() => { loadBoard(); }, [loadBoard, isOffline]);
 
   useEffect(() => {
-    const validSelected = selectedResorts.filter((id) => resorts.some((resort) => resort.id === id));
-    const defaultFavorites = visitedResortIds.length > 0
-      ? visitedResortIds
-      : (resorts[0]?.id ? [resorts[0].id] : []);
+    if (isOffline) return undefined;
+    const timer = setInterval(() => { loadBoard(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [isOffline, loadBoard]);
 
-    const fallback = hasUserSelection
-      ? (validSelected.length > 0 ? validSelected : defaultFavorites)
-      : defaultFavorites;
+  // Onboarding modal state.
+  useEffect(() => {
+    const handler = (event) => setOnboardingState(event.detail || null);
+    window.addEventListener('vrtiq:onboarding', handler);
+    return () => window.removeEventListener('vrtiq:onboarding', handler);
+  }, []);
 
-    const next = fallback.join(',');
-    const current = searchParams.get('resorts') || searchParams.get('resort') || '';
-
-    if (next !== current) {
-      setSearchParams(next ? { resorts: next } : {});
-    }
-
-    if (JSON.stringify(fallback) !== JSON.stringify(selectedResorts)) {
-      setSelectedResorts(fallback);
-    }
-  }, [hasUserSelection, resorts, searchParams, selectedResorts, setSearchParams, visitedResortIds]);
-
-  const activeResortIds = selectedResorts.length > 0 ? selectedResorts : (visitedResortIds.length > 0 ? visitedResortIds : (resorts[0]?.id ? [resorts[0].id] : []));
-
-  const { data: lifts = [], isLoading: liftsLoading } = useQuery({
-    queryKey: ['lift-board-lifts', activeResortIds],
-    queryFn: () => api.entities.Lift.filter({ resort_id: { $in: activeResortIds } }, 'name', 1000),
-    enabled: activeResortIds.length > 0
-  });
-
-  const { data: runs = [] } = useQuery({
-    queryKey: ['lift-board-runs', activeResortIds],
-    queryFn: () => api.entities.Run.filter({ resort_id: { $in: activeResortIds } }, undefined, 3000),
-    enabled: activeResortIds.length > 0
-  });
-
-  const { data: liftWaitReports = [] } = useQuery({
-    queryKey: ['lift-board-reports', activeResortIds],
-    queryFn: () => api.entities.LiftWaitReport.filter({ resort_id: { $in: activeResortIds } }, '-created_date', 1000),
-    enabled: activeResortIds.length > 0
-  });
-
-  const { data: liftStatusUpdates = [] } = useQuery({
-    queryKey: ['lift-board-status', activeResortIds],
-    queryFn: () => api.entities.LiftStatusUpdate.filter({ resort_id: { $in: activeResortIds } }, '-created_date', 600),
-    enabled: activeResortIds.length > 0
-  });
-
-  const { data: conditionNotes = [] } = useQuery({
-    queryKey: ['lift-board-notes', activeResortIds, lifts.map((lift) => lift.id).join(',')],
-    queryFn: () => {
-      const liftIds = lifts.map((lift) => lift.id);
-      if (liftIds.length === 0) return [];
-      return api.entities.ConditionNote.filter({ lift_id: { $in: liftIds } }, '-created_date', 600);
-    },
-    enabled: activeResortIds.length > 0 && lifts.length > 0
-  });
-
-  const resortMap = useMemo(() => resorts.reduce((acc, resort) => ({ ...acc, [resort.id]: resort }), {}), [resorts]);
-
-  const filteredResorts = useMemo(() => {
-    const query = resortSearch.trim().toLowerCase();
-    if (!query) return [];
-    return resorts
-      .filter((resort) => !selectedResorts.includes(resort.id))
-      .filter((resort) => resort.name.toLowerCase().includes(query))
-      .slice(0, 8);
-  }, [resortSearch, resorts, selectedResorts]);
-
-  const toggleResortSelection = (resortId) => {
-    setHasUserSelection(true);
-    setSelectedResorts((prev) => {
-      if (prev.includes(resortId)) {
-        return prev.filter((id) => id !== resortId);
+  // Seed token validation (?seed_token=CODE).
+  const seedParam = searchParams.get('seed_token');
+  useEffect(() => {
+    if (!seedParam) return;
+    const code = seedParam.trim().toUpperCase();
+    if (!code || seedHandledRef.current === code) return;
+    seedHandledRef.current = code;
+    const removeParam = () => {
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('seed_token');
+        return next;
+      }, { replace: true });
+    };
+    (async () => {
+      try {
+        const existing = getSeedSession();
+        if (existing?.token_code === code && hasActivatedSeedToken(code)) {
+          setSeedSessionState(existing);
+          setSeedError(null);
+          return;
+        }
+        if (isOfflineNow()) {
+          setSeedError('Connect to the internet once to activate your ski-school seed token.');
+          return;
+        }
+        const result = await api.seedTokens.validate(code);
+        if (result.valid) {
+          const session = {
+            token_code: result.token_code,
+            resort_id: result.resort_id,
+            resort_name: result.resort_name,
+            group_label: result.group_label,
+            activated_at: new Date().toISOString(),
+          };
+          setSeedSession(session);
+          markSeedTokenActivated(result.token_code);
+          setSeedSessionState(session);
+          setSeedError(null);
+        } else {
+          setSeedError(result.error || 'That ski-school seed token is not active.');
+        }
+      } catch (error) {
+        setSeedError(error?.message || 'Could not validate the ski-school seed token.');
+      } finally {
+        removeParam();
       }
-      return [...prev, resortId];
-    });
+    })();
+  }, [seedParam, setSearchParams]);
+
+  useEffect(() => {
+    const handler = (event) => setSeedSessionState(event.detail || null);
+    window.addEventListener('vrtiq:seed-session', handler);
+    return () => window.removeEventListener('vrtiq:seed-session', handler);
+  }, []);
+
+  // Pinned lift state + threshold alerts.
+  useEffect(() => {
+    const handler = (event) => setPinned(Array.isArray(event.detail) ? event.detail : getPinnedLiftIds());
+    const storageHandler = (event) => { if (event.key === 'vrtiq_pinned_lifts') setPinned(getPinnedLiftIds()); };
+    window.addEventListener('vrtiq:pins', handler);
+    window.addEventListener('storage', storageHandler);
+    return () => {
+      window.removeEventListener('vrtiq:pins', handler);
+      window.removeEventListener('storage', storageHandler);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!board?.resorts) return;
+    const { alerts, nextLevels } = computePinnedAlerts(board.resorts, pinned);
+    setAlertLevels(nextLevels);
+    setPinnedAlerts(alerts);
+    const changed = alerts.filter((alert) => alert.changed);
+    for (const alert of changed) {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { new Notification(alert.title, { body: alert.message, tag: `vrtiq-${alert.lift_id}-${alert.level}` }); } catch { /* ignore */ }
+      }
+      speak(alert.message);
+    }
+  }, [board, pinned, speak]);
+
+  const handleTogglePin = useCallback((liftId) => {
+    const wasPinned = getPinnedLiftIds().includes(liftId);
+    const next = togglePinnedLift(liftId);
+    setPinned(next);
+    if (!wasPinned && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try { Notification.requestPermission().catch(() => {}); } catch { /* ignore */ }
+    }
+  }, []);
+
+  // Routing for the first selected resort.
+  const primaryResort = useMemo(() => {
+    if (!board?.resorts) return null;
+    return board.resorts.find((resort) => resort.id === selectedResorts[0]) || board.resorts[0] || null;
+  }, [board, selectedResorts]);
+
+  useEffect(() => {
+    if (!primaryResort?.id) {
+      setRecommendation(null);
+      return undefined;
+    }
+    if (isOffline) {
+      setRecommendation(null);
+      setRecommendationError('Routing needs a connection. Cached waits and pinned lifts stay available.');
+      setRecommendationLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setRecommendationLoading(true);
+    setRecommendationError(null);
+    api.routing.recommend({ resort_id: primaryResort.id, goal, count: 1 })
+      .then((result) => { if (!cancelled) setRecommendation(result); })
+      .catch((error) => {
+        if (!cancelled) {
+          setRecommendation(null);
+          setRecommendationError(error?.message || 'Routing is unavailable right now.');
+        }
+      })
+      .finally(() => { if (!cancelled) setRecommendationLoading(false); });
+    return () => { cancelled = true; };
+  }, [goal, primaryResort?.id, isOffline]);
+
+  const handleGoal = (nextGoal) => {
+    setRoutingGoal(nextGoal);
+    setGoalState(nextGoal);
   };
 
-  const liftRows = useMemo(() => {
-    const latestReportByLift = {};
-    for (const report of liftWaitReports) {
-      const key = report.lift_id || report.lift_name;
-      if (!key) continue;
-      if (!latestReportByLift[key]) {
-        latestReportByLift[key] = [];
-      }
-      if (latestReportByLift[key].length < 2 && report.report_status !== 'closed') {
-        latestReportByLift[key].push(report);
-      }
+  const resortMeta = useMemo(() => {
+    const map = new Map();
+    for (const resort of allResorts) map.set(resort.id, resort);
+    for (const resort of board?.resorts || []) {
+      map.set(resort.id, { ...(map.get(resort.id) || {}), ...resort });
     }
+    return map;
+  }, [allResorts, board]);
 
-    const latestStatusByLift = {};
-    for (const status of liftStatusUpdates) {
-      const key = status.lift_id || status.lift_name;
-      if (!latestStatusByLift[key]) {
-        latestStatusByLift[key] = status;
-      }
-    }
+  const searchOptions = useMemo(() => {
+    const query = resortSearch.trim().toLowerCase();
+    return allResorts
+      .filter((resort) => !selectedResorts.includes(resort.id))
+      .filter((resort) => !query || resort.name.toLowerCase().includes(query) || (resort.region || '').toLowerCase().includes(query))
+      .slice(0, 8);
+  }, [allResorts, resortSearch, selectedResorts]);
 
-    const runCountByLift = {};
-    for (const run of runs) {
-      const key = run.lift_id || run.lift;
-      if (!key) continue;
-      runCountByLift[key] = (runCountByLift[key] || 0) + 1;
-    }
+  const addResort = (id) => {
+    setSelectedResorts((previous) => (previous.includes(id) ? previous : [...previous, id]));
+    setResortSearch('');
+  };
 
-    return lifts.map((lift) => {
-      const resortTimeZone = getResortTimeZone(resortMap[lift.resort_id]);
-      const reports = latestReportByLift[lift.id] || latestReportByLift[lift.name] || [];
-      const report = reports[0] || null;
-      const status = latestStatusByLift[lift.id] || latestStatusByLift[lift.name] || null;
-      const inferredStatus = status?.status || report?.report_status || lift.status || 'open';
-      const estimate = estimateLiftWaitMinutes({ lift, reports: liftWaitReports, conditionNotes, now: new Date(), resortTimeZone });
-      const avgWait = reports.length
-        ? Math.round(reports.reduce((sum, item) => sum + item.wait_minutes, 0) / reports.length)
-        : estimate.waitMinutes;
+  const removeResort = (id) => {
+    setSelectedResorts((previous) => previous.filter((item) => item !== id));
+  };
 
-      return {
-        lift,
-        report,
-        status,
-        avgWait,
-        estimated: reports.length === 0,
-        inferredStatus,
-        runCount: runCountByLift[lift.id] || runCountByLift[lift.name] || 0
-      };
-    });
-  }, [conditionNotes, lifts, liftWaitReports, liftStatusUpdates, resortMap, runs]);
+  const handleOnboardingChoice = (choice) => {
+    setOnboardingMode(choice);
+    setOnboardingState(choice);
+  };
 
-  if (resortsLoading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-      </div>
-    );
-  }
+  const clearSeedSession = () => {
+    setSeedSession(null);
+    setSeedSessionState(null);
+    setSeedError(null);
+  };
+
+  const boardResorts = board?.resorts || [];
+  const totalOpenLifts = boardResorts.reduce((sum, resort) => sum + resort.summary.open_lifts_count, 0);
+  const servingResort = boardResorts.find((resort) => resort.id === seedSession?.resort_id) || null;
 
   return (
-    <div className="pb-8 px-4 pt-6 lg:px-6">
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Lift Time Board</h1>
-          <p className="text-sm text-slate-500 mt-1">Live crowd-reported waits and closure status by lift.</p>
-        </div>
-        {activeResortIds.length === 1 && (
-          <Link to={createPageUrl(`Resort?id=${activeResortIds[0]}`)}>
-            <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
-              Open Resort
-            </button>
-          </Link>
-        )}
-      </div>
+    <div className="pb-10">
+      {onboarding === null && <PrivacyModal onChoose={handleOnboardingChoice} />}
 
-      <div className="p-3 mb-4 border border-slate-200 rounded-xl bg-white">
-        <div className="text-xs text-slate-500 mb-2">Resorts</div>
-        {selectedResorts.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-2">
-            {selectedResorts.map((id) => {
-              const resort = resortMap[id];
-              if (!resort) return null;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => toggleResortSelection(id)}
-                  className="px-3 py-1.5 rounded-full text-sm font-medium border bg-sky-100 border-sky-300 text-sky-700 flex items-center gap-1"
-                >
-                  {resort.name}
-                  <X className="w-3 h-3" />
+      <div className="mx-auto max-w-6xl px-4 pt-5 lg:px-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Lift Time Board</h1>
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-muted">
+                <Snowflake className="h-3 w-3" />
+                {mode === 'snowboard' ? 'Snowboard mode' : 'Ski mode'}
+              </span>
+            </div>
+            <p className="mt-1 max-w-2xl text-sm text-muted">
+              Hands-free waits from passive geofence checkpoints, snow, and closure data. No manual reports. No account needed.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/glance"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition hover:bg-canvas"
+            >
+              <Glasses className="h-4 w-4" />
+              Glance view
+            </Link>
+            <button
+              type="button"
+              data-testid="refresh-board"
+              onClick={loadBoard}
+              disabled={loading || isOffline}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {/* Device / connectivity status strip */}
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {onboarding === 'location' && (
+            <span data-testid="tracking-status" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+              tracking.status === 'active' ? 'border-emerald-200 bg-walkon text-walkontext' : tracking.status === 'error' ? 'border-red-200 bg-peakfill text-peaktext' : 'border-line bg-white text-muted'
+            }`}>
+              <Radio className="h-3.5 w-3.5" />
+              {tracking.status === 'active' ? tracking.statusLabel : tracking.status === 'starting' ? 'Starting passive geofences…' : tracking.status === 'error' ? 'Location unavailable' : 'Passive tracking idle'}
+            </span>
+          )}
+          {onboarding === 'fallback' && (
+            <span data-testid="fallback-mode-chip" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted">
+              <LocateFixed className="h-3.5 w-3.5" />
+              Fallback mode · no location detection
+            </span>
+          )}
+          {batterySaver && (
+            <span data-testid="battery-saver-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-modfill px-3 py-1.5 text-xs font-semibold text-modtext">
+              <BatteryWarning className="h-3.5 w-3.5" />
+              Cold-Weather Battery Saver Active (&lt;20%) · {batteryLevel}% · uploads and audio paused
+            </span>
+          )}
+          {(isOffline || fromCache) && (
+            <span data-testid="offline-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ink px-3 py-1.5 text-xs font-semibold text-white">
+              <WifiOff className="h-3.5 w-3.5" />
+              {isOffline ? 'Offline Mode' : 'Cached board'} · Cached {cachedAt ? formatClockTime(cachedAt) : 'snapshot'}
+            </span>
+          )}
+          {pendingCount > 0 && (
+            <span data-testid="pending-sync-count" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted">
+              <RefreshCw className="h-3.5 w-3.5" />
+              {pendingCount} pending sync{batterySaver ? ' · paused for battery' : isOffline ? ' · waiting for signal' : ''}
+            </span>
+          )}
+          {onboarding === 'location' && tracking.error && (
+            <span className="text-xs font-medium text-peaktext">{tracking.error}</span>
+          )}
+        </div>
+
+        {(seedSession || seedError) && (
+          <div className="mb-4">
+            {seedSession && (
+              <div data-testid="seed-session-banner" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-walkon px-4 py-3 text-sm text-walkontext">
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <Check className="h-4 w-4" />
+                  Ski School Seed active · {seedSession.group_label} · {seedSession.resort_name}
+                  {servingResort ? ` · ${servingResort.summary.avg_wait_minutes} min avg board wait` : ''}
+                </span>
+                <span className="text-xs font-medium">Checkpoints tag anonymously to this group ({seedSession.token_code}).</span>
+                <button type="button" onClick={clearSeedSession} className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-semibold hover:bg-white">
+                  Clear
                 </button>
-              );
-            })}
+              </div>
+            )}
+            {seedError && (
+              <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-red-200 bg-peakfill px-4 py-3 text-sm font-medium text-peaktext">
+                <span>{seedError}</span>
+                <button type="button" onClick={() => setSeedError(null)} aria-label="Dismiss seed token error"><X className="h-4 w-4" /></button>
+              </div>
+            )}
           </div>
         )}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-          <input
-            value={resortSearch}
-            onChange={(e) => setResortSearch(e.target.value)}
-            placeholder="Add resorts to this board..."
-            className="w-full rounded-lg border border-slate-300 pl-9 pr-3 h-9 text-sm"
-          />
-        </div>
-        {filteredResorts.length > 0 && (
-          <div className="flex flex-wrap gap-2 mt-2">
-            {filteredResorts.map((resort) => (
-              <button
-                key={resort.id}
-                type="button"
-                onClick={() => toggleResortSelection(resort.id)}
-                className="px-3 py-1.5 rounded-full text-sm font-medium border bg-white border-slate-200 text-slate-700 hover:border-sky-300"
+
+        {pinnedAlerts.length > 0 && (
+          <div className="mb-4 space-y-2" data-testid="pinned-alerts" aria-live="polite">
+            {pinnedAlerts.map((alert) => (
+              <div
+                key={alert.lift_id}
+                data-testid={`pinned-alert-${alert.lift_id}`}
+                className={`flex items-start gap-3 rounded-2xl border px-4 py-3 ${
+                  alert.level === 'walk_on' ? 'border-emerald-200 bg-walkon text-walkontext' : 'border-red-200 bg-peakfill text-peaktext'
+                }`}
               >
-                {resort.name}
-              </button>
+                <BellRing className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="text-sm font-bold">{alert.title}</div>
+                  <div className="text-xs font-medium opacity-90">{alert.message}</div>
+                </div>
+              </div>
             ))}
           </div>
         )}
-      </div>
 
-      {liftsLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-        </div>
-      ) : activeResortIds.length === 0 || liftRows.length === 0 ? (
-        <EmptyState
-          icon={Mountain}
-          title="No lifts yet"
-          description="Add lifts in Add Data, then assign them to runs."
-          action={<Link to={createPageUrl('AddData')} className="text-sky-600 text-sm font-medium">Go to Add Data</Link>}
-          className=""
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-          {liftRows.map(({ lift, report, status, inferredStatus, runCount, avgWait, estimated }) => {
-            const displayMinutes = avgWait;
-            const badgeText = inferredStatus === 'closed'
-              ? 'Closed'
-              : inferredStatus === 'hold'
-                ? status?.expected_reopen_at
-                  ? `Hold until ${new Date(status.expected_reopen_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                  : 'Hold'
-                : displayMinutes === null
-                  ? 'No wait data'
-                  : `${displayMinutes} min${estimated ? ' est.' : ''}`;
+        {loading && !board ? (
+          <div className="card flex items-center justify-center gap-2 py-16 text-sm font-medium text-muted">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            Loading lift waits…
+          </div>
+        ) : boardError && !board ? (
+          <div className="card p-8 text-center">
+            <p className="font-semibold text-ink">Board unavailable</p>
+            <p className="mt-1 text-sm text-muted">{boardError}</p>
+            <button type="button" onClick={loadBoard} className="mt-4 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Try again</button>
+          </div>
+        ) : (
+          <>
+            <ComparisonBanner resorts={boardResorts} bestPickResortId={board?.best_pick_resort_id} />
 
-            return (
-              <Link key={lift.id} to={createPageUrl(`Lift?id=${lift.id}`)} className="block p-4 border border-slate-200 rounded-xl bg-white hover:bg-slate-50 transition-colors">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold text-slate-900">{lift.name}</h3>
-                    <div className="text-xs text-slate-500 mt-1 flex items-center gap-3">
-                      <span className="inline-flex items-center gap-1">
-                        <Navigation className="w-3 h-3" />
-                        {runCount} run{runCount === 1 ? '' : 's'}
+            {/* Resort selector */}
+            <section className="card mb-4 p-4" aria-label="Resort selector">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Resorts on this board</div>
+                <span className="text-[11px] font-medium text-muted">{totalOpenLifts} open lifts</span>
+              </div>
+              {selectedResorts.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {selectedResorts.map((id) => {
+                    const meta = resortMeta.get(id);
+                    if (!meta) return null;
+                    return (
+                      <span
+                        key={id}
+                        data-testid={`resort-chip-${id}`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-skyborder bg-skyfill px-3 py-1.5 text-sm font-semibold text-skytext"
+                      >
+                        {meta.name}
+                        <button
+                          type="button"
+                          data-testid={`remove-resort-${id}`}
+                          aria-label={`Remove ${meta.name} from board`}
+                          onClick={() => removeResort(id)}
+                          className="rounded-full p-0.5 transition hover:bg-white/70"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </span>
-                      <span className="capitalize">{inferredStatus}</span>
-                      {status?.verified ? <span>confirmed</span> : status ? <span>awaiting one more report</span> : null}
+                    );
+                  })}
+                </div>
+              )}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <input
+                  value={resortSearch}
+                  onChange={(event) => setResortSearch(event.target.value)}
+                  placeholder="Add resorts to this board..."
+                  aria-label="Add resorts to this board"
+                  data-testid="resort-search"
+                  className="h-10 w-full rounded-xl border border-line bg-white pl-9 pr-3 text-sm text-ink placeholder:text-slate-400 focus:border-skyborder focus:outline-none focus:ring-2 focus:ring-skyfill"
+                />
+              </div>
+              {searchOptions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {searchOptions.map((resort) => (
+                    <button
+                      key={resort.id}
+                      type="button"
+                      data-testid={`resort-option-${resort.id}`}
+                      onClick={() => addResort(resort.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm font-medium text-ink transition hover:border-skyborder hover:bg-skyfill/50"
+                    >
+                      <MapPin className="h-3.5 w-3.5 text-muted" />
+                      {resort.name}
+                      <span className="text-xs font-medium text-muted">{resort.region}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Daily goal + routing recommendation */}
+            <section className="card mb-5 p-4" data-testid="recommendation-card" aria-label="Daily goal routing">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Daily goal · anti-herding routing</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {GOALS.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        data-testid={`goal-${item}`}
+                        aria-pressed={goal === item}
+                        onClick={() => handleGoal(item)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                          goal === item ? 'bg-ink text-white shadow-sm' : 'border border-line bg-white text-muted hover:text-ink'
+                        }`}
+                      >
+                        {GOAL_LABELS[item]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="audio-toggle"
+                  aria-pressed={audioEnabled}
+                  onClick={() => setAudioEnabled(!audioEnabled)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                    audioAllowed ? 'border-line bg-white text-ink hover:bg-canvas' : 'border-amber-200 bg-modfill text-modtext'
+                  }`}
+                  title="Helmet audio cues for next-run routing"
+                >
+                  {audioEnabled && !batterySaver ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                  {batterySaver ? 'Audio paused · battery saver' : audioEnabled ? 'Helmet audio on' : 'Helmet audio off'}
+                </button>
+              </div>
+
+              <div className="mt-3 rounded-2xl border border-line bg-canvas/70 p-3.5">
+                {recommendationLoading ? (
+                  <span className="inline-flex items-center gap-2 text-sm font-medium text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Finding the best lift…</span>
+                ) : recommendationError ? (
+                  <span className="text-sm font-medium text-muted">{recommendationError}</span>
+                ) : recommendation?.primary ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white">
+                        <Route className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          Recommended now at {recommendation.resort_name}{primaryResort && boardResorts.length > 1 ? ` · first resort on board` : ''}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                          <span data-testid="recommendation-lift-name" className="font-display text-lg font-bold text-ink">{recommendation.primary.lift_name}</span>
+                          <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
+                            {recommendation.primary.predicted_arrival_wait_minutes} min est. wait
+                          </span>
+                          <span className="text-xs font-medium text-muted">{recommendation.primary.effective_wait_minutes} min effective with active routing</span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted">{recommendation.primary.reason} · {GOAL_LABELS[goal]}</p>
+                      </div>
                     </div>
                   </div>
+                ) : recommendation ? (
+                  <span className="text-sm font-medium text-muted">{recommendation.message}</span>
+                ) : (
+                  <span className="text-sm font-medium text-muted">Select a resort to get a next-run recommendation.</span>
+                )}
+              </div>
+            </section>
 
-                  <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${waitPillClass(displayMinutes ?? 0, inferredStatus)}`}>
-                    {badgeText}
-                  </span>
-                </div>
+            {boardResorts.length === 0 ? (
+              <div className="card p-10 text-center">
+                <p className="font-display text-lg font-bold text-ink">Add a resort to this board</p>
+                <p className="mt-1 text-sm text-muted">Use the search bar above to add an active resort.</p>
+              </div>
+            ) : (
+              boardResorts.map((resort) => (
+                <section key={resort.id} data-testid={`resort-section-${resort.id}`} className="mb-7" aria-label={`${resort.name} lifts`}>
+                  <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">{resort.name}</h2>
+                        <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-muted">{PASS_TIER_LABELS[resort.pass_tier] || resort.pass_tier}</span>
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(resort.summary.avg_wait_minutes)}`}>
+                          Avg {resort.summary.avg_wait_minutes} min
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                        <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{resort.region}</span>
+                        <span className="inline-flex items-center gap-1"><CloudSnow className="h-3.5 w-3.5" />{resort.snow.new_snow_24h_inches} in / 24h · {resort.snow.base_depth_inches} in base · {resort.snow.surface_condition}</span>
+                        <span>Wind {resort.snow.wind_mph} mph</span>
+                      </div>
+                    </div>
+                    <span className="text-xs font-medium text-muted">
+                      {resort.summary.open_lifts_count} of {resort.summary.total_lifts_count} lifts open · {resort.local_hour}:00 local
+                    </span>
+                  </div>
 
-                <div className="mt-3 text-xs text-slate-500 flex items-center gap-1">
-                  <Clock3 className="w-3 h-3" />
-                  {report?.created_date
-                    ? `Updated ${formatDistanceToNowStrict(new Date(report.created_date), { addSuffix: true })}`
-                    : estimated ? 'Estimated from historical patterns and conditions' : 'No recent reports'}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
+                  <SponsorCard sponsor={resort.sponsor} averageWait={resort.summary.avg_wait_minutes} />
+
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                    {resort.lifts.map((lift) => (
+                      <LiftCard
+                        key={lift.id}
+                        lift={lift}
+                        resortName={resort.name}
+                        isSnowboard={isSnowboard}
+                        pinned={pinned.includes(lift.id)}
+                        onTogglePin={handleTogglePin}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

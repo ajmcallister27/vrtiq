@@ -1,0 +1,322 @@
+import { all, get, parseJsonColumn, run } from './db.js';
+import { clamp, nowIso, uuid } from './util.js';
+import { getLiftStateRow, recalculateLiftWaitState } from './forecast.js';
+
+export const ROUTING_GOALS = ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'];
+export const ACTIVE_ROUTE_WINDOW_MINUTES = 10;
+
+export const GOAL_DESCRIPTIONS = {
+  most_vert: 'Most vertical per minute of wait + ride',
+  blue_runs: 'Blue-rated terrain with the best vertical pace',
+  shortest_lines: 'Open lifts with an under-5-minute projected wait',
+  balanced: 'Best mix of vertical, wait, and uphill capacity',
+};
+
+export function computeEffectiveWait(predictedArrivalWaitMinutes, activeRoutedRiders, uphillCapacityPerHour) {
+  const capacityPerMinute = Math.max(1, Number(uphillCapacityPerHour) || 1) / 60;
+  return Number(predictedArrivalWaitMinutes || 0) + Number(activeRoutedRiders || 0) / capacityPerMinute;
+}
+
+export function mulberry32(seed) {
+  let state = seed >>> 0;
+  return function rng() {
+    state += 0x6d2b79f5;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function getTerrain(candidate) {
+  if (Array.isArray(candidate.terrain_difficulty)) return candidate.terrain_difficulty;
+  return parseJsonColumn(candidate.terrain_difficulty, []);
+}
+
+function baseCandidates(candidates, activeCounts = {}) {
+  return candidates
+    .filter((candidate) => candidate.status === 'open')
+    .map((candidate) => {
+      const active = Number(activeCounts[candidate.lift_id || candidate.id] || 0);
+      const predicted = Number(candidate.predicted_arrival_wait_minutes || 0);
+      const capacity = Math.max(1, Number(candidate.uphill_capacity_per_hour) || 1);
+      const effectiveWait = computeEffectiveWait(predicted, active, capacity);
+      const vertical = Math.max(0, Number(candidate.vertical_feet) || 0);
+      const rideTime = Math.max(0.1, Number(candidate.ride_time_minutes) || 0.1);
+      return {
+        ...candidate,
+        lift_id: candidate.lift_id || candidate.id,
+        terrain_difficulty: getTerrain(candidate),
+        terrain: getTerrain(candidate),
+        predicted_arrival_wait_minutes: predicted,
+        uphill_capacity_per_hour: capacity,
+        active_routed_riders: active,
+        effective_wait_minutes: Number(effectiveWait.toFixed(2)),
+        vertical_feet: vertical,
+        ride_time_minutes: rideTime,
+        vertical_efficiency: Number((vertical / (effectiveWait + rideTime)).toFixed(3)),
+      };
+    });
+}
+
+/**
+ * Filter by daily goal and rank qualifying lifts. When activeCounts are zero,
+ * most_vert uses vertical_feet / (predicted_arrival_wait_minutes + ride_time_minutes)
+ * exactly as specified. With active riders it uses effective projected wait.
+ */
+export function rankCandidates(candidates, goal = 'balanced', activeCounts = {}) {
+  let pool = baseCandidates(candidates, activeCounts);
+
+  if (goal === 'blue_runs') {
+    pool = pool.filter((candidate) => candidate.terrain_difficulty.includes('blue'));
+  } else if (goal === 'shortest_lines') {
+    pool = pool.filter((candidate) => candidate.predicted_arrival_wait_minutes < 5);
+  }
+
+  if (pool.length === 0) return [];
+
+  const maxVertEff = Math.max(...pool.map((candidate) => candidate.vertical_efficiency), 0.0001);
+  const maxWait = Math.max(...pool.map((candidate) => candidate.effective_wait_minutes), 1);
+  const maxCapacity = Math.max(...pool.map((candidate) => candidate.uphill_capacity_per_hour), 1);
+  const maxRideEfficiency = Math.max(...pool.map((candidate) => (candidate.vertical_feet + 1) / (candidate.ride_time_minutes + 1)), 1);
+
+  const scored = pool.map((candidate) => {
+    let score;
+    if (goal === 'most_vert' || goal === 'blue_runs') {
+      score = candidate.vertical_efficiency;
+    } else if (goal === 'shortest_lines') {
+      score = 1 / (candidate.effective_wait_minutes + 1);
+    } else {
+      const waitComponent = 1 - candidate.effective_wait_minutes / (maxWait + 10);
+      const capacityComponent = candidate.uphill_capacity_per_hour / maxCapacity;
+      const rideComponent = ((candidate.vertical_feet + 1) / (candidate.ride_time_minutes + 1)) / maxRideEfficiency;
+      score = 0.45 * (candidate.vertical_efficiency / maxVertEff) + 0.3 * waitComponent + 0.15 * capacityComponent + 0.1 * rideComponent;
+    }
+    return { ...candidate, goal_score: Number(score.toFixed(5)) };
+  });
+
+  if (goal === 'shortest_lines') {
+    scored.sort((a, b) => a.effective_wait_minutes - b.effective_wait_minutes || b.uphill_capacity_per_hour - a.uphill_capacity_per_hour || a.lift_id.localeCompare(b.lift_id));
+  } else {
+    scored.sort((a, b) => b.goal_score - a.goal_score || a.effective_wait_minutes - b.effective_wait_minutes || a.lift_id.localeCompare(b.lift_id));
+  }
+
+  const maxScore = Math.max(...scored.map((candidate) => candidate.goal_score), 0.0001);
+  return scored.map((candidate) => ({
+    ...candidate,
+    goal_affinity: clamp(candidate.goal_score / maxScore, 0, 1),
+  }));
+}
+
+function chooseWeighted(weighted, rng) {
+  const total = weighted.reduce((sum, item) => sum + item.weight, 0);
+  if (total <= 0) return weighted[0];
+  let roll = rng() * total;
+  for (const item of weighted) {
+    roll -= item.weight;
+    if (roll <= 0) return item;
+  }
+  return weighted[weighted.length - 1];
+}
+
+/**
+ * Anti-herding assignment:
+ * - count === 1 returns the highest-ranked qualifying lift.
+ * - count > 1 sequentially draws riders using capacity-weighted probabilities
+ *   and an updated effective_wait after every assignment, so a single lift
+ *   cannot absorb an artificial surge.
+ */
+export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 'balanced', rng = Math.random }) {
+  const riderCount = clamp(Math.floor(Number(count) || 1), 1, 500);
+  const localCounts = {};
+  for (const candidate of candidates) {
+    const id = candidate.lift_id || candidate.id;
+    if (id && activeCounts[id]) localCounts[id] = Number(activeCounts[id]) || 0;
+  }
+
+  const rankedInitial = rankCandidates(candidates, goal, localCounts);
+  if (rankedInitial.length === 0) {
+    return { riderCount, assignments: [], primary: null, qualifying: [], ranked: [] };
+  }
+
+  if (riderCount === 1) {
+    const selected = rankedInitial[0];
+    localCounts[selected.lift_id] = (localCounts[selected.lift_id] || 0) + 1;
+    return {
+      riderCount,
+      primary: selected,
+      qualifying: rankedInitial,
+      ranked: rankedInitial,
+      assignments: [{ lift_id: selected.lift_id, riders: 1 }],
+      finalActiveCounts: localCounts,
+    };
+  }
+
+  const counts = {};
+  for (let rider = 0; rider < riderCount; rider += 1) {
+    // Re-rank on every rider so effective_wait includes the assignments made so far.
+    const ranked = rankCandidates(candidates, goal, localCounts);
+    if (ranked.length === 0) break;
+    const maxAffinity = Math.max(...ranked.map((candidate) => candidate.goal_affinity), 0.0001);
+    const weighted = ranked.map((candidate) => {
+      const affinity = clamp(candidate.goal_affinity / maxAffinity, 0, 1);
+      const waitPenalty = Math.pow(candidate.effective_wait_minutes + 1, 2);
+      const weight = (candidate.uphill_capacity_per_hour * (0.5 + 0.5 * affinity)) / waitPenalty;
+      return { candidate, weight: Math.max(weight, 0.000001) };
+    });
+    const winner = chooseWeighted(weighted, rng).candidate;
+    counts[winner.lift_id] = (counts[winner.lift_id] || 0) + 1;
+    localCounts[winner.lift_id] = (localCounts[winner.lift_id] || 0) + 1;
+  }
+
+  const assignments = Object.entries(counts)
+    .map(([lift_id, riders]) => ({ lift_id, riders }))
+    .sort((a, b) => b.riders - a.riders || a.lift_id.localeCompare(b.lift_id));
+
+  return {
+    riderCount,
+    primary: rankedInitial[0],
+    qualifying: rankedInitial,
+    ranked: rankedInitial,
+    assignments,
+    finalActiveCounts: localCounts,
+  };
+}
+
+export async function recommendRoutes(db, { resortId, goal = 'balanced', count = 1, now = new Date(), rng = Math.random, persist = true } = {}) {
+  if (!ROUTING_GOALS.includes(goal)) {
+    throw Object.assign(new Error(`Unknown routing goal '${goal}'`), { statusCode: 400 });
+  }
+  const resort = await get(db, 'SELECT * FROM resorts WHERE id = ?', resortId);
+  if (!resort) {
+    throw Object.assign(new Error('Resort not found'), { statusCode: 404 });
+  }
+
+  const liftRows = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resortId);
+  const candidates = [];
+  for (const lift of liftRows) {
+    let state = await getLiftStateRow(db, lift.id);
+    if (!state) state = await recalculateLiftWaitState(db, lift.id, { now });
+    candidates.push({
+      lift_id: lift.id,
+      id: lift.id,
+      resort_id: lift.resort_id,
+      name: lift.name,
+      status: lift.status,
+      vertical_feet: lift.vertical_feet,
+      ride_time_minutes: lift.ride_time_minutes,
+      uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
+      terrain_difficulty: parseJsonColumn(lift.terrain_difficulty, []),
+      displayed_wait_minutes: state?.displayed_wait_minutes ?? 0,
+      predicted_arrival_wait_minutes: state?.predicted_arrival_wait_minutes ?? 0,
+      data_mode: state?.data_mode || 'predictive_forecast',
+      confidence_score: state?.confidence_score ?? 0.4,
+    });
+  }
+
+  const cutoffIso = new Date(new Date(now).getTime() - ACTIVE_ROUTE_WINDOW_MINUTES * 60_000).toISOString();
+  const activeRows = await all(
+    db,
+    'SELECT lift_id, SUM(rider_count) AS active FROM routing_recommendations WHERE resort_id = ? AND recommended_at_utc >= ? GROUP BY lift_id',
+    resortId,
+    cutoffIso
+  );
+  const activeCounts = Object.fromEntries(activeRows.map((row) => [row.lift_id, Number(row.active) || 0]));
+  const activeBefore = { ...activeCounts };
+
+  const result = assignRiders({
+    candidates,
+    activeCounts,
+    count: clamp(Math.floor(Number(count) || 1), 1, 500),
+    goal,
+    rng,
+  });
+
+  const recommendedAt = nowIso(now);
+  if (persist) {
+    for (const assignment of result.assignments) {
+      await run(
+        db,
+        'INSERT INTO routing_recommendations (id, resort_id, lift_id, recommended_at_utc, goal, rider_count) VALUES (?, ?, ?, ?, ?, ?)',
+        uuid(),
+        resortId,
+        assignment.lift_id,
+        recommendedAt,
+        goal,
+        assignment.riders
+      );
+    }
+  }
+
+  const liftById = new Map(candidates.map((candidate) => [candidate.lift_id, candidate]));
+  const totalAssigned = result.assignments.reduce((sum, item) => sum + item.riders, 0);
+  const distribution = result.assignments.map((assignment) => {
+    const candidate = liftById.get(assignment.lift_id);
+    const activeBeforeCount = activeBefore[assignment.lift_id] || 0;
+    const activeAfter = activeBeforeCount + assignment.riders;
+    return {
+      lift_id: assignment.lift_id,
+      lift_name: candidate?.name || assignment.lift_id,
+      riders: assignment.riders,
+      share_pct: totalAssigned > 0 ? Number(((assignment.riders / totalAssigned) * 100).toFixed(1)) : 0,
+      predicted_arrival_wait_minutes: candidate?.predicted_arrival_wait_minutes ?? 0,
+      uphill_capacity_per_hour: candidate?.uphill_capacity_per_hour ?? 0,
+      active_routed_riders_before: activeBeforeCount,
+      active_routed_riders_after: activeAfter,
+      effective_wait_after_minutes: Number(computeEffectiveWait(candidate?.predicted_arrival_wait_minutes ?? 0, activeAfter, candidate?.uphill_capacity_per_hour ?? 1).toFixed(1)),
+    };
+  });
+
+  let primary = null;
+  if (result.primary) {
+    const p = result.primary;
+    const activeBeforeCount = activeBefore[p.lift_id] || 0;
+    primary = {
+      lift_id: p.lift_id,
+      lift_name: p.name,
+      predicted_arrival_wait_minutes: p.predicted_arrival_wait_minutes,
+      displayed_wait_minutes: p.displayed_wait_minutes,
+      ride_time_minutes: p.ride_time_minutes,
+      vertical_feet: p.vertical_feet,
+      uphill_capacity_per_hour: p.uphill_capacity_per_hour,
+      effective_wait_minutes: p.effective_wait_minutes,
+      active_routed_riders_before: activeBeforeCount,
+      goal_score: p.goal_score,
+      data_mode: p.data_mode,
+      reason: GOAL_DESCRIPTIONS[goal],
+    };
+  }
+
+  let message = `Recommended ${primary?.lift_name || 'no lift'}: ${primary?.predicted_arrival_wait_minutes ?? 0} min projected wait.`;
+  if (!primary) {
+    message = goal === 'shortest_lines'
+      ? 'No open lift has a projected wait under 5 minutes right now. Try Balanced.'
+      : goal === 'blue_runs'
+        ? 'No open blue-terrain lift is available right now.'
+        : 'No open lifts are available right now.';
+  } else if (result.riderCount > 1) {
+    message = `Split ${totalAssigned} riders across ${distribution.length} lift${distribution.length === 1 ? '' : 's'} using live capacity and effective wait.`;
+  }
+
+  return {
+    resort_id: resortId,
+    resort_name: resort.name,
+    goal,
+    count: result.riderCount,
+    persisted: Boolean(persist),
+    preview: !persist,
+    generated_at: recommendedAt,
+    window_minutes: ACTIVE_ROUTE_WINDOW_MINUTES,
+    primary,
+    distribution,
+    qualifying_lifts: result.qualifying.map((c) => ({
+      lift_id: c.lift_id,
+      lift_name: c.name,
+      goal_score: c.goal_score,
+      effective_wait_minutes: c.effective_wait_minutes,
+      predicted_arrival_wait_minutes: c.predicted_arrival_wait_minutes,
+      uphill_capacity_per_hour: c.uphill_capacity_per_hour,
+    })),
+    message,
+  };
+}

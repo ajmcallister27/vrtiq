@@ -1,0 +1,50 @@
+import { openDatabase } from './lib/db.js';
+import { seedDatabase } from './seed.js';
+import { createApp } from './app.js';
+import { recalculateAllWaitStates } from './lib/forecast.js';
+
+const port = Number(process.env.PORT) || 3000;
+
+// openDatabase() selects Turso/libSQL when TURSO_DATABASE_URL and
+// TURSO_AUTH_TOKEN are present, otherwise the local SQLite file.
+const db = await openDatabase();
+const dbLabel = db.target || process.env.DATABASE_PATH || './data/vrtiq.db';
+
+if (process.env.AUTO_SEED !== 'false') {
+  const summary = await seedDatabase(db);
+  console.log(`[vrtiq] database ready: ${summary.resorts.length} resorts, ${summary.lifts} lifts, ${summary.wait_states} wait states`);
+}
+
+const app = createApp({ db });
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(`[vrtiq] server listening on http://localhost:${port} (${process.env.NODE_ENV || 'development'})`);
+  console.log('[vrtiq] database:', dbLabel);
+});
+
+// Scheduled cron tick: recalculate every lift so the 15-minute staleness cutoff
+// moves lifts from live -> blended -> predictive forecast even without traffic.
+const cron = setInterval(async () => {
+  try {
+    await recalculateAllWaitStates(db);
+  } catch (error) {
+    console.error('[vrtiq] scheduled recalc failed:', error.message);
+  }
+}, 60_000);
+cron.unref();
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(cron);
+  console.log(`[vrtiq] ${signal} received, closing server...`);
+  server.close(async () => {
+    try { await db.close(); } catch { /* ignore */ }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 8000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => console.error('[vrtiq] unhandled rejection:', reason));
