@@ -17,6 +17,12 @@ export function createApp({ db, jwtSecret, serveStatic = true } = {}) {
   const app = express();
   app.locals.db = db;
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
+  const isLibsql = db.dialect === 'libsql';
+  const isRemoteLibsql = isLibsql && typeof db.target === 'string' && /^(https?|libsql|wss?):/i.test(db.target);
+  const databaseInfo = {
+    engine: isLibsql ? 'libsql' : 'sqlite',
+    persistent: isRemoteLibsql,
+  };
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
@@ -46,14 +52,14 @@ export function createApp({ db, jwtSecret, serveStatic = true } = {}) {
     res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()) });
   });
   app.get('/health', (req, res) => {
-    res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()) });
+    res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()), database: databaseInfo });
   });
   app.get('/health/ready', async (req, res) => {
     try {
       await get(db, 'SELECT 1 AS ok');
-      res.json({ status: 'ready' });
+      res.json({ status: 'ready', database: databaseInfo });
     } catch {
-      res.status(503).json({ status: 'degraded', reason: 'database_unavailable' });
+      res.status(503).json({ status: 'degraded', reason: 'database_unavailable', database: databaseInfo });
     }
   });
 
