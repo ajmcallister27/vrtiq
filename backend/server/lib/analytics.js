@@ -216,6 +216,9 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
  */
 export async function recordPredictionSnapshot(db, { lift, state, now = new Date() } = {}) {
   if (!lift?.id || !lift?.resort_id || !state) return null;
+  // Prediction counts only cover open lifts. Closed, on-hold, and wind-hold
+  // lifts do not get new snapshots, so real-world testing data stays clean.
+  if (String(lift.status || '').trim().toLowerCase() !== 'open') return null;
   const nowDate = new Date(now);
   const last = await get(db, 'SELECT * FROM wait_predictions WHERE lift_id = ? ORDER BY predicted_at_utc DESC LIMIT 1', lift.id);
   if (last) {

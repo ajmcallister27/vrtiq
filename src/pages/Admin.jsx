@@ -271,7 +271,7 @@ function AdminHomeContent() {
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">App use and predictions</h2>
                   <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
-                    Anonymous counts from people using the app. Each prediction is checked against wait times measured at the lifts.
+                    Anonymous counts from people using the app. Predictions are recorded only while a lift is open. Each prediction is checked against wait times measured at the lifts.
                   </p>
                 </div>
               </div>

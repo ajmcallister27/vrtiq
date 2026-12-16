@@ -50,6 +50,12 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(Number((await get(db, 'SELECT COUNT(*) AS count FROM prediction_evaluations')).count)).toBe(0);
     expect(Number((await get(db, "SELECT COUNT(*) AS count FROM wait_predictions WHERE id LIKE 'seed-%'")).count)).toBe(0);
 
+    // Forecast snapshots exist only for open lifts. Closed and held lifts get none.
+    const seededPredictions = await all(db, 'SELECT wp.lift_id, l.status FROM wait_predictions wp JOIN lifts l ON l.id = wp.lift_id');
+    expect(seededPredictions.length).toBeGreaterThan(0);
+    expect(seededPredictions.every((row) => row.status === 'open')).toBe(true);
+    expect(Number((await get(db, "SELECT COUNT(*) AS count FROM wait_predictions WHERE lift_id IN ('sessel', 'wildside', 'little-thunder')")).count)).toBe(0);
+
     const initial = await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'alpental' }).set(auth(superToken));
     expect(initial.status).toBe(200);
     expect(initial.body.usage).toMatchObject({ active_now: 0, riding_now: 0, in_queue_now: 0, users_today: 0, users_7d: 0 });
@@ -60,12 +66,19 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     // Forecast snapshots come from the live forecast engine, not demo data.
     expect(initial.body.predictions.today).toBeGreaterThan(0);
     expect(initial.body.lifts).toHaveLength(5);
+    expect(initial.body.lifts.reduce((sum, lift) => sum + lift.predictions_today, 0)).toBe(initial.body.predictions.today);
     for (const lift of initial.body.lifts) {
       expect(lift.motion.state).toBe('unknown');
       expect(lift.auto_status).toBe(false);
       expect(lift.active_users.total).toBe(0);
       expect(lift.accuracy.evaluated).toBe(0);
       expect(lift.outliers_7d).toBe(0);
+      if (lift.status === 'open') {
+        expect(lift.predictions_today).toBeGreaterThanOrEqual(1);
+      } else {
+        expect(lift.predictions_today).toBe(0);
+        expect(lift.predictions_7d).toBe(0);
+      }
     }
 
     // Real heartbeats create app-use counts and live riders.
@@ -213,5 +226,52 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(serialized).not.toContain('visitor_key');
     expect(serialized).not.toContain('passive_geofence');
     expect(serialized).not.toContain('rfid_scan');
+  });
+
+  it('records wait predictions only while a lift is open, not on hold or closed', async () => {
+    const liftId = 'chair-2';
+    const countForLift = async () => Number((await get(db, 'SELECT COUNT(*) AS count FROM wait_predictions WHERE lift_id = ?', liftId)).count);
+
+    // The fresh seed recorded one forecast snapshot for this open lift.
+    expect(await countForLift()).toBe(1);
+    await run(db, 'UPDATE wait_predictions SET predicted_at_utc = ? WHERE lift_id = ?', new Date(Date.now() - 10 * 60_000).toISOString(), liftId);
+
+    // An operator hold stops new snapshots even when the old snapshot is stale.
+    const hold = await request(app).post(`/api/v1/admin/lifts/${liftId}/status`).set(auth(superToken)).send({ status: 'hold', active_runs_count: 0 });
+    expect(hold.status).toBe(200);
+    expect(hold.body.lift).toMatchObject({ status: 'hold', declared_status: 'hold' });
+    expect(await countForLift()).toBe(1);
+
+    // A closed lift gets no snapshot either.
+    const closed = await request(app).post(`/api/v1/admin/lifts/${liftId}/status`).set(auth(superToken)).send({ status: 'closed', active_runs_count: 0 });
+    expect(closed.status).toBe(200);
+    expect(await countForLift()).toBe(1);
+
+    // Opening the lift resumes predictions right away.
+    const reopened = await request(app).post(`/api/v1/admin/lifts/${liftId}/status`).set(auth(superToken)).send({ status: 'open', active_runs_count: 4 });
+    expect(reopened.status).toBe(200);
+    expect(await countForLift()).toBe(2);
+    const latest = await get(db, 'SELECT * FROM wait_predictions WHERE lift_id = ? ORDER BY predicted_at_utc DESC LIMIT 1', liftId);
+    expect(latest.data_mode).toBe('predictive_forecast');
+
+    // Phone motion: a stopped chair puts an open lift on hold and creates no new prediction.
+    await run(db, 'UPDATE wait_predictions SET predicted_at_utc = ? WHERE lift_id = ?', new Date(Date.now() - 10 * 60_000).toISOString(), liftId);
+    const stopped = await request(app).post('/api/v1/app/presence').send({
+      visitor_key: 'prediction-rider-0001', resort_id: 'alpental', lift_id: liftId, state: 'riding',
+      mode: 'location', motion_state: 'stopped', motion_source: 'barometer', motion_seconds: 60,
+    });
+    expect(stopped.status).toBe(200);
+    expect(stopped.body.lift_status).toMatchObject({ status: 'hold', auto_status: true });
+    expect(await countForLift()).toBe(2);
+
+    // A moving chair opens the lift again, so predictions start again.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const moving = await request(app).post('/api/v1/app/presence').send({
+      visitor_key: 'prediction-rider-0001', resort_id: 'alpental', lift_id: liftId, state: 'riding',
+      mode: 'location', motion_state: 'moving', motion_source: 'barometer', motion_seconds: 5,
+    });
+    expect(moving.status).toBe(200);
+    expect(moving.body.lift_status).toMatchObject({ status: 'open', auto_status: false });
+    expect(await countForLift()).toBe(3);
   });
 });
