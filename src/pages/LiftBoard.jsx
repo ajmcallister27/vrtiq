@@ -194,7 +194,7 @@ export default function LiftBoard() {
 
   useEffect(() => {
     if (isOffline) return undefined;
-    const timer = setInterval(() => { loadBoard(); }, 60_000);
+    const timer = setInterval(() => { loadBoard(); }, 20_000);
     return () => clearInterval(timer);
   }, [isOffline, loadBoard]);
 

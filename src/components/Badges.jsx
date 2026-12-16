@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUp, Pause } from 'lucide-react';
 import { STATUS_LABELS, statusPillClass, waitBadgeClass, waitTone } from '@/lib/format';
 
 export function WaitBadge({ minutes, status, liftId, size = 'md', label }) {
@@ -30,6 +31,25 @@ export function LiftStatusPill({ status, liftId }) {
       className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusPillClass(status)}`}
     >
       {STATUS_LABELS[status] || status}
+    </span>
+  );
+}
+
+/** Shows whether rider phones report the chair moving or stopped. */
+export function LiftMotionBadge({ motion, liftId }) {
+  const state = motion?.state;
+  if (state !== 'moving' && state !== 'stopped') return null;
+  const moving = state === 'moving';
+  return (
+    <span
+      data-testid={liftId ? `lift-motion-${liftId}` : undefined}
+      title={motion?.source === 'barometer' ? 'From rider phone barometer' : 'From rider phone elevation'}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+        moving ? 'bg-walkon text-walkontext' : 'bg-peakfill text-peaktext'
+      }`}
+    >
+      {moving ? <ArrowUp className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+      {moving ? 'Moving' : 'Stopped'}
     </span>
   );
 }

@@ -8,8 +8,9 @@ vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It sho
 - **Live snow data from an API** for each resort. The server uses Open-Meteo (no key) first and falls back to the National Weather Service plus the nearest NRCS SNOTEL station for base depth when Open-Meteo is rate limited. It refreshes snow on start, every 30 minutes, and in the background on board and admin requests. Each lift prediction shows the snow effect: the forecast with snow, the forecast without snow, and the difference in minutes.
 - **Passive geofencing engine** with a resort perimeter and three lift zones: queue entry, chair load, and top unload. It filters walk-away false positives, rejects waits under 15 seconds or over 7,200 seconds, confirms uphill movement, and queues observations offline.
 - **Predictive forecast engine** with a 15-minute staleness cutoff, time-decayed live median, 60/40 blending, historical curves, snow and powder demand, closure-overflow propagation, downhill arrival surge, and optional RFID throughput.
+- **Lift motion from rider phones.** While a rider is on a chair, the app uses the phone barometer (or GPS elevation when no barometer is available) to tell if the chair is moving or stopped. The phone sends only `moving` or `stopped`, the source, and how long it has lasted; raw pressure and altitude readings stay on the phone. The backend combines fresh reports with the operator status: a moving chair shows the lift as open, a chair stopped for 45 seconds or more puts an open lift on hold, and a stop of 10 minutes or more closes it. An automatic status goes back to the operator status 15 minutes after the last phone report.
 - **Anti-herding router** with `most_vert`, `blue_runs`, `shortest_lines`, and `balanced` goals. It tracks active routed riders in a rolling 10-minute window and uses capacity-weighted assignment for concurrent riders.
-- **Admin area** at `/admin`, linked only at the bottom of the public page. It requires an admin or resort-operator account. It includes app-use analytics (people using the app now, today, and over 7 days), prediction volume and accuracy by lift, a click-to-open view of each lift that shows the app users riding or waiting on it now and how long each waited, flagged large-wait outliers, a snow insight graph that shows how snow conditions change expected visitors for each day of the week, a live snow refresh, lift status controls, lift and curve editing, RFID key rotation, and a zero-PII telemetry audit.
+- **Admin area** at `/admin`, linked only at the bottom of the public page. It requires an admin or resort-operator account. It includes app-use analytics (people using the app now, today, and over 7 days), prediction volume and accuracy by lift, a click-to-open view of each lift that shows the app users riding or waiting on it now and how long each waited, live chair motion (Moving or Stopped) and automatic status from phone motion, flagged large-wait outliers, a snow insight graph that shows how snow conditions change expected visitors for each day of the week, a live snow refresh, lift status controls, lift and curve editing, RFID key rotation, and a zero-PII telemetry audit. No demo analytics data is seeded: app use, wait reports, predictions, accuracy checks, and outliers come only from real app use.
 - **PWA** with an installable manifest, offline service worker, and cached board snapshots.
 - **Automated tests** with Vitest unit and API suites and Playwright browser tests.
 
@@ -19,7 +20,7 @@ vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It sho
 - Node.js 24 with Express and the built-in `node:sqlite` driver in `backend/`.
 - SQLite database with SQL migrations and an idempotent seed.
 - PWA manifest and service worker from `vite-plugin-pwa`.
-- Capacitor 8 shells in `android/` and `ios/` use `@capacitor-community/background-geolocation` for native background checkpoints.
+- Capacitor 8 shells in `android/` and `ios/` use `@capacitor-community/background-geolocation` for native background checkpoints and `@capgo/capacitor-barometer` for phone barometer readings while riding.
 
 No paid third-party service is required. Snow data comes from the free Open-Meteo forecast API.
 
@@ -94,7 +95,7 @@ Public routes:
 - `GET /api/v1/widget/summary`
 - `GET /api/v1/tracking/zones`
 - `POST /api/v1/observations/batch`
-- `POST /api/v1/app/presence` (anonymous presence heartbeat for app-use counts and current lift riders)
+- `POST /api/v1/app/presence` (anonymous presence heartbeat for app-use counts and current lift riders; while riding it also accepts `motion_state`, `motion_source`, and `motion_seconds`)
 - `POST /api/v1/routing/recommend`
 - `POST /api/v1/integrations/rfid-throughput`
 
@@ -107,11 +108,11 @@ Authenticated routes:
 - `GET /api/v1/admin/lifts/:id/activity` for the app users on one lift now and their wait times
 - `POST /api/v1/admin/snow/refresh` to pull fresh snow data from the weather API
 
-Observation payloads are sanitized at the ingest boundary. Only lift-level fields are stored: `lift_id`, `observed_at_utc`, `wait_seconds`, `source`, and `is_offline_backfill`. User IDs, device IDs, IP addresses, raw coordinates, and GPS trails are stripped and never persisted. Presence heartbeats send a random app key; the server stores only a daily rotating HMAC hash plus resort, lift, and riding state, and never the raw key. Wait predictions are saved as snapshots so later wait reports can be checked against them for accuracy.
+Observation payloads are sanitized at the ingest boundary. Only lift-level fields are stored: `lift_id`, `observed_at_utc`, `wait_seconds`, `source`, and `is_offline_backfill`. User IDs, device IDs, IP addresses, raw coordinates, and GPS trails are stripped and never persisted. Presence heartbeats send a random app key; the server stores only a daily rotating HMAC hash plus resort, lift, and riding state, and never the raw key. While riding, the phone also sends the derived chair motion (`moving` or `stopped`), its source (`barometer` or `gps`), and how long it has lasted; raw pressure and altitude values are never sent or stored. Wait predictions are saved as snapshots so later wait reports can be checked against them for accuracy.
 
 ## Native shells
 
-The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, Android location and foreground-service permissions, and iOS location usage descriptions with the `location` background mode.
+The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, the barometer plugin, Android location and foreground-service permissions, and iOS location and motion usage descriptions with the `location` background mode.
 
 ```bash
 npm run build
@@ -120,7 +121,7 @@ npx cap open android   # Android Studio
 npx cap open ios       # Xcode
 ```
 
-Native builds were not compiled in this environment. The browser PWA checks location while it is open. The native shells can keep low-power checkpoint checks on in the background after the user grants location permission. Test both platforms on real devices before release.
+Native builds were not compiled in this environment. The browser PWA checks location while it is open. Phone browsers do not give web pages access to the barometer, so the browser app uses GPS elevation for chair motion. The native shells read the phone barometer and can keep low-power checkpoint checks on in the background after the user grants location permission. Test both platforms on real devices before release.
 
 ## Deploy
 

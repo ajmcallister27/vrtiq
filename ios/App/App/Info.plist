@@ -47,6 +47,8 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSMotionUsageDescription</key>
+	<string>vrtIQ uses the barometer to tell if a lift chair is moving or stopped while you ride.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>vrtIQ uses lift-terminal geofences to time lift waits without manual reports.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

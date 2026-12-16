@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { all, get, run } from '../../backend/server/lib/db.js';
-import { seedAdminAnalytics } from '../../backend/server/lib/analyticsSeed.js';
 import { persistedPiiColumnsCheck } from '../../backend/server/lib/privacy.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs } from './helpers.js';
@@ -43,72 +42,35 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect((await request(app).get('/api/v1/admin/lifts/not-a-lift/activity').set(auth(superToken))).status).toBe(404);
   });
 
-  it('shows seeded app use, predictions, accuracy by lift, active riders, and flagged outliers', async () => {
-    const response = await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'alpental' }).set(auth(superToken));
-    expect(response.status).toBe(200);
-    const { body } = response;
-    expect(body.resort).toMatchObject({ id: 'alpental', name: 'Alpental' });
-    expect(body.usage.active_now).toBeGreaterThanOrEqual(1);
-    expect(body.usage.riding_now + body.usage.in_queue_now).toBeGreaterThanOrEqual(1);
-    expect(body.usage.users_today).toBeGreaterThanOrEqual(1);
-    expect(body.usage.users_7d).toBeGreaterThanOrEqual(body.usage.users_today);
-    expect(body.usage.days).toHaveLength(7);
-    for (const day of body.usage.days) {
-      expect(day).toEqual(expect.objectContaining({
-        date: expect.any(String), label: expect.any(String), users: expect.any(Number), predictions: expect.any(Number),
-      }));
+  it('starts with no demo analytics data and counts only real app activity', async () => {
+    // Startup seeds no demo analytics, waits, or presence rows.
+    expect(Number((await get(db, 'SELECT COUNT(*) AS count FROM app_presence')).count)).toBe(0);
+    expect(Number((await get(db, 'SELECT COUNT(*) AS count FROM anonymized_queue_observations')).count)).toBe(0);
+    expect(Number((await get(db, 'SELECT COUNT(*) AS count FROM downhill_arrivals')).count)).toBe(0);
+    expect(Number((await get(db, 'SELECT COUNT(*) AS count FROM prediction_evaluations')).count)).toBe(0);
+    expect(Number((await get(db, "SELECT COUNT(*) AS count FROM wait_predictions WHERE id LIKE 'seed-%'")).count)).toBe(0);
+
+    const initial = await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'alpental' }).set(auth(superToken));
+    expect(initial.status).toBe(200);
+    expect(initial.body.usage).toMatchObject({ active_now: 0, riding_now: 0, in_queue_now: 0, users_today: 0, users_7d: 0 });
+    expect(initial.body.outliers).toEqual({ count: 0, items: [] });
+    expect(initial.body.predictions.evaluated).toBe(0);
+    expect(initial.body.predictions.avg_error_minutes).toBeNull();
+    expect(initial.body.reports.last_7d).toBe(0);
+    // Forecast snapshots come from the live forecast engine, not demo data.
+    expect(initial.body.predictions.today).toBeGreaterThan(0);
+    expect(initial.body.lifts).toHaveLength(5);
+    for (const lift of initial.body.lifts) {
+      expect(lift.motion.state).toBe('unknown');
+      expect(lift.auto_status).toBe(false);
+      expect(lift.active_users.total).toBe(0);
+      expect(lift.accuracy.evaluated).toBe(0);
+      expect(lift.outliers_7d).toBe(0);
     }
-    expect(body.predictions.last_7d).toBeGreaterThan(0);
-    expect(body.predictions.evaluated).toBeGreaterThan(0);
-    expect(body.predictions.avg_error_minutes).toBeGreaterThanOrEqual(0);
-    expect(body.predictions.within_3_min_pct).toBeGreaterThan(0);
-    expect(body.reports.last_7d).toBeGreaterThan(0);
 
-    expect(body.lifts).toHaveLength(5);
-    const armstrong = body.lifts.find((lift) => lift.id === 'armstrong-express');
-    expect(armstrong.accuracy.evaluated).toBeGreaterThan(0);
-    expect(armstrong.predictions_7d).toBeGreaterThan(0);
-    expect(armstrong.active_users.total).toBeGreaterThanOrEqual(1);
-    expect(armstrong.active_users.riding).toBeGreaterThanOrEqual(1);
-    expect(armstrong.outliers_7d).toBeGreaterThanOrEqual(1);
-    const closedLift = body.lifts.find((lift) => lift.id === 'sessel');
-    expect(closedLift.status).toBe('closed');
-    expect(closedLift.active_users.total).toBe(0);
-
-    expect(body.outliers.count).toBeGreaterThanOrEqual(2);
-    const veryLong = body.outliers.items.find((item) => item.flag === 'very_long_wait');
-    expect(veryLong).toBeTruthy();
-    expect(veryLong.wait_minutes).toBeGreaterThanOrEqual(45);
-    expect(veryLong.lift_name).toBeTruthy();
-    expect(veryLong.predicted_wait_minutes).toEqual(expect.any(Number));
-    const farAbove = body.outliers.items.find((item) => item.flag === 'far_above_prediction');
-    expect(farAbove).toBeTruthy();
-
-    const activity = await request(app).get('/api/v1/admin/lifts/armstrong-express/activity').set(auth(superToken));
-    expect(activity.status).toBe(200);
-    expect(activity.body.lift).toMatchObject({ id: 'armstrong-express', name: 'Armstrong Express', resort_id: 'alpental', resort_name: 'Alpental' });
-    expect(activity.body.current_users.total).toBeGreaterThanOrEqual(1);
-    const rider = activity.body.current_users.people.find((person) => person.state === 'riding');
-    expect(rider).toBeTruthy();
-    expect(rider.label).toMatch(/^App user \d+$/);
-    expect(rider.wait_minutes).toBeGreaterThan(0);
-    expect(rider.outlier).toBe(false);
-    expect(activity.body.accuracy.evaluated).toBeGreaterThan(0);
-    expect(activity.body.recent_waits.length).toBeGreaterThan(0);
-
-    // No raw visitor keys, hashes, or internal source names reach the admin payloads.
-    const serialized = JSON.stringify(body) + JSON.stringify(activity.body);
-    expect(serialized).not.toContain('visitor_hash');
-    expect(serialized).not.toContain('visitor_key');
-    expect(serialized).not.toContain('passive_geofence');
-    expect(serialized).not.toContain('rfid_scan');
-  });
-
-  it('tracks new app users and live lift riders from presence heartbeats', async () => {
-    const before = (await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken))).body;
+    // Real heartbeats create app-use counts and live riders.
     const browserKey = 'test-visitor-key-0001';
     const riderKey = 'test-visitor-key-0002';
-
     const browse = await request(app).post('/api/v1/app/presence').send({
       visitor_key: browserKey, resort_id: 'snoqualmie-west', state: 'browsing', mode: 'fallback',
     });
@@ -116,16 +78,22 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(browse.body).toMatchObject({ ok: true, state: 'browsing', resort_id: 'snoqualmie-west', mode: 'fallback' });
 
     const afterBrowse = (await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken))).body;
-    expect(afterBrowse.usage.active_now).toBe(before.usage.active_now + 1);
-    expect(afterBrowse.usage.users_today).toBe(before.usage.users_today + 1);
+    expect(afterBrowse.usage.active_now).toBe(1);
+    expect(afterBrowse.usage.users_today).toBe(1);
+    expect(afterBrowse.usage.days).toHaveLength(7);
+    for (const day of afterBrowse.usage.days) {
+      expect(day).toEqual(expect.objectContaining({
+        date: expect.any(String), label: expect.any(String), users: expect.any(Number), predictions: expect.any(Number),
+      }));
+    }
 
     // Same visitor heartbeat again does not count twice.
     await request(app).post('/api/v1/app/presence').send({
       visitor_key: browserKey, resort_id: 'snoqualmie-west', state: 'browsing', mode: 'fallback',
     });
     const afterRepeat = (await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken))).body;
-    expect(afterRepeat.usage.active_now).toBe(afterBrowse.usage.active_now);
-    expect(afterRepeat.usage.users_today).toBe(afterBrowse.usage.users_today);
+    expect(afterRepeat.usage.active_now).toBe(1);
+    expect(afterRepeat.usage.users_today).toBe(1);
 
     // Second visitor waits in line, then starts riding Dodge Ridge.
     const now = Date.now();
@@ -144,7 +112,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(inLine).toBeTruthy();
     expect(inLine.label).toMatch(/^App user \d+$/);
     expect(inLine.waited_so_far_minutes).toBeGreaterThan(5);
-    expect(activity.body.current_users.in_queue).toBeGreaterThanOrEqual(1);
+    expect(activity.body.current_users.in_queue).toBe(1);
 
     const riding = await request(app).post('/api/v1/app/presence').send({
       visitor_key: riderKey, resort_id: 'snoqualmie-west', lift_id: 'dodge-ridge', state: 'riding',
@@ -159,7 +127,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(tester.label).toMatch(/^App user \d+$/);
     expect(tester.outlier).toBe(false);
     expect(tester.loaded_at).toBe(loadAt);
-    expect(activity.body.current_users.riding).toBeGreaterThanOrEqual(2);
+    expect(activity.body.current_users.riding).toBe(1);
 
     // Validation.
     expect((await request(app).post('/api/v1/app/presence').send({ state: 'browsing' })).status).toBe(400);
@@ -228,6 +196,9 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
 
     const analytics = await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken));
     expect(analytics.status).toBe(200);
+    expect(analytics.body.predictions.evaluated).toBeGreaterThanOrEqual(1);
+    expect(analytics.body.predictions.avg_error_minutes).toBeGreaterThanOrEqual(0);
+    expect(analytics.body.reports.last_7d).toBeGreaterThanOrEqual(2);
     const items = analytics.body.outliers.items;
     expect(items.some((item) => item.kind === 'wait_report' && item.lift_id === 'dodge-ridge' && item.wait_minutes === 50 && item.flag === 'very_long_wait')).toBe(true);
     expect(items.some((item) => item.kind === 'rejected_report' && item.lift_id === 'dodge-ridge' && item.flag === 'over_limit' && item.wait_minutes === 150)).toBe(true);
@@ -235,21 +206,12 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(dodge.outliers_7d).toBeGreaterThanOrEqual(2);
     expect(dodge.accuracy.evaluated).toBeGreaterThanOrEqual(1);
     expect(dodge.accuracy.within_3_min_pct).toBeGreaterThan(0);
-  });
 
-  it('seeds demo history for closed lifts without adding live riders to them', async () => {
-    await run(db, "UPDATE lifts SET status = 'closed'");
-    await run(db, 'DELETE FROM prediction_evaluations');
-    await run(db, 'DELETE FROM wait_predictions');
-    await run(db, 'DELETE FROM app_presence');
-
-    const result = await seedAdminAnalytics(db, { now: new Date() });
-    expect(result.seeded).toBe(true);
-    expect(result.statements).toBeGreaterThan(0);
-    const predictions = await get(db, 'SELECT COUNT(*) AS count FROM wait_predictions');
-    expect(Number(predictions.count)).toBeGreaterThan(0);
-    const liveRiders = await get(db, "SELECT COUNT(*) AS count FROM app_presence WHERE state IN ('riding', 'in_queue')");
-    expect(Number(liveRiders.count)).toBe(0);
-    expect((await seedAdminAnalytics(db, { now: new Date() })).seeded).toBe(false);
+    // No raw visitor keys, hashes, or internal source names reach the admin payloads.
+    const serialized = JSON.stringify(analytics.body) + JSON.stringify(activity.body);
+    expect(serialized).not.toContain('visitor_hash');
+    expect(serialized).not.toContain('visitor_key');
+    expect(serialized).not.toContain('passive_geofence');
+    expect(serialized).not.toContain('rfid_scan');
   });
 });

@@ -2,6 +2,7 @@ import { openDatabase } from './lib/db.js';
 import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
+import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { triggerSnowRefresh } from './lib/snow.js';
 
 const port = Number(process.env.PORT) || 3000;
@@ -32,11 +33,14 @@ triggerSnowRefresh(db, { force: true }).then((results) => {
 const snowCron = setInterval(() => { triggerSnowRefresh(db).catch(() => {}); }, 30 * 60_000);
 snowCron.unref();
 
-// Scheduled cron tick: recalculate every lift so the 15-minute staleness cutoff
-// moves lifts from live -> blended -> predictive forecast even without traffic.
+// Scheduled cron tick: refresh phone-motion lift status and recalculate every
+// lift so the 15-minute staleness cutoff moves lifts from live -> blended ->
+// predictive forecast even without traffic.
 const cron = setInterval(async () => {
   try {
-    await recalculateAllWaitStates(db);
+    const now = new Date();
+    await recomputeAllOperatingStates(db, { now });
+    await recalculateAllWaitStates(db, { now });
   } catch (error) {
     console.error('[vrtiq] scheduled recalc failed:', error.message);
   }

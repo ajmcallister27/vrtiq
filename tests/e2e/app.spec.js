@@ -167,36 +167,85 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await signIn(page, 'admin@vrtiq.app', 'wrong-password');
   await expect(page.getByTestId('login-error')).toBeVisible();
 
-  // Correct admin login shows app analytics, outliers, snow graph, and lift controls.
+  // Correct admin login shows app analytics, snow graph, and lift controls.
   await page.getByTestId('login-password').fill('vrtiq-demo-2026');
   await page.getByTestId('login-submit').click();
   await expect(page.getByTestId('admin-analytics')).toBeVisible();
-  await expect(page.getByTestId('analytics-active-users')).toContainText(/[1-9]/);
-  await expect(page.getByTestId('analytics-users-today')).toContainText(/[1-9]/);
+  await expect(page.getByTestId('analytics-active-users')).toBeVisible();
+  await expect(page.getByTestId('analytics-users-today')).toBeVisible();
   await expect(page.getByTestId('analytics-users-7d')).toBeVisible();
   await expect(page.getByTestId('analytics-predictions-today')).toBeVisible();
-  await expect(page.getByTestId('analytics-avg-error')).toContainText('min');
+  await expect(page.getByTestId('analytics-avg-error')).toContainText('No checks yet');
+  await expect(page.getByTestId('analytics-outlier-count')).toContainText('Flagged outliers0');
   await expect(page.getByTestId('admin-reports-summary')).toContainText('Rider wait reports');
   await expect(page.getByTestId('admin-usage-chart').locator('svg').first()).toBeVisible();
-  await expect(page.getByTestId('admin-usage-chart').locator('.recharts-bar-rectangle').first()).toBeVisible();
-  await expect(page.getByTestId('admin-outliers')).toBeVisible();
-  await expect(page.getByTestId('admin-outliers-list')).toBeVisible();
-  await expect(page.getByTestId('admin-outlier-0')).toContainText('Very long wait');
-  await expect(page.getByTestId('admin-outlier-0')).toContainText('Armstrong Express');
 
-  // Click a lift to see app users on it now and how long each waited.
+  // No demo outliers exist on a fresh database.
+  await expect(page.getByTestId('admin-outliers')).toBeVisible();
+  await expect(page.getByTestId('admin-outliers-empty')).toBeVisible();
+  await expect(page.getByTestId('admin-outliers-count')).toContainText('0 flagged');
+
+  // Click a lift: no app users are on it before any real heartbeat.
+  await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
+  await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-activity-empty-armstrong-express')).toBeVisible();
+
+  // A real rider heartbeat with barometer motion shows a live rider and "Moving".
+  await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
+  const now = Date.now();
+  const rider = await page.request.post('/api/v1/app/presence', {
+    data: {
+      visitor_key: 'e2e-rider-key-0001',
+      resort_id: 'alpental',
+      lift_id: 'armstrong-express',
+      state: 'riding',
+      mode: 'location',
+      queue_entered_at: new Date(now - 9 * 60_000).toISOString(),
+      loaded_at: new Date(now - 60_000).toISOString(),
+      wait_seconds: 480,
+      motion_state: 'moving',
+      motion_source: 'barometer',
+      motion_seconds: 12,
+    },
+  });
+  expect(rider.status()).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+  await expect(page.getByTestId('analytics-users-today')).toContainText(/People today[1-9]/);
+  await expect(page.getByTestId('admin-usage-chart').locator('.recharts-bar-rectangle path').first()).toBeVisible();
+  await expect(page.getByTestId('admin-lift-armstrong-express')).toContainText('Moving');
+  await expect(page.getByTestId('admin-lift-armstrong-express')).not.toContainText('Status from phone motion');
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-activity-count-armstrong-express')).toContainText('1 app user');
   await expect(page.getByTestId('lift-activity-people-armstrong-express')).toContainText('Riding now');
   await expect(page.getByTestId('lift-activity-people-armstrong-express')).toContainText('waited 8 min in line');
-  await expect(page.getByTestId('lift-activity-accuracy-armstrong-express')).toContainText('average error');
-  await expect(page.getByTestId('lift-activity-recent-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-motion-activity-armstrong-express')).toContainText('Moving');
+  await expect(page.getByTestId('lift-activity-accuracy-armstrong-express')).toContainText('No accuracy checks yet');
+  await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
+
+  // A real long wait report becomes a flagged outlier with no demo data.
+  const outlier = await page.request.post('/api/v1/observations/batch', {
+    data: {
+      observations: [{
+        lift_id: 'chair-2',
+        observed_at_utc: new Date(now - 6 * 60_000).toISOString(),
+        wait_seconds: 3000,
+        source: 'passive_geofence',
+      }],
+    },
+  });
+  expect(outlier.status()).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId('admin-outliers-list')).toBeVisible();
+  await expect(page.getByTestId('admin-outlier-0')).toContainText('Very long wait');
+  await expect(page.getByTestId('admin-outlier-0')).toContainText('Chair 2');
+  await expect(page.getByTestId('admin-outliers-count')).toContainText('1 flagged');
 
   // A flagged outlier can open its lift too.
   await page.getByTestId('admin-outlier-open-chair-2').click();
   await expect(page.getByTestId('lift-activity-chair-2')).toBeVisible();
-  await expect(page.getByTestId('lift-activity-chair-2')).toContainText('In line now');
+  await expect(page.getByTestId('lift-activity-recent-chair-2')).toBeVisible();
 
   await expect(page.getByTestId('admin-snow-insights')).toBeVisible();
   await expect(page.getByTestId('snow-insight-chart')).toBeVisible();
@@ -212,11 +261,34 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
   await expect(page.getByTestId('admin-lift-dodge-ridge')).toBeVisible();
   await expect(page.getByTestId('analytics-lift-dodge-ridge')).toBeVisible();
-  await expect(page.getByTestId('lift-users-now-dodge-ridge')).toBeVisible();
   await expect(page.getByTestId('lift-activity-dodge-ridge')).toHaveCount(0);
   await page.getByTestId('chart-filter-powder').click();
   await expect(page.getByTestId('chart-filter-powder')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('snow-insight-chart').locator('.recharts-bar-rectangle').first()).toBeVisible();
+
+  // A stopped chair on an open lift sets the board status to On hold by itself.
+  const stopped = await page.request.post('/api/v1/app/presence', {
+    data: {
+      visitor_key: 'e2e-rider-key-0001',
+      resort_id: 'snoqualmie-west',
+      lift_id: 'pacific-crest',
+      state: 'riding',
+      mode: 'location',
+      queue_entered_at: new Date(now - 6 * 60_000).toISOString(),
+      loaded_at: new Date(now - 2 * 60_000).toISOString(),
+      wait_seconds: 240,
+      motion_state: 'stopped',
+      motion_source: 'barometer',
+      motion_seconds: 60,
+    },
+  });
+  expect(stopped.status()).toBe(200);
+  await page.reload();
+  await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
+  await expect(page.getByTestId('lift-status-admin-pacific-crest')).toHaveText('On hold');
+  await expect(page.getByTestId('lift-motion-admin-pacific-crest')).toContainText('Stopped');
+  await expect(page.getByTestId('lift-auto-pacific-crest')).toBeVisible();
+  await expect(page.getByTestId('admin-lift-pacific-crest')).toContainText('Status from phone motion');
 
   // Lift status changes show in the admin list.
   await page.getByTestId('lift-status-dodge-ridge-wind_hold').click();
@@ -250,6 +322,23 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
 test('admin analytics is mobile friendly', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
+  const now = Date.now();
+  const rider = await page.request.post('/api/v1/app/presence', {
+    data: {
+      visitor_key: 'e2e-mobile-rider-0001',
+      resort_id: 'alpental',
+      lift_id: 'armstrong-express',
+      state: 'riding',
+      mode: 'location',
+      queue_entered_at: new Date(now - 8 * 60_000).toISOString(),
+      loaded_at: new Date(now - 60_000).toISOString(),
+      wait_seconds: 420,
+      motion_state: 'moving',
+      motion_source: 'gps',
+      motion_seconds: 20,
+    },
+  });
+  expect(rider.status()).toBe(200);
   await page.goto('/admin');
   await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
   await expect(page.getByTestId('admin-analytics')).toBeVisible();

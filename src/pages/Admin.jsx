@@ -10,7 +10,7 @@ import { AuthGate } from '@/components/AuthGate';
 import SnowInsightChart from '@/components/SnowInsightChart';
 import UsageTrendChart from '@/components/UsageTrendChart';
 import LiftActivityPanel from '@/components/LiftActivityPanel';
-import { LiftStatusPill } from '@/components/Badges';
+import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes } from '@/lib/format';
 
 const STATUS_OPTIONS = [
@@ -70,7 +70,7 @@ function AdminHomeContent() {
       setInsight(data.insight);
       setResorts(data.resorts || []);
       setSelectedResortId(data.insight.resort.id);
-      setAnalytics(null);
+      if (!silent) setAnalytics(null);
       const [analyticsResult, detailResult] = await Promise.allSettled([
         api.admin.analytics(data.insight.resort.id),
         api.admin.resort(data.insight.resort.id),
@@ -106,6 +106,16 @@ function AdminHomeContent() {
     setActivityError(null);
     if (next) loadLiftActivity(liftId);
   }, [expandedLiftId, loadLiftActivity]);
+
+  // Keep live lift status, motion, and the open lift's riders fresh.
+  useEffect(() => {
+    if (!insight || !selectedResortId) return undefined;
+    const timer = setInterval(() => {
+      load(selectedResortId, { silent: true });
+      if (expandedLiftId) loadLiftActivity(expandedLiftId);
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [insight, selectedResortId, expandedLiftId, load, loadLiftActivity]);
 
   const openLiftFromOutlier = (liftId) => {
     if (expandedLiftId !== liftId) {
@@ -338,6 +348,12 @@ function AdminHomeContent() {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-display text-sm font-bold text-ink sm:text-base">{stat.name}</span>
                               <LiftStatusPill status={stat.status} liftId={`analytics-${stat.id}`} />
+                              <LiftMotionBadge motion={stat.motion} liftId={`analytics-${stat.id}`} />
+                              {stat.auto_status && (
+                                <span data-testid={`analytics-lift-auto-${stat.id}`} className="rounded-full bg-modfill px-2 py-0.5 text-[10px] font-bold text-modtext">
+                                  From phone motion
+                                </span>
+                              )}
                               {stat.active_users?.total > 0 && (
                                 <span data-testid={`analytics-lift-riders-${stat.id}`} className="inline-flex items-center gap-1 rounded-full bg-skyfill px-2.5 py-1 text-[11px] font-bold text-skytext">
                                   <Users className="h-3 w-3" />
@@ -549,7 +565,9 @@ function AdminHomeContent() {
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><CloudSnow className="h-4 w-4" /></span>
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">Lifts at {insight.resort.name}</h2>
-                  <p className="mt-0.5 text-xs text-muted">{openLiftsCount} of {lifts.length} lifts open. Status changes show on the public board right away.</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {openLiftsCount} of {lifts.length} lifts open. Your setting is the base status. Rider phone motion also sets the board status: moving is open, a stopped chair is on hold, and a long stop is closed.
+                  </p>
                 </div>
               </div>
             </div>
@@ -558,6 +576,7 @@ function AdminHomeContent() {
               {lifts.map((lift) => {
                 const busy = updatingLiftId === lift.id;
                 const open = lift.status === 'open';
+                const declaredStatus = lift.declared_status || lift.status;
                 const liveUsers = analyticsLiftById.get(lift.id)?.active_users?.total || 0;
                 return (
                   <article key={lift.id} data-testid={`admin-lift-${lift.id}`} className="rounded-2xl border border-line bg-canvas/40 p-3.5">
@@ -566,9 +585,15 @@ function AdminHomeContent() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-display text-sm font-bold text-ink sm:text-base">{lift.name}</h3>
                           <LiftStatusPill status={lift.status} liftId={`admin-${lift.id}`} />
+                          <LiftMotionBadge motion={lift.motion} liftId={`admin-${lift.id}`} />
                           <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
                             {open ? `${lift.state?.displayed_wait_minutes ?? 0} min wait` : STATUS_LABELS[lift.status] || 'Closed'}
                           </span>
+                          {lift.auto_status && (
+                            <span data-testid={`lift-auto-${lift.id}`} className="rounded-full bg-modfill px-2.5 py-1 text-[11px] font-bold text-modtext">
+                              Status from phone motion
+                            </span>
+                          )}
                           {liveUsers > 0 && (
                             <span data-testid={`lift-users-now-${lift.id}`} className="inline-flex items-center gap-1 rounded-full bg-skyfill px-2.5 py-1 text-[11px] font-bold text-skytext">
                               <Users className="h-3 w-3" />
@@ -582,7 +607,7 @@ function AdminHomeContent() {
                       </div>
                       <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Set status for ${lift.name}`}>
                         {STATUS_OPTIONS.map((option) => {
-                          const active = lift.status === option.value;
+                          const active = declaredStatus === option.value;
                           return (
                             <button
                               key={option.value}

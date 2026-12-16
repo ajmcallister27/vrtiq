@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/lib/toast';
 import { AuthProvider } from '@/lib/AuthContext';
@@ -24,8 +24,12 @@ function usePresenceHeartbeat(enabled) {
   const { isOffline } = useDeviceConditions();
   const [visitorKey] = useState(() => getVisitorKey());
   const snapshot = tracking.snapshot || {};
+  const motion = tracking.motion || null;
   const resortId = snapshot.resort_id || readPrimaryResortId(location.search);
   const onboardingMode = tracking.onboardingMode;
+  const latestRef = useRef({});
+  latestRef.current = { snapshot, motion, onboardingMode, resortId };
+  const riding = Boolean(snapshot.state === 'RIDING_LIFT' && snapshot.lift_id);
   const heartbeatKey = [
     snapshot.state || '',
     snapshot.lift_id || '',
@@ -34,16 +38,19 @@ function usePresenceHeartbeat(enabled) {
     snapshot.last_wait_seconds ?? '',
     resortId || '',
     onboardingMode || '',
+    motion?.state || '',
+    motion?.source || '',
   ].join('|');
 
   useEffect(() => {
     if (!enabled || isOffline || !visitorKey) return undefined;
     const send = () => {
       if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
-      sendPresence(buildPresencePayload({ visitorKey, snapshot, onboardingMode, resortId }));
+      sendPresence(buildPresencePayload({ visitorKey, ...latestRef.current }));
     };
     send();
-    const timer = setInterval(send, 60_000);
+    // While on a chair, send more often so a stopped chair reaches the server fast.
+    const timer = setInterval(send, riding ? 15_000 : 60_000);
     const onVisibility = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') send();
     };
@@ -52,9 +59,9 @@ function usePresenceHeartbeat(enabled) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-    // heartbeatKey covers the snapshot fields that change the payload.
+    // heartbeatKey covers the snapshot and motion fields that change the payload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, isOffline, visitorKey, heartbeatKey]);
+  }, [enabled, isOffline, visitorKey, heartbeatKey, riding]);
 }
 
 function AppFrame() {

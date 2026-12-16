@@ -1,8 +1,8 @@
 import { all, batch, get, run, transaction } from './lib/db.js';
 import { hashPassword } from './lib/auth.js';
 import { generateDefaultCurves } from './lib/admin.js';
-import { recalculateAllWaitStates, insertObservation, insertDownhillArrival } from './lib/forecast.js';
-import { seedAdminAnalytics } from './lib/analyticsSeed.js';
+import { recalculateAllWaitStates } from './lib/forecast.js';
+import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { getLocalParts, nowIso, uuid } from './lib/util.js';
 
 export const SEED_ACCOUNTS = {
@@ -93,15 +93,6 @@ function buildResortSeed() {
           baseLng: -121.4228, baseLat: 47.4429, topLng: -121.4235, topLat: 47.444, peakWait: 5,
         },
       ],
-      liveObservations: [
-        { lift_id: 'armstrong-express', entries: [{ seconds: 780, minutesAgo: 9, offline: false }, { seconds: 1020, minutesAgo: 2, offline: false }] },
-        { lift_id: 'chair-2', entries: [{ seconds: 660, minutesAgo: 6, offline: false }, { seconds: 600, minutesAgo: 2, offline: true }] },
-      ],
-      downhillArrivals: [
-        { lift_id: 'armstrong-express', minutesAgo: 8, velocity: 11.2 },
-        { lift_id: 'armstrong-express', minutesAgo: 5, velocity: 9.8 },
-        { lift_id: 'armstrong-express', minutesAgo: 2, velocity: 10.4 },
-      ],
     },
     {
       id: 'snoqualmie-west',
@@ -164,15 +155,6 @@ function buildResortSeed() {
           baseLng: -121.4185, baseLat: 47.4208, topLng: -121.419, topLat: 47.4222, peakWait: 5,
         },
       ],
-      liveObservations: [
-        { lift_id: 'julies', entries: [{ seconds: 720, minutesAgo: 7, offline: false }, { seconds: 660, minutesAgo: 3, offline: false }] },
-        { lift_id: 'pacific-crest', entries: [{ seconds: 600, minutesAgo: 4, offline: false }] },
-        { lift_id: 'dodge-ridge', entries: [{ seconds: 540, minutesAgo: 3, offline: true }] },
-      ],
-      downhillArrivals: [
-        { lift_id: 'julies', minutesAgo: 6, velocity: 9.5 },
-        { lift_id: 'julies', minutesAgo: 3, velocity: 10.1 },
-      ],
     },
   ];
 }
@@ -202,13 +184,15 @@ async function seedOneResort(db, spec, now) {
     if (!(await get(db, 'SELECT id FROM lifts WHERE id = ?', lift.id))) {
       await run(
         db,
-        `INSERT INTO lifts (id, resort_id, name, lift_type, status, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         lift.id,
         spec.id,
         lift.name,
         lift.lift_type,
         lift.status,
+        lift.status,
+        timestamp,
         lift.active_runs_count,
         lift.total_runs_count,
         JSON.stringify(lift.terrain_difficulty),
@@ -261,47 +245,6 @@ async function seedOneResort(db, spec, now) {
     );
   }
 
-  // Seed recent live readings once per 15-minute window so some lifts start in
-  // live and blended modes while others remain on predictive forecasts.
-  const nowMs = new Date(now).getTime();
-  const cutoff = new Date(nowMs - 15 * 60_000).toISOString();
-  const upper = nowIso(now);
-  for (const group of spec.liveObservations || []) {
-    const recent = await get(
-      db,
-      'SELECT COUNT(*) AS count FROM anonymized_queue_observations WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc <= ?',
-      group.lift_id,
-      cutoff,
-      upper
-    );
-    if (recent && recent.count > 0) continue;
-    for (const entry of group.entries) {
-      await insertObservation(db, {
-        observation_id: uuid(),
-        lift_id: group.lift_id,
-        observed_at_utc: new Date(nowMs - entry.minutesAgo * 60_000).toISOString(),
-        wait_seconds: entry.seconds,
-        source: 'passive_geofence',
-        is_offline_backfill: entry.offline,
-      });
-    }
-  }
-  for (const arrival of spec.downhillArrivals || []) {
-    const recent = await get(
-      db,
-      'SELECT COUNT(*) AS count FROM downhill_arrivals WHERE lift_id = ? AND arrived_at_utc >= ? AND arrived_at_utc <= ?',
-      arrival.lift_id,
-      cutoff,
-      upper
-    );
-    if (recent && recent.count > 0) continue;
-    await insertDownhillArrival(db, {
-      resort_id: spec.id,
-      lift_id: arrival.lift_id,
-      arrived_at_utc: new Date(nowMs - arrival.minutesAgo * 60_000).toISOString(),
-      velocity_mps: arrival.velocity,
-    });
-  }
 }
 
 async function seedUser(db, { email, password, role, assignedResortId, now }) {
@@ -327,11 +270,9 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await seedUser(txDb, { ...SEED_ACCOUNTS.alpentalOperator, role: 'resort_operator', assignedResortId: 'alpental', now });
     await seedUser(txDb, { ...SEED_ACCOUNTS.snoqualmieOperator, role: 'resort_operator', assignedResortId: 'snoqualmie-west', now });
   });
-  try {
-    await seedAdminAnalytics(db, { now });
-  } catch (error) {
-    console.error('[vrtiq] analytics demo seed failed:', error.message);
-  }
+  // No demo analytics or demo wait readings are seeded. Analytics, wait
+  // reports, predictions, and phone-motion lift status come from real app use.
+  await recomputeAllOperatingStates(db, { now });
   const states = await recalculateAllWaitStates(db, { now });
   return {
     resorts: (await all(db, 'SELECT id, name FROM resorts ORDER BY name')).map((row) => row.id),

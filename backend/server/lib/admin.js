@@ -2,6 +2,7 @@ import { all, get, parseJsonColumn, run, transaction } from './db.js';
 import { generateRfidApiKey, hashApiKey, hashPassword } from './auth.js';
 import { getLiftStateRow, hydrateLiftRow, recalculateLiftWaitState, recalculateResortWaitStates, insertObservation } from './forecast.js';
 import { getLatestSnow, hydrateResortRow, serializeSnow, serializeWaitState } from './board.js';
+import { serializeLiftOperating, updateLiftOperatingState } from './liftStatus.js';
 import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
 import { clamp, getLocalParts, nowIso, slugify, uuid, normalizeStatus } from './util.js';
@@ -359,13 +360,15 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
   const timestamp = nowIso(now);
   await run(
     db,
-    `INSERT INTO lifts (id, resort_id, name, lift_type, status, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     resortId,
     normalized.name,
     normalized.lift_type,
     normalized.status,
+    normalized.status,
+    timestamp,
     normalized.active_runs_count,
     normalized.total_runs_count,
     JSON.stringify(normalized.terrain_difficulty),
@@ -390,7 +393,9 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
   if (!existing) throw httpError(404, 'Lift not found.');
   const input = body || {};
   if (input.resort_id && input.resort_id !== existing.resort_id) throw httpError(400, 'A lift cannot be moved to another resort.');
-  const mergedExisting = hydrateLiftRow(existing);
+  const declaredExisting = existing.declared_status || existing.status;
+  const statusInputProvided = input.status !== undefined && input.status !== null && input.status !== '';
+  const mergedExisting = hydrateLiftRow({ ...existing, status: declaredExisting });
   const normalized = normalizeLiftInput(db, input, mergedExisting);
   const overflowIds = input.adjacent_overflow_lift_ids !== undefined
     ? await validateOverflowIds(db, existing.resort_id, liftId, normalized.adjacent_overflow_lift_ids)
@@ -410,12 +415,24 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
   assertZoneInsidePerimeter(loadGeofence, perimeter, 'chair_load_geofence', `Lift '${normalized.name}'`);
   assertZoneInsidePerimeter(unloadGeofence, perimeter, 'top_unload_geofence', `Lift '${normalized.name}'`);
 
+  const timestamp = nowIso(now);
+  // An operator status change resets the declared status and lets fresh phone
+  // motion decide the shown status again. Other lift edits leave an automatic
+  // motion status in place.
+  const shownStatus = statusInputProvided ? normalized.status : existing.status;
+  const declaredAt = statusInputProvided ? timestamp : (existing.declared_at || timestamp);
+  const autoStatusAt = statusInputProvided ? null : (existing.auto_status_at || null);
+  const statusReason = statusInputProvided ? 'declared' : (existing.status_reason || 'declared');
   await run(
     db,
-    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, declared_status = ?, declared_at = ?, auto_status_at = ?, status_reason = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
     normalized.name,
     normalized.lift_type,
+    shownStatus,
     normalized.status,
+    declaredAt,
+    autoStatusAt,
+    statusReason,
     normalized.active_runs_count,
     normalized.total_runs_count,
     JSON.stringify(normalized.terrain_difficulty),
@@ -428,10 +445,11 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
     JSON.stringify(queueGeofence),
     JSON.stringify(loadGeofence),
     JSON.stringify(unloadGeofence),
-    nowIso(now),
+    timestamp,
     liftId
   );
-  if (recalc) await recalculateResortWaitStates(db, existing.resort_id, { now });
+  const operating = (statusInputProvided || recalc) ? await updateLiftOperatingState(db, liftId, { now }) : null;
+  if (recalc || operating?.changed) await recalculateResortWaitStates(db, existing.resort_id, { now });
   return get(db, 'SELECT * FROM lifts WHERE id = ?', liftId);
 }
 
@@ -487,6 +505,7 @@ export async function getAdminResortDetail(db, resortId) {
     if (!(await getLiftStateRow(db, lift.id))) await recalculateLiftWaitState(db, lift.id);
     lifts.push({
       ...lift,
+      ...serializeLiftOperating(lift),
       curves: await all(db, 'SELECT * FROM historical_wait_curves WHERE lift_id = ? ORDER BY day_type, hour_local', lift.id),
       state: serializeWaitState(await getLiftStateRow(db, lift.id)),
     });

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { all, get, run } from './db.js';
 import { clamp, getLocalParts, nowIso, uuid } from './util.js';
+import { MOTION_SOURCES, MOTION_STATES, serializeLiftOperating, updateLiftOperatingState } from './liftStatus.js';
 
 export const PRESENCE_STATES = Object.freeze(['browsing', 'in_resort', 'in_queue', 'riding', 'skiing']);
 export const PRESENCE_MODES = Object.freeze(['location', 'fallback', 'browser']);
@@ -78,6 +79,27 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
   const rawMode = String(payload.mode || 'browser').trim().toLowerCase();
   const mode = PRESENCE_MODES.includes(rawMode) ? rawMode : 'browser';
 
+  const rawMotionState = payload.motion_state === undefined || payload.motion_state === null
+    ? ''
+    : String(payload.motion_state).trim().toLowerCase();
+  if (rawMotionState && !MOTION_STATES.includes(rawMotionState)) {
+    throw badRequest('motion_state must be moving or stopped.');
+  }
+  const rawMotionSource = payload.motion_source === undefined || payload.motion_source === null
+    ? ''
+    : String(payload.motion_source).trim().toLowerCase();
+  if (rawMotionSource && !MOTION_SOURCES.includes(rawMotionSource)) {
+    throw badRequest('motion_source must be barometer or gps.');
+  }
+  let motionSeconds = null;
+  if (payload.motion_seconds !== undefined && payload.motion_seconds !== null && payload.motion_seconds !== '') {
+    const rawSeconds = Number(payload.motion_seconds);
+    if (!Number.isFinite(rawSeconds) || rawSeconds < 0 || rawSeconds > 7200) {
+      throw badRequest('motion_seconds must be a number from 0 to 7200.');
+    }
+    motionSeconds = Math.round(rawSeconds);
+  }
+
   let lift = null;
   if (payload.lift_id !== undefined && payload.lift_id !== null && String(payload.lift_id).trim()) {
     lift = (await get(db, 'SELECT id, resort_id, name, status FROM lifts WHERE id = ?', String(payload.lift_id).trim())) || null;
@@ -115,12 +137,19 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
 
   const visitorHash = hashVisitorKey(visitorKey, { secret, activityDate });
   const timestamp = nowIso(nowDate);
-  const existing = await get(db, 'SELECT first_seen_at FROM app_presence WHERE visitor_hash = ?', visitorHash);
+  const existing = await get(db, 'SELECT first_seen_at, lift_id FROM app_presence WHERE visitor_hash = ?', visitorHash);
+  // Motion comes only from a phone on the chair. Raw sensor values stay on the
+  // phone; only the moving/stopped result is stored.
+  const hasMotion = state === 'riding' && MOTION_STATES.includes(rawMotionState);
+  const storedMotionState = hasMotion ? rawMotionState : null;
+  const storedMotionSource = hasMotion && MOTION_SOURCES.includes(rawMotionSource) ? rawMotionSource : null;
+  const storedMotionAt = hasMotion ? timestamp : null;
+  const storedMotionSeconds = hasMotion ? (motionSeconds ?? 0) : null;
   await run(
     db,
     `INSERT INTO app_presence
-      (visitor_hash, activity_date, resort_id, lift_id, state, queue_entered_at, loaded_at, wait_seconds, mode, first_seen_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (visitor_hash, activity_date, resort_id, lift_id, state, queue_entered_at, loaded_at, wait_seconds, mode, first_seen_at, updated_at, motion_state, motion_source, motion_at, motion_seconds)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(visitor_hash) DO UPDATE SET
        activity_date = excluded.activity_date,
        resort_id = excluded.resort_id,
@@ -130,7 +159,11 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
        loaded_at = excluded.loaded_at,
        wait_seconds = excluded.wait_seconds,
        mode = excluded.mode,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at,
+       motion_state = excluded.motion_state,
+       motion_source = excluded.motion_source,
+       motion_at = excluded.motion_at,
+       motion_seconds = excluded.motion_seconds`,
     visitorHash,
     activityDate,
     resort?.id || null,
@@ -141,8 +174,25 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
     waitSeconds,
     mode,
     existing?.first_seen_at || timestamp,
-    timestamp
+    timestamp,
+    storedMotionState,
+    storedMotionSource,
+    storedMotionAt,
+    storedMotionSeconds
   );
+
+  let liftOperating = null;
+  const changedResortIds = new Set();
+  const liftsToRefresh = new Set();
+  if (lift) liftsToRefresh.add(lift.id);
+  // A rider who changes lift no longer counts as motion on the old lift.
+  if (existing?.lift_id && existing.lift_id !== storedLiftId) liftsToRefresh.add(existing.lift_id);
+  for (const refreshLiftId of liftsToRefresh) {
+    const result = await updateLiftOperatingState(db, refreshLiftId, { now: nowDate });
+    if (!result) continue;
+    if (lift && refreshLiftId === lift.id) liftOperating = result.operating;
+    if (result.changed) changedResortIds.add(result.resort_id);
+  }
 
   return {
     ok: true,
@@ -151,7 +201,12 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
     resort_id: resort?.id || null,
     lift_id: storedLiftId,
     wait_seconds: waitSeconds,
+    motion_state: storedMotionState,
+    motion_source: storedMotionSource,
+    motion_seconds: storedMotionSeconds,
     activity_date: activityDate,
+    lift_status: liftOperating,
+    changed_resort_ids: [...changedResortIds],
   };
 }
 
@@ -470,10 +525,11 @@ export async function buildAdminAnalytics(db, { resort, lifts = [], now = new Da
     const liftObservations = observationsInWindow.filter((row) => row.lift_id === lift.id);
     const liftActive = activePresence.filter((row) => row.lift_id === lift.id && (row.state === 'riding' || row.state === 'in_queue'));
     const liftOutliers = outlierItems.filter((item) => item.lift_id === lift.id);
+    const operating = serializeLiftOperating(lift);
     return {
       id: lift.id,
       name: lift.name,
-      status: lift.status,
+      ...operating,
       predictions_today: liftPredictions.filter((row) => localDateFor(timezone, row.predicted_at_utc) === window.todayDate).length,
       predictions_7d: liftPredictions.length,
       reports_7d: liftObservations.length,
@@ -600,6 +656,9 @@ export async function getLiftActivity(db, { lift, resort, now = new Date() } = {
       key: `user-${index + 1}`,
       label: `App user ${index + 1}`,
       state: row.state,
+      motion: row.state === 'riding' && row.motion_state
+        ? { state: row.motion_state, source: row.motion_source || null, updated_at: row.motion_at || null }
+        : null,
       wait_seconds: row.wait_seconds === null || row.wait_seconds === undefined ? null : Number(row.wait_seconds),
       wait_minutes: waitMinutes,
       waited_so_far_minutes: waitedSoFarMinutes,
@@ -639,7 +698,7 @@ export async function getLiftActivity(db, { lift, resort, now = new Date() } = {
     lift: {
       id: lift.id,
       name: lift.name,
-      status: lift.status,
+      ...serializeLiftOperating(lift),
       resort_id: resortId,
       resort_name: resort?.name || '',
       displayed_wait_minutes: currentPredicted,

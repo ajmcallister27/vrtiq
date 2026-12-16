@@ -1,5 +1,6 @@
 import React from 'react';
 import { Clock3, Loader2, UserCheck } from 'lucide-react';
+import { LiftMotionBadge } from '@/components/Badges';
 import { formatRelativeTime, formatWaitMinutes } from '@/lib/format';
 
 function accuracySummary(accuracy) {
@@ -43,6 +44,12 @@ export default function LiftActivityPanel({ liftName, liftId, loading, error, ac
             {users.total} app user{users.total === 1 ? '' : 's'}
           </span>
           <span className="text-[11px] font-semibold text-muted">{users.riding} riding · {users.in_queue} in line</span>
+          <LiftMotionBadge motion={activity.lift?.motion} liftId={`activity-${liftId}`} />
+          {activity.lift?.auto_status && (
+            <span data-testid={`lift-activity-auto-${liftId}`} className="rounded-full bg-modfill px-2 py-0.5 text-[10px] font-bold text-modtext">
+              Status set by phone motion
+            </span>
+          )}
         </div>
 
         {users.people.length === 0 ? (

@@ -44,7 +44,7 @@ const SNAPSHOT_STATES = {
   IN_RESORT: 'in_resort',
 };
 
-export function buildPresencePayload({ visitorKey, snapshot, onboardingMode, resortId }) {
+export function buildPresencePayload({ visitorKey, snapshot, onboardingMode, resortId, motion = null, nowMs = Date.now() }) {
   if (!visitorKey) return null;
   const rawState = snapshot?.state;
   const state = SNAPSHOT_STATES[rawState] || 'browsing';
@@ -65,6 +65,15 @@ export function buildPresencePayload({ visitorKey, snapshot, onboardingMode, res
     payload.loaded_at = snapshot?.load_utc || null;
     const wait = Number(snapshot?.last_wait_seconds);
     payload.wait_seconds = Number.isFinite(wait) && wait >= 0 ? Math.round(wait) : null;
+    // Phone motion result only: moving/stopped, its source, and how long it
+    // has held. Raw pressure and altitude values never leave the phone.
+    if (motion && (motion.state === 'moving' || motion.state === 'stopped')) {
+      const updatedMs = motion.updated_at ? new Date(motion.updated_at).getTime() : NaN;
+      const extraSeconds = Number.isFinite(updatedMs) ? Math.max(0, (nowMs - updatedMs) / 1000) : 0;
+      payload.motion_state = motion.state;
+      payload.motion_source = motion.source === 'gps' ? 'gps' : 'barometer';
+      payload.motion_seconds = Math.min(7200, Math.max(0, Math.round((Number(motion.for_seconds) || 0) + extraSeconds)));
+    }
   }
   return payload;
 }

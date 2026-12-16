@@ -1,7 +1,7 @@
 import express from 'express';
 import { all, get, parseJsonColumn, run } from '../lib/db.js';
 import { buildBoard, buildResortList, buildWidgetSummary } from '../lib/board.js';
-import { insertObservation, recalculateLiftWaitState, OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from '../lib/forecast.js';
+import { insertObservation, recalculateLiftWaitState, recalculateResortWaitStates, OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from '../lib/forecast.js';
 import { processObservationBatch } from '../lib/ingest.js';
 import { zeroPiiIngestMiddleware } from '../lib/privacy.js';
 import { recommendRoutes } from '../lib/routing.js';
@@ -68,8 +68,16 @@ export function createPublicRouter(db) {
   // of the client key is stored.
   router.post('/app/presence', async (req, res, next) => {
     try {
-      const result = await recordPresence(db, req.body || {}, { secret: req.app.locals.jwtSecret, now: new Date() });
-      res.json(result);
+      const now = new Date();
+      const result = await recordPresence(db, req.body || {}, { secret: req.app.locals.jwtSecret, now });
+      // A phone motion report can change the lift status (open, hold, closed).
+      // Recalculate waits for that mountain so the board and overflow forecasts
+      // use the new status right away.
+      const { changed_resort_ids: changedResortIds, ...payload } = result;
+      for (const resortId of changedResortIds || []) {
+        await recalculateResortWaitStates(db, resortId, { now });
+      }
+      res.json(payload);
     } catch (error) {
       next(error);
     }

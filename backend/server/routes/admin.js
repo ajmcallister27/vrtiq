@@ -83,7 +83,7 @@ export function createAdminRouter(db) {
         if (!rows.some((row) => row.id === requested)) throw httpError(404, 'Resort not found.');
       }
       const selected = rows.find((row) => row.id === requested) || rows[0];
-      const lifts = await all(db, 'SELECT id, name, status, resort_id, uphill_capacity_per_hour FROM lifts WHERE resort_id = ? ORDER BY name ASC', selected.id);
+      const lifts = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', selected.id);
       const analytics = await buildAdminAnalytics(db, { resort: selected, lifts, now: new Date() });
       res.json({
         generated_at: analytics.generated_at,

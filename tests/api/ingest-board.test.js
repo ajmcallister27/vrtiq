@@ -63,8 +63,9 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
       traverse_warning: expect.stringContaining('cat-track'),
     });
     expect(alpen.lifts.find((l) => l.id === 'sessel').status).toBe('closed');
+    // No demo wait readings are seeded, so every lift starts on the forecast.
     const modes = new Set(body.resorts.flatMap((r) => r.lifts.map((l) => l.state.data_mode)));
-    expect(modes.size).toBeGreaterThanOrEqual(2);
+    expect(modes).toEqual(new Set(['predictive_forecast']));
   });
 
   it('lists resorts and serves a lightweight widget summary', async () => {

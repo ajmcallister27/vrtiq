@@ -8,7 +8,7 @@ import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { getPinnedLiftIds } from '@/lib/pins';
 import { getRoutingGoal } from '@/lib/onboarding';
 import { BrandMark, BrandWordmark } from '@/components/Brand';
-import { WaitBadge, LiftStatusPill } from '@/components/Badges';
+import { WaitBadge, LiftStatusPill, LiftMotionBadge } from '@/components/Badges';
 import { GOAL_LABELS, formatClockTime, formatRelativeTime, provenanceText } from '@/lib/format';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
@@ -156,6 +156,7 @@ export default function Glance() {
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display text-3xl font-bold leading-none tracking-tight sm:text-5xl">{lift.name}</h2>
                         <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
+                        <LiftMotionBadge motion={lift.motion} liftId={`glance-${lift.id}`} />
                       </div>
                       <div className="mt-2 text-base font-semibold text-muted sm:text-lg">{resort.name} · {resort.region}</div>
                       <div className="mt-1 text-sm font-medium text-muted">{provenanceText(state)}</div>

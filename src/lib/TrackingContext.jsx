@@ -3,6 +3,8 @@ import { api } from '@/api/client';
 import { GeofenceEngine, eventSummary, STATES } from './geofence';
 import { getOnboardingMode, getRoutingGoal } from './onboarding';
 import { startLowPowerPositionStream } from './locationBridge';
+import { startBarometerStream } from './barometerBridge';
+import { ChairMotionTracker, emptyMotionSnapshot } from './motion';
 import { isOfflineNow } from './deviceState';
 import { useDeviceConditions } from './DeviceConditions';
 
@@ -26,11 +28,28 @@ export function TrackingProvider({ children }) {
   const [error, setError] = useState(null);
   const [snapshot, setSnapshot] = useState({ state: STATES.OUTSIDE_RESORT, resort_id: null, lift_id: null });
   const [events, setEvents] = useState([]);
+  const [motion, setMotion] = useState(emptyMotionSnapshot);
   const stopRef = useRef(null);
   const zonesRef = useRef({ resorts: [], lifts: [] });
   const sampleRef = useRef(null);
+  const motionRef = useRef(emptyMotionSnapshot());
+  const motionSessionRef = useRef(null);
+  const motionPublishAtRef = useRef(0);
   const depsRef = useRef({ submitObservation, speak });
   depsRef.current = { submitObservation, speak };
+
+  const publishMotion = useCallback((next, { force = false } = {}) => {
+    if (!next && !force) return;
+    const value = next || emptyMotionSnapshot();
+    const previous = motionRef.current;
+    const stateChanged = value.state !== previous.state || value.source !== previous.source;
+    const nowMs = Date.now();
+    motionRef.current = value;
+    if (force || stateChanged || nowMs - motionPublishAtRef.current >= 1500) {
+      motionPublishAtRef.current = nowMs;
+      setMotion(value);
+    }
+  }, []);
 
   useEffect(() => {
     const handler = (event) => setOnboardingModeState(event.detail || null);
@@ -43,6 +62,23 @@ export function TrackingProvider({ children }) {
     if (!sampleRef.current) return;
     const result = sampleRef.current.process(sample);
     setSnapshot(result.snapshot);
+
+    // Without a barometer, GPS altitude is the fallback for chair motion.
+    const session = motionSessionRef.current;
+    if (session && !session.barometer && result.snapshot.state === STATES.RIDING_LIFT) {
+      const altitudeMeters = Number(sample?.altitude ?? sample?.altitudeM ?? sample?.elevationM);
+      const rawTs = sample?.timestamp ?? sample?.at ?? Date.now();
+      const timestampMs = typeof rawTs === 'number' ? rawTs : new Date(rawTs).getTime();
+      if (Number.isFinite(altitudeMeters) && altitudeMeters !== null) {
+        const next = session.tracker.addSample({
+          altitudeMeters,
+          timestampMs: Number.isFinite(timestampMs) ? timestampMs : Date.now(),
+          source: 'gps',
+        });
+        publishMotion(next);
+      }
+    }
+
     if (result.events.length === 0) return;
     const summary = eventSummary(result.events);
     setEvents((previous) => [...summary.map((line, index) => ({ id: `${Date.now()}-${index}-${Math.random()}`, line })), ...previous].slice(0, 8));
@@ -91,7 +127,65 @@ export function TrackingProvider({ children }) {
         }
       }
     }
-  }, []);
+  }, [publishMotion]);
+
+  // Listen to the phone barometer (or GPS altitude as a fallback) only while
+  // the rider is on a chair. Raw readings stay on the phone; the app sends
+  // only moving/stopped to the server.
+  const rideLiftId = snapshot.state === STATES.RIDING_LIFT ? snapshot.lift_id : null;
+  useEffect(() => {
+    const clearSession = () => {
+      const active = motionSessionRef.current;
+      if (active?.stop) {
+        try { active.stop(); } catch { /* ignore */ }
+      }
+      motionSessionRef.current = null;
+      motionRef.current = emptyMotionSnapshot();
+      motionPublishAtRef.current = 0;
+      setMotion(emptyMotionSnapshot());
+    };
+    if (onboardingMode !== 'location' || !rideLiftId) {
+      clearSession();
+      return undefined;
+    }
+    let cancelled = false;
+    motionSessionRef.current = {
+      tracker: new ChairMotionTracker({ source: 'gps' }),
+      source: 'gps',
+      barometer: false,
+      stop: null,
+    };
+    setMotion(emptyMotionSnapshot());
+    (async () => {
+      const stop = await startBarometerStream(
+        ({ pressureHpa, timestampMs }) => {
+          const active = motionSessionRef.current;
+          if (cancelled || !active || !active.barometer) return;
+          const next = active.tracker.addSample({ pressureHpa, timestampMs, source: 'barometer' });
+          publishMotion(next);
+        },
+        () => { /* fall back to GPS altitude */ }
+      );
+      if (cancelled) {
+        try { await stop?.(); } catch { /* ignore */ }
+        return;
+      }
+      if (stop) {
+        motionSessionRef.current = {
+          tracker: new ChairMotionTracker({ source: 'barometer' }),
+          source: 'barometer',
+          barometer: true,
+          stop,
+        };
+        motionRef.current = emptyMotionSnapshot();
+        setMotion(emptyMotionSnapshot());
+      }
+    })();
+    return () => {
+      cancelled = true;
+      clearSession();
+    };
+  }, [onboardingMode, rideLiftId, publishMotion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,8 +242,9 @@ export function TrackingProvider({ children }) {
     error,
     snapshot,
     events,
+    motion,
     statusLabel: describeState(snapshot.state),
-  }), [onboardingMode, status, error, snapshot, events]);
+  }), [onboardingMode, status, error, snapshot, events, motion]);
 
   return <TrackingContext.Provider value={value}>{children}</TrackingContext.Provider>;
 }

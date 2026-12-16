@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star, Users } from 'lucide-react';
-import { LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';
+import { LiftMotionBadge, LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';
 import { LIFT_TYPE_LABELS, provenanceText } from '@/lib/format';
 
 function snowEffectText(state) {
@@ -30,7 +30,13 @@ export default function LiftCard({ lift, resortName, isSnowboard, pinned, onTogg
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-display text-base font-bold leading-tight text-ink sm:text-lg">{lift.name}</h3>
             <LiftStatusPill status={lift.status} liftId={lift.id} />
+            <LiftMotionBadge motion={lift.motion} liftId={lift.id} />
           </div>
+          {lift.auto_status && (
+            <div data-testid={`auto-status-${lift.id}`} className="mt-1 text-[11px] font-semibold text-modtext">
+              Status set from rider phones
+            </div>
+          )}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span className="inline-flex items-center gap-1">
               <Users className="h-3.5 w-3.5" />

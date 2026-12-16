@@ -1,5 +1,5 @@
 import React from 'react';
-import { LocateFixed, ShieldCheck, BatteryCharging, ChevronRight, MapPinOff, X } from 'lucide-react';
+import { Activity, LocateFixed, ShieldCheck, BatteryCharging, ChevronRight, MapPinOff, X } from 'lucide-react';
 import { BrandMark, BrandWordmark } from './Brand';
 
 const POINTS = [
@@ -12,6 +12,11 @@ const POINTS = [
     icon: ShieldCheck,
     title: 'Nothing personal is stored',
     body: 'Wait times and visits are saved only as anonymous counts. No account, name, contact details, or device ID is kept. The visit count code changes each day.',
+  },
+  {
+    icon: Activity,
+    title: 'Sensor readings stay on your phone',
+    body: 'While you ride, the app uses your phone barometer (or elevation) to tell if the chair is moving or stopped. It sends only moving or stopped and how long it lasted. Raw readings are not saved.',
   },
   {
     icon: MapPinOff,

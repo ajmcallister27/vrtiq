@@ -1,5 +1,6 @@
 import { all, get, parseJsonColumn } from './db.js';
 import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
+import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 
 export function hydrateResortRow(row) {
@@ -99,6 +100,7 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       name: lift.name,
       lift_type: lift.lift_type,
       status: lift.status,
+      ...serializeLiftOperating(lift),
       active_runs_count: lift.active_runs_count,
       total_runs_count: lift.total_runs_count,
       terrain_difficulty: lift.terrain_difficulty,
