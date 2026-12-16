@@ -60,15 +60,21 @@ export function createApp({
     || /^(capacitor|ionic):\/\/localhost$/i.test(origin)
     || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
   );
-  app.use(cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.length === 0 || isAlwaysAllowedOrigin(origin) || allowedOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(Object.assign(new Error('Origin is not allowed by CORS policy.'), { statusCode: 403 }));
-    },
-    credentials: false,
+  app.use(cors((req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin) {
+      callback(null, { origin: false, credentials: false });
+      return;
+    }
+    let originHost = '';
+    try { originHost = new URL(origin).host; } catch { originHost = ''; }
+    const requestHost = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    const sameOrigin = Boolean(originHost && requestHost && originHost === requestHost);
+    if (allowedOrigins.length === 0 || isAlwaysAllowedOrigin(origin) || allowedOrigins.includes(origin) || sameOrigin) {
+      callback(null, { origin: true, credentials: false });
+      return;
+    }
+    callback(Object.assign(new Error('Origin is not allowed by CORS policy.'), { statusCode: 403 }));
   }));
   app.use(express.json({ limit: '2mb' }));
 
