@@ -327,7 +327,11 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await seedUser(txDb, { ...SEED_ACCOUNTS.alpentalOperator, role: 'resort_operator', assignedResortId: 'alpental', now });
     await seedUser(txDb, { ...SEED_ACCOUNTS.snoqualmieOperator, role: 'resort_operator', assignedResortId: 'snoqualmie-west', now });
   });
-  await seedAdminAnalytics(db, { now });
+  try {
+    await seedAdminAnalytics(db, { now });
+  } catch (error) {
+    console.error('[vrtiq] analytics demo seed failed:', error.message);
+  }
   const states = await recalculateAllWaitStates(db, { now });
   return {
     resorts: (await all(db, 'SELECT id, name FROM resorts ORDER BY name')).map((row) => row.id),

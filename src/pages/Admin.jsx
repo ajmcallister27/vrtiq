@@ -67,13 +67,17 @@ function AdminHomeContent() {
     setError(null);
     try {
       const data = await api.admin.snowInsight(resortId || undefined);
-      const analyticsData = await api.admin.analytics(data.insight.resort.id);
       setInsight(data.insight);
-      setAnalytics(analyticsData);
       setResorts(data.resorts || []);
       setSelectedResortId(data.insight.resort.id);
-      const detailData = await api.admin.resort(data.insight.resort.id);
-      setDetail(detailData);
+      setAnalytics(null);
+      const [analyticsResult, detailResult] = await Promise.allSettled([
+        api.admin.analytics(data.insight.resort.id),
+        api.admin.resort(data.insight.resort.id),
+      ]);
+      if (analyticsResult.status === 'fulfilled') setAnalytics(analyticsResult.value);
+      if (detailResult.status === 'rejected') throw detailResult.reason;
+      setDetail(detailResult.value);
     } catch (loadError) {
       setError(loadError?.message || 'Could not load the admin page.');
     } finally {
@@ -138,12 +142,13 @@ function AdminHomeContent() {
       } else {
         setNotice('The weather service is not available right now. Showing the last saved snow report.');
       }
-      const [detailData, analyticsData] = await Promise.all([
+      const [detailResult, analyticsResult] = await Promise.allSettled([
         api.admin.resort(selectedResortId),
         api.admin.analytics(selectedResortId),
       ]);
-      setDetail(detailData);
-      setAnalytics(analyticsData);
+      if (detailResult.status === 'rejected') throw detailResult.reason;
+      setDetail(detailResult.value);
+      setAnalytics(analyticsResult.status === 'fulfilled' ? analyticsResult.value : null);
       setLiftActivity({});
       if (expandedLiftId) loadLiftActivity(expandedLiftId);
     } catch (refreshError) {
