@@ -1,13 +1,13 @@
 import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, getDayType, getLocalParts, nowIso, uuid } from './util.js';
 import { recordPredictionSnapshot } from './analytics.js';
+import { measureResortSnowResponse } from './snowResponse.js';
 
 export const STALENESS_MINUTES = 15;
 export const OUTLIER_MIN_SECONDS = 15;
 export const OUTLIER_MAX_SECONDS = 7200;
 export const DECAY_HALF_LIFE_MINUTES = 7.5;
 export const POWDER_THRESHOLD_INCHES = 6;
-export const POWDER_DEMAND_BOOST = 1.15;
 export const OVERFLOW_WEIGHT = 0.65;
 export const SURGE_WINDOW_MINUTES = 10;
 export const SURGE_FACTOR = 6;
@@ -63,28 +63,33 @@ export function selectBaselineWait(curves, dayType, hourLocal) {
   return curve ? asNumber(curve.baseline_wait_minutes, 0) : 0;
 }
 
-/** Snow-driven demand factor without the powder-day curve adjustment. */
+/**
+ * Snow-driven demand factor. The factor is measured from real rider wait
+ * reports by snowResponse.js. With no real data the factor is 1.
+ */
 export function snowDemandMultiplier(snow) {
   if (!snow) return 1;
-  return clamp(asNumber(snow.demand_multiplier, 1), 0.5, 3);
+  return clamp(asNumber(snow.demand_multiplier, 1), 0.5, 2);
 }
 
 /**
- * Powder-day multiplier from the selected curve. Falls back to the global
- * powder boost when a curve does not define powder_day_multiplier.
+ * Powder-day multiplier on 6+ inch days. A measured powder multiplier wins;
+ * otherwise the lift curve can define one. Default curves use 1 (no effect).
  */
 export function selectPowderMultiplier(curve, snow) {
   if (!snow || asNumber(snow.new_snow_24h_inches, 0) < POWDER_THRESHOLD_INCHES) return 1;
+  if (snow.powder_multiplier !== null && snow.powder_multiplier !== undefined && snow.powder_multiplier !== '') {
+    return clamp(asNumber(snow.powder_multiplier, 1), 0.5, 3);
+  }
   const raw = curve?.powder_day_multiplier;
-  const value = raw === null || raw === undefined || raw === '' ? POWDER_DEMAND_BOOST : asNumber(raw, POWDER_DEMAND_BOOST);
+  const value = raw === null || raw === undefined || raw === '' ? 1 : asNumber(raw, 1);
   return clamp(value, 0.5, 3);
 }
 
-/** Combined snow + global powder boost (used by callers without per-curve data). */
+/** Combined snow + powder multiplier (used by callers without per-curve data). */
 export function effectiveDemandMultiplier(snow) {
   if (!snow) return 1;
-  const powderBoost = asNumber(snow.new_snow_24h_inches, 0) >= POWDER_THRESHOLD_INCHES ? POWDER_DEMAND_BOOST : 1;
-  return snowDemandMultiplier(snow) * powderBoost;
+  return snowDemandMultiplier(snow) * selectPowderMultiplier(null, snow);
 }
 
 export function computePredictiveBase({ targetLift, allLifts = [], curvesByLift = new Map(), curves = [], snow, dayType, hourLocal }) {
@@ -233,6 +238,8 @@ export function calculateWaitState({ lift, curves = [], snow = null, allLifts = 
     forecast_without_snow_minutes: roundWait(predictive.base_wait_without_snow_minutes),
     snow_impact_minutes: Math.round(predictive.snow_impact_minutes),
     snow_multiplier: Number(predictive.demand_multiplier.toFixed(4)),
+    snow_basis: snow?.snow_basis === 'measured' ? 'measured' : 'none',
+    snow_samples: Math.max(0, Math.round(asNumber(snow?.snow_samples, 0))),
     diagnostics: {
       recent_observation_count: count,
       staleness_cutoff_minutes: STALENESS_MINUTES,
@@ -243,6 +250,8 @@ export function calculateWaitState({ lift, curves = [], snow = null, allLifts = 
       snow_multiplier: Number(predictive.snow_multiplier.toFixed(4)),
       powder_multiplier: Number(predictive.powder_multiplier.toFixed(4)),
       demand_multiplier: Number(predictive.demand_multiplier.toFixed(4)),
+      snow_basis: snow?.snow_basis === 'measured' ? 'measured' : 'none',
+      snow_samples: Math.max(0, Math.round(asNumber(snow?.snow_samples, 0))),
       rfid_override: Boolean(latestRfid),
       rfid_wait_minutes: latestRfid ? Number((asNumber(latestRfid.wait_seconds, 0) / 60).toFixed(2)) : null,
       overflow_minutes: Number(predictive.overflow_minutes.toFixed(2)),
@@ -295,11 +304,24 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     if (item.id === lift.id) curves.push(...itemCurves);
   }
 
-  const snow = (await get(
+  const rawSnow = (await get(
     db,
     'SELECT * FROM snow_conditions WHERE resort_id = ? ORDER BY recorded_date DESC, created_at DESC LIMIT 1',
     lift.resort_id
   )) || null;
+  // Snow only changes a forecast when real rider wait reports at this
+  // mountain show how waits shift on snowy days compared with dry days.
+  let snow = rawSnow;
+  if (rawSnow) {
+    const response = await measureResortSnowResponse(db, { id: lift.resort_id, timezone }, rawSnow, { now });
+    snow = {
+      ...rawSnow,
+      demand_multiplier: response.demand_multiplier,
+      powder_multiplier: response.powder_multiplier,
+      snow_basis: response.current_basis,
+      snow_samples: response.total_samples,
+    };
+  }
 
   const nowMs = new Date(now).getTime();
   const cutoffIso = new Date(nowMs - STALENESS_MINUTES * 60_000).toISOString();
@@ -335,8 +357,8 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
   await run(
     db,
     `INSERT INTO lift_wait_states
-      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at, forecast_wait_minutes, forecast_without_snow_minutes, snow_impact_minutes, snow_multiplier)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at, forecast_wait_minutes, forecast_without_snow_minutes, snow_impact_minutes, snow_multiplier, snow_samples, snow_basis)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(lift_id) DO UPDATE SET
        displayed_wait_minutes = excluded.displayed_wait_minutes,
        predicted_arrival_wait_minutes = excluded.predicted_arrival_wait_minutes,
@@ -348,7 +370,9 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
        forecast_wait_minutes = excluded.forecast_wait_minutes,
        forecast_without_snow_minutes = excluded.forecast_without_snow_minutes,
        snow_impact_minutes = excluded.snow_impact_minutes,
-       snow_multiplier = excluded.snow_multiplier`,
+       snow_multiplier = excluded.snow_multiplier,
+       snow_samples = excluded.snow_samples,
+       snow_basis = excluded.snow_basis`,
     computed.lift_id,
     computed.displayed_wait_minutes,
     computed.predicted_arrival_wait_minutes,
@@ -360,7 +384,9 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     computed.forecast_wait_minutes,
     computed.forecast_without_snow_minutes,
     computed.snow_impact_minutes,
-    computed.snow_multiplier
+    computed.snow_multiplier,
+    computed.snow_samples,
+    computed.snow_basis
   );
 
   await recordPredictionSnapshot(db, { lift: rawLift, state: computed, now });

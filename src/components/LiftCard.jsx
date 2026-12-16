@@ -1,29 +1,18 @@
 import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star, Users } from 'lucide-react';
 import { LiftMotionBadge, LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';
-import { LIFT_TYPE_LABELS, provenanceText } from '@/lib/format';
+import { LIFT_TYPE_LABELS, provenanceText, snowBasisText, snowEffectText } from '@/lib/format';
 
-function snowEffectText(state) {
-  const impact = Number(state?.forecast?.snow_impact_minutes || 0);
-  if (impact > 0) return `Snow adds about ${impact} min to this forecast`;
-  if (impact < 0) return `Snow lowers this forecast by about ${Math.abs(impact)} min`;
-  return 'Snow does not change this forecast';
-}
-
-export default function LiftCard({ lift, resortName, isSnowboard, pinned, onTogglePin, snow }) {
+export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }) {
   const state = lift.state || {};
   const open = lift.status === 'open';
-  const snowboardHighlight = isSnowboard && lift.snowboard_friendly;
   const confidence = Math.round((Number(state.confidence_score) || 0) * 100);
 
   return (
     <article
       data-testid={`lift-card-${lift.id}`}
       data-resort={lift.resort_id}
-      data-snowboard-highlight={snowboardHighlight ? 'true' : 'false'}
-      className={`card relative flex h-full flex-col p-4 transition ${
-        snowboardHighlight ? 'border-skyborder bg-skyfill/25 ring-1 ring-skyborder/40' : ''
-      }`}
+      className="card relative flex h-full flex-col p-4 transition"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -48,17 +37,6 @@ export default function LiftCard({ lift, resortName, isSnowboard, pinned, onTogg
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <TerrainBadges terrain={lift.terrain_difficulty} />
-            {isSnowboard && lift.snowboard_friendly && (
-              <span data-testid={`snowboard-friendly-${lift.id}`} className="inline-flex items-center gap-1 rounded-full bg-skyfill px-2 py-0.5 text-[11px] font-semibold text-skytext ring-1 ring-sky-200">
-                <Snowflake className="h-3 w-3" />
-                Snowboard friendly
-              </span>
-            )}
-            {isSnowboard && !lift.snowboard_friendly && !lift.traverse_warning && (
-              <span className="inline-flex items-center rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted ring-1 ring-line">
-                Not snowboard friendly
-              </span>
-            )}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -78,7 +56,7 @@ export default function LiftCard({ lift, resortName, isSnowboard, pinned, onTogg
         </div>
       </div>
 
-      {isSnowboard && lift.traverse_warning && (
+      {lift.traverse_warning && (
         <div data-testid={`traverse-warning-${lift.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-modfill/70 px-3 py-2 text-xs font-medium leading-relaxed text-modtext">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span><span className="font-bold">Flat exit:</span> {lift.traverse_warning}</span>
@@ -98,7 +76,8 @@ export default function LiftCard({ lift, resortName, isSnowboard, pinned, onTogg
           <div className="flex items-start gap-2">
             <Snowflake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-skytext" />
             <div className="min-w-0">
-              <div className="text-xs font-bold text-ink">{snowEffectText(state)}</div>
+              <div className="text-xs font-bold text-ink">{snowEffectText(state.forecast)}</div>
+              <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{snowBasisText(state.forecast)}</div>
               <div className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {Number(snow.new_snow_24h_inches || 0)} in new snow · {Number(snow.base_depth_inches || 0)} in base · {snow.surface_condition} · wind {Number(snow.wind_mph || 0)} mph
               </div>

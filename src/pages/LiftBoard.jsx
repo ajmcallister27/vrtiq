@@ -5,14 +5,13 @@ import {
   Search, Settings2, Volume2, VolumeX, X, Route, BatteryWarning, WifiOff, Radio,
 } from 'lucide-react';
 import { api } from '@/api/client';
-import { useMode } from '@/lib/ModeContext';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
 import { cacheBoard, getCachedBoard } from '@/lib/offlineStore';
 import { isOfflineNow } from '@/lib/deviceState';
 import { getOnboardingMode, setOnboardingMode, getRoutingGoal, setRoutingGoal } from '@/lib/onboarding';
 import { computePinnedAlerts, getPinnedLiftIds, setAlertLevels, togglePinnedLift } from '@/lib/pins';
-import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, formatShortDate, waitBadgeClass } from '@/lib/format';
+import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, formatShortDate, resortAverageWaitText, waitBadgeClass } from '@/lib/format';
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
@@ -86,7 +85,6 @@ function SnowReport({ resort }) {
 
 export default function LiftBoard() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { isSnowboard } = useMode();
   const {
     isOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled, audioAllowed,
     pendingCount,
@@ -570,9 +568,15 @@ export default function LiftBoard() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">{resort.name}</h2>
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(resort.summary.avg_wait_minutes)}`}>
-                          Average {resort.summary.avg_wait_minutes} min
-                        </span>
+                        {resortAverageWaitText(resort.summary) ? (
+                          <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(resort.summary.avg_wait_minutes)}`}>
+                            {resortAverageWaitText(resort.summary)}
+                          </span>
+                        ) : (
+                          <span data-testid={`resort-avg-wait-${resort.id}`} className="rounded-full bg-canvas px-2.5 py-1 text-xs font-bold text-muted ring-1 ring-line">
+                            No open lifts
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{resort.region}</span>
@@ -590,7 +594,6 @@ export default function LiftBoard() {
                         key={lift.id}
                         lift={lift}
                         resortName={resort.name}
-                        isSnowboard={isSnowboard}
                         pinned={pinned.includes(lift.id)}
                         onTogglePin={handleTogglePin}
                         snow={resort.snow}

@@ -21,6 +21,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
         {resorts.map((resort) => {
           const isBest = resort.id === bestPickResortId;
           const summary = resort.summary;
+          const hasAverage = Number(summary.open_lifts_count || 0) > 0 && summary.avg_wait_minutes !== null && summary.avg_wait_minutes !== undefined;
           return (
             <div
               key={resort.id}
@@ -53,9 +54,11 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Avg wait</div>
                   <div
                     data-testid={`avg-wait-${resort.id}`}
-                    className={`mt-1.5 inline-flex rounded-full px-2.5 py-1 text-sm font-bold tabular-nums ${waitBadgeClass(summary.avg_wait_minutes)}`}
+                    className={`mt-1.5 inline-flex rounded-full px-2.5 py-1 font-bold tabular-nums ${
+                      hasAverage ? `text-sm ${waitBadgeClass(summary.avg_wait_minutes)}` : 'text-xs bg-canvas text-muted ring-1 ring-line'
+                    }`}
                   >
-                    {summary.avg_wait_minutes} min
+                    {hasAverage ? `${summary.avg_wait_minutes} min` : 'No open lifts'}
                   </div>
                 </div>
                 <div className="rounded-xl border border-line bg-white/80 p-2.5">

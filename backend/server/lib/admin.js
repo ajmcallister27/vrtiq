@@ -100,7 +100,7 @@ export function generateDefaultCurves(lift, { peakWait = null } = {}) {
         day_type: dayType,
         hour_local: hour,
         baseline_wait_minutes: baseline,
-        powder_day_multiplier: 1.35,
+        powder_day_multiplier: 1,
       });
     }
   }
@@ -464,7 +464,7 @@ export function validateCurveRows(rows, liftId, { defaultExisting = [] } = {}) {
     if (hour === null || hour < 0 || hour > 23) throw httpError(400, 'Curve hour_local must be an integer from 0 to 23.');
     const baseline = asInt(row.baseline_wait_minutes, null);
     if (baseline === null || baseline < 0 || baseline > 180) throw httpError(400, 'baseline_wait_minutes must be an integer between 0 and 180.');
-    const powder = asFiniteNumber(row.powder_day_multiplier, existingByKey.get(`${dayType}:${hour}`)?.powder_day_multiplier ?? 1.35);
+    const powder = asFiniteNumber(row.powder_day_multiplier, existingByKey.get(`${dayType}:${hour}`)?.powder_day_multiplier ?? 1);
     if (powder === null || powder < 0.5 || powder > 3) throw httpError(400, 'powder_day_multiplier must be between 0.5 and 3.0.');
     normalized.push({ lift_id: liftId, day_type: dayType, hour_local: hour, baseline_wait_minutes: baseline, powder_day_multiplier: powder });
   }

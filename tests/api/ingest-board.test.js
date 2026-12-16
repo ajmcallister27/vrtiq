@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { all, get } from '../../backend/server/lib/db.js';
+import { all, get, run } from '../../backend/server/lib/db.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs } from './helpers.js';
 
@@ -51,8 +51,13 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
           wait_without_snow_minutes: expect.any(Number),
           snow_impact_minutes: expect.any(Number),
           snow_multiplier: expect.any(Number),
+          snow_basis: expect.any(String),
+          snow_samples: expect.any(Number),
         });
         expect(lift.state.forecast.snow_multiplier).toBeGreaterThan(0);
+        // Seeded mountains have no real wait reports yet, so snow has no measured effect.
+        expect(lift.state.forecast.snow_basis).toBe('none');
+        expect(lift.state.forecast.snow_impact_minutes).toBe(0);
         expect(lift.queue_entry_geofence).toBeUndefined();
         expect(lift.downhill_arrivals).toBeUndefined();
       }
@@ -330,5 +335,26 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     });
     expect(invalidId.status).toBe(200);
     expect(invalidId.body.rejected_details).toEqual(expect.arrayContaining([{ index: 0, reason: 'invalid_client_observation_id' }]));
+  });
+
+  it('returns no average wait when every lift at a resort is closed or on hold', async () => {
+    await run(db, "UPDATE lifts SET status = 'closed', declared_status = 'closed', active_runs_count = 0 WHERE resort_id = 'snoqualmie-west'");
+    const board = await request(app).get('/api/v1/board').query({ resorts: 'snoqualmie-west,alpental' });
+    expect(board.status).toBe(200);
+    const west = board.body.resorts.find((resort) => resort.id === 'snoqualmie-west');
+    const alpen = board.body.resorts.find((resort) => resort.id === 'alpental');
+    expect(west.summary.open_lifts_count).toBe(0);
+    expect(west.summary.avg_wait_minutes).toBeNull();
+    expect(west.summary.avg_predicted_wait_minutes).toBeNull();
+    expect(west.is_best_pick).toBe(false);
+    // A resort with open lifts still has a numeric average and is the best pick.
+    expect(typeof alpen.summary.avg_wait_minutes).toBe('number');
+    expect(board.body.best_pick_resort_id).toBe('alpental');
+
+    const widget = await request(app).get('/api/v1/widget/summary').query({ resorts: 'snoqualmie-west' });
+    expect(widget.status).toBe(200);
+    expect(widget.body.resorts[0].avg_wait_minutes).toBeNull();
+    expect(widget.body.resorts[0].open_lifts_count).toBe(0);
+    expect(widget.body.resorts[0].best_lift).toBeNull();
   });
 });

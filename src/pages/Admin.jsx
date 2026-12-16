@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mountain, Plus, RefreshCw,
   ShieldCheck, Snowflake, ThermometerSnowflake, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -11,7 +11,7 @@ import SnowInsightChart from '@/components/SnowInsightChart';
 import UsageTrendChart from '@/components/UsageTrendChart';
 import LiftActivityPanel from '@/components/LiftActivityPanel';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
-import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes } from '@/lib/format';
+import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
 
 const STATUS_OPTIONS = [
   { value: 'open', label: 'Open' },
@@ -20,11 +20,17 @@ const STATUS_OPTIONS = [
   { value: 'closed', label: 'Closed' },
 ];
 
+const LIFT_TYPE_OPTIONS = [
+  { value: '', label: 'Auto (from name)' },
+  { value: 'high_speed_quad', label: 'High-speed quad' },
+  { value: 'six_pack', label: 'Six-pack' },
+  { value: 'fixed_grip', label: 'Fixed grip' },
+  { value: 'gondola', label: 'Gondola' },
+  { value: 'surface', label: 'Surface lift' },
+];
+
 function liftSnowImpactText(lift) {
-  const impact = Number(lift?.state?.forecast?.snow_impact_minutes || 0);
-  if (impact > 0) return `Snow adds about ${impact} min to this forecast`;
-  if (impact < 0) return `Snow lowers this forecast by about ${Math.abs(impact)} min`;
-  return 'Snow does not change this forecast';
+  return snowEffectText(lift?.state?.forecast);
 }
 
 function liftAccuracyText(accuracy) {
@@ -61,6 +67,14 @@ function AdminHomeContent() {
   const [activityError, setActivityError] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [addResortOpen, setAddResortOpen] = useState(false);
+  const [resortForm, setResortForm] = useState({ name: '', location: '', coordinates: '' });
+  const [savingResort, setSavingResort] = useState(false);
+  const [resortFormError, setResortFormError] = useState(null);
+  const [addLiftOpen, setAddLiftOpen] = useState(false);
+  const [liftForm, setLiftForm] = useState({ name: '', lift_type: '', status: 'closed' });
+  const [savingLift, setSavingLift] = useState(false);
+  const [liftFormError, setLiftFormError] = useState(null);
 
   const load = useCallback(async (resortId, { silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -168,6 +182,57 @@ function AdminHomeContent() {
     }
   };
 
+  const handleAddResort = async (event) => {
+    event.preventDefault();
+    setResortFormError(null);
+    const name = resortForm.name.trim();
+    if (!name) {
+      setResortFormError('Enter a mountain name.');
+      return;
+    }
+    setSavingResort(true);
+    try {
+      const payload = { name };
+      if (resortForm.location.trim()) payload.location = resortForm.location.trim();
+      if (resortForm.coordinates.trim()) payload.coordinates = resortForm.coordinates.trim();
+      const data = await api.admin.quickAddResort(payload);
+      const addedId = data.resort.id;
+      const liftCount = Array.isArray(data.lifts) ? data.lifts.length : 0;
+      setResortForm({ name: '', location: '', coordinates: '' });
+      setAddResortOpen(false);
+      setNotice(`Added ${data.resort.name} with ${liftCount === 1 ? 'a first lift' : `${liftCount} lifts`} and starter wait curves.`);
+      await load(addedId);
+    } catch (addError) {
+      setResortFormError(addError?.message || 'Could not add the mountain.');
+    } finally {
+      setSavingResort(false);
+    }
+  };
+
+  const handleAddLift = async (event) => {
+    event.preventDefault();
+    setLiftFormError(null);
+    const name = liftForm.name.trim();
+    if (!name) {
+      setLiftFormError('Enter a lift name.');
+      return;
+    }
+    setSavingLift(true);
+    try {
+      const payload = { name, status: liftForm.status };
+      if (liftForm.lift_type) payload.lift_type = liftForm.lift_type;
+      const lift = await api.admin.quickAddLift(selectedResortId, payload);
+      setLiftForm({ name: '', lift_type: '', status: 'closed' });
+      setAddLiftOpen(false);
+      setNotice(`Added ${lift.name} with map zones and starter wait curves.`);
+      await load(selectedResortId, { silent: true });
+    } catch (addError) {
+      setLiftFormError(addError?.message || 'Could not add the lift.');
+    } finally {
+      setSavingLift(false);
+    }
+  };
+
   const handleSetStatus = async (lift, status) => {
     setUpdatingLiftId(lift.id);
     setError(null);
@@ -231,24 +296,99 @@ function AdminHomeContent() {
             See app use, prediction accuracy, flagged outliers, snow effects, and lift status.
           </p>
         </div>
-        {resorts.length > 1 ? (
-          <label className="flex items-center gap-2 text-xs font-bold text-ink">
-            Mountain
-            <select
-              data-testid="admin-resort-select"
-              value={selectedResortId}
-              onChange={handleResortChange}
-              className="field !h-11 !w-auto pr-8"
+        <div className="flex flex-wrap items-center gap-2">
+          {resorts.length > 1 ? (
+            <label className="flex items-center gap-2 text-xs font-bold text-ink">
+              Mountain
+              <select
+                data-testid="admin-resort-select"
+                value={selectedResortId}
+                onChange={handleResortChange}
+                className="field !h-11 !w-auto pr-8"
+              >
+                {resorts.map((resort) => (
+                  <option key={resort.id} value={resort.id}>{resort.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : insight ? (
+            <span className="chip" data-testid="admin-resort-name">{insight.resort.name}</span>
+          ) : null}
+          {user.role === 'super_admin' && (
+            <button
+              type="button"
+              data-testid="admin-add-resort-toggle"
+              aria-expanded={addResortOpen}
+              onClick={() => { setAddResortOpen((open) => !open); setResortFormError(null); }}
+              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
             >
-              {resorts.map((resort) => (
-                <option key={resort.id} value={resort.id}>{resort.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : insight ? (
-          <span className="chip" data-testid="admin-resort-name">{insight.resort.name}</span>
-        ) : null}
+              <Plus className={`h-4 w-4 ${addResortOpen ? 'rotate-45' : ''} transition`} />
+              Add mountain
+            </button>
+          )}
+        </div>
       </div>
+
+      {addResortOpen && user.role === 'super_admin' && (
+        <form onSubmit={handleAddResort} data-testid="admin-add-resort-form" className="card mt-4 p-4 sm:p-5">
+          <div className="flex items-start gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Mountain className="h-4 w-4" /></span>
+            <div>
+              <h2 className="font-display text-base font-bold text-ink">Add a mountain</h2>
+              <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+                Type the name and a place. We find the location, elevation, timezone, and live snow. We draw the map area, add a first lift, and build starter wait curves.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="text-xs font-bold text-ink">
+              Mountain name
+              <input
+                data-testid="admin-add-resort-name"
+                value={resortForm.name}
+                onChange={(event) => setResortForm((form) => ({ ...form, name: event.target.value }))}
+                placeholder="e.g. Crystal Ridge"
+                className="field mt-1"
+                required
+              />
+            </label>
+            <label className="text-xs font-bold text-ink">
+              Town or pass <span className="font-medium text-muted">(optional)</span>
+              <input
+                data-testid="admin-add-resort-location"
+                value={resortForm.location}
+                onChange={(event) => setResortForm((form) => ({ ...form, location: event.target.value }))}
+                placeholder="e.g. Snoqualmie Pass, WA"
+                className="field mt-1"
+              />
+            </label>
+            <label className="text-xs font-bold text-ink">
+              Latitude, longitude <span className="font-medium text-muted">(optional)</span>
+              <input
+                data-testid="admin-add-resort-coordinates"
+                value={resortForm.coordinates}
+                onChange={(event) => setResortForm((form) => ({ ...form, coordinates: event.target.value }))}
+                placeholder="47.44, -121.42"
+                className="field mt-1"
+              />
+            </label>
+          </div>
+          {resortFormError && (
+            <div role="alert" data-testid="admin-add-resort-error" className="mt-3 rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
+              {resortFormError}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="submit" data-testid="admin-add-resort-submit" disabled={savingResort} className="btn-primary !min-h-[40px] !px-4 !py-2">
+              {savingResort ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {savingResort ? 'Adding mountain…' : 'Add mountain'}
+            </button>
+            <button type="button" onClick={() => setAddResortOpen(false)} className="btn-secondary !min-h-[40px] !px-3.5 !py-2">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {error && (
         <div role="alert" className="mt-4 rounded-2xl border border-red-200 bg-peakfill px-4 py-3 text-sm font-medium text-peaktext">
@@ -514,9 +654,20 @@ function AdminHomeContent() {
             </div>
 
             <div className="mt-3 rounded-2xl border border-sky-100 bg-skyfill/50 px-4 py-3 text-sm text-ink" data-testid="admin-today-outlook">
-              With <span className="font-bold">{String(snow.surface_condition || 'current snow').toLowerCase()}</span>, about{' '}
-              <span className="font-bold tabular-nums">{Number(current.today_visitors || 0).toLocaleString()}</span> visitors are expected today
-              {' '}(<span className="font-semibold">{Number(current.change_pct) >= 0 ? '+' : ''}{Number(current.change_pct) || 0}%</span> vs a typical {current.day || 'day'}).
+              {current.avg_wait_minutes !== null && current.avg_wait_minutes !== undefined && Number(current.samples) > 0 ? (
+                <>
+                  With <span className="font-bold">{String(snow.surface_condition || 'current snow').toLowerCase()}</span>, waits average{' '}
+                  <span className="font-bold tabular-nums">{current.avg_wait_minutes} min</span> from{' '}
+                  <span className="font-bold tabular-nums">{Number(current.samples).toLocaleString()}</span> rider wait report{Number(current.samples) === 1 ? '' : 's'} at {insight.resort.name}
+                  {current.change_pct !== null && current.change_pct !== undefined ? (
+                    <> (<span className="font-semibold">{current.change_pct >= 0 ? '+' : ''}{current.change_pct}%</span> vs dry days)</>
+                  ) : null}.
+                </>
+              ) : (
+                <>
+                  No rider wait reports yet for <span className="font-bold">{String(snow.surface_condition || 'current snow').toLowerCase()}</span> at {insight.resort.name}. Snow changes the wait forecast only after real reports show the effect.
+                </>
+              )}
             </div>
 
             {notice && (
@@ -546,15 +697,17 @@ function AdminHomeContent() {
             <div className="mb-3 flex items-start gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><BarChart3 className="h-4 w-4" /></span>
               <div>
-                <h2 className="font-display text-base font-bold text-ink">How snow changes crowds by day</h2>
+                <h2 className="font-display text-base font-bold text-ink">How snow changes waits by day</h2>
                 <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
-                  Expected visitors for each day of the week under different snow conditions. Estimates start from lift capacity and typical day-of-week patterns.
+                  Average waits from real rider wait reports at this mountain, grouped by day of week and snow condition. No estimates are added.
                 </p>
               </div>
             </div>
             <SnowInsightChart insight={insight} />
             <p className="mt-2 text-[11px] text-muted">
-              Typical day: about {Number(insight.typical_daily_visitors || 0).toLocaleString()} visitors. Today is {current.day || 'today'}.
+              {Number(insight.total_samples || 0) > 0
+                ? `${Number(insight.total_samples).toLocaleString()} rider wait report${Number(insight.total_samples) === 1 ? '' : 's'} in the last ${Number(insight.window_days) || 90} days. Today is ${current.day || 'today'}.`
+                : `Today is ${current.day || 'today'}.`}
             </p>
           </section>
 
@@ -570,7 +723,78 @@ function AdminHomeContent() {
                   </p>
                 </div>
               </div>
+              <button
+                type="button"
+                data-testid="admin-add-lift-toggle"
+                aria-expanded={addLiftOpen}
+                onClick={() => { setAddLiftOpen((open) => !open); setLiftFormError(null); }}
+                className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+              >
+                <Plus className={`h-4 w-4 ${addLiftOpen ? 'rotate-45' : ''} transition`} />
+                Add lift
+              </button>
             </div>
+
+            {addLiftOpen && (
+              <form onSubmit={handleAddLift} data-testid="admin-add-lift-form" className="mb-3 rounded-2xl border border-line bg-canvas/60 p-3.5">
+                <p className="text-xs leading-relaxed text-muted">
+                  Type a lift name. We pick the lift type, capacity, ride time, and map zones, and build starter wait curves. You can change any setting later.
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="text-xs font-bold text-ink">
+                    Lift name
+                    <input
+                      data-testid="admin-add-lift-name"
+                      value={liftForm.name}
+                      onChange={(event) => setLiftForm((form) => ({ ...form, name: event.target.value }))}
+                      placeholder="e.g. Summit Express"
+                      className="field mt-1"
+                      required
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-ink">
+                    Lift type
+                    <select
+                      data-testid="admin-add-lift-type"
+                      value={liftForm.lift_type}
+                      onChange={(event) => setLiftForm((form) => ({ ...form, lift_type: event.target.value }))}
+                      className="field mt-1"
+                    >
+                      {LIFT_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs font-bold text-ink">
+                    Status
+                    <select
+                      data-testid="admin-add-lift-status"
+                      value={liftForm.status}
+                      onChange={(event) => setLiftForm((form) => ({ ...form, status: event.target.value }))}
+                      className="field mt-1"
+                    >
+                      {STATUS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {liftFormError && (
+                  <div role="alert" data-testid="admin-add-lift-error" className="mt-3 rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
+                    {liftFormError}
+                  </div>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button type="submit" data-testid="admin-add-lift-submit" disabled={savingLift} className="btn-primary !min-h-[40px] !px-4 !py-2">
+                    {savingLift ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                    {savingLift ? 'Adding lift…' : 'Add lift'}
+                  </button>
+                  <button type="button" onClick={() => setAddLiftOpen(false)} className="btn-secondary !min-h-[40px] !px-3.5 !py-2">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="space-y-2">
               {lifts.map((lift) => {
@@ -602,7 +826,7 @@ function AdminHomeContent() {
                           )}
                         </div>
                         <p className="mt-1 text-[11px] font-medium text-muted">
-                          {liftSnowImpactText(lift)} · {lift.active_runs_count} of {lift.total_runs_count} runs open
+                          {liftSnowImpactText(lift)} · {snowBasisText(lift.state?.forecast)} · {lift.active_runs_count} of {lift.total_runs_count} runs open
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Set status for ${lift.name}`}>

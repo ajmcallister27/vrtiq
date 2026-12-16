@@ -96,6 +96,31 @@ export function formatHour12(hour) {
   return h > 12 ? `${h - 12} PM` : `${h} AM`;
 }
 
+export function snowEffectText(forecast) {
+  const basis = forecast?.snow_basis || 'none';
+  if (basis !== 'measured') return 'Snow effect not measured yet';
+  const impact = Number(forecast?.snow_impact_minutes || 0);
+  if (impact > 0) return `Snow adds about ${impact} min to this forecast`;
+  if (impact < 0) return `Snow lowers this forecast by about ${Math.abs(impact)} min`;
+  return 'Snow does not change this forecast';
+}
+
+export function snowBasisText(forecast) {
+  if (!forecast || forecast.snow_basis !== 'measured') {
+    return 'Measured from real rider wait reports. Not enough snow-day reports yet.';
+  }
+  const samples = Number(forecast.snow_samples || 0);
+  if (samples <= 0) return 'Measured from real rider wait reports at this mountain.';
+  return `Measured from ${samples.toLocaleString()} rider wait report${samples === 1 ? '' : 's'} at this mountain.`;
+}
+
+export function resortAverageWaitText(summary) {
+  if (!summary || Number(summary.open_lifts_count || 0) === 0 || summary.avg_wait_minutes === null || summary.avg_wait_minutes === undefined) {
+    return null;
+  }
+  return `Average ${summary.avg_wait_minutes} min`;
+}
+
 export function provenanceText(state) {
   if (!state) return '';
   if (state.data_mode === 'live') {

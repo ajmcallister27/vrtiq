@@ -77,6 +77,8 @@ export function serializeWaitState(row) {
       wait_without_snow_minutes: forecastWithoutSnow,
       snow_impact_minutes: Number(row.snow_impact_minutes ?? 0),
       snow_multiplier: Number(row.snow_multiplier ?? 1),
+      snow_basis: row.snow_basis === 'measured' ? 'measured' : 'none',
+      snow_samples: Number(row.snow_samples ?? 0) || 0,
     },
   };
 }
@@ -114,12 +116,14 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
   }
 
   const openLifts = liftCards.filter((lift) => lift.status === 'open');
+  // No open lifts means no average wait. Do not show 0 minutes when every
+  // lift is closed or on hold.
   const avgWait = openLifts.length > 0
     ? Math.round(openLifts.reduce((sum, lift) => sum + lift.state.displayed_wait_minutes, 0) / openLifts.length)
-    : 0;
+    : null;
   const avgPredicted = openLifts.length > 0
     ? Math.round(openLifts.reduce((sum, lift) => sum + lift.state.predicted_arrival_wait_minutes, 0) / openLifts.length)
-    : 0;
+    : null;
 
   return {
     id: resort.id,

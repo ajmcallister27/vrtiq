@@ -93,6 +93,8 @@ export const api = {
     liftActivity: (liftId) => request(`/admin/lifts/${liftId}/activity`),
     refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId } }),
     setLiftStatus: (liftId, payload) => request(`/admin/lifts/${liftId}/status`, { method: 'POST', body: payload }),
+    quickAddResort: (payload) => request('/admin/resorts/quick-add', { method: 'POST', body: payload, timeoutMs: 20000 }),
+    quickAddLift: (resortId, payload) => request(`/admin/resorts/${resortId}/lifts/quick-add`, { method: 'POST', body: payload }),
   },
 };
 

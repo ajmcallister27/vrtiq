@@ -1,38 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
-function compactNumber(value) {
+function minutesTick(value) {
   const number = Number(value) || 0;
-  if (number >= 1000) {
-    const short = number / 1000;
-    return `${Number.isInteger(short) ? short : short.toFixed(1)}k`;
-  }
-  return String(number);
+  return `${number}m`;
 }
 
 export default function SnowInsightChart({ insight }) {
   const [selected, setSelected] = useState('all');
   const conditions = insight?.conditions || [];
   const days = insight?.days || [];
+  const totalSamples = Number(insight?.total_samples || 0);
 
   const data = useMemo(() => days.map((day) => {
-    const row = { day: day.short, fullDay: day.day, isToday: day.is_today, typical: day.typical_visitors };
+    const row = { day: day.short, fullDay: day.day, isToday: day.is_today, typical: day.typical_wait_minutes };
     for (const condition of conditions) {
-      row[condition.key] = day.scenarios?.[condition.key]?.expected_visitors ?? 0;
+      const value = day.scenarios?.[condition.key]?.avg_wait_minutes;
+      row[condition.key] = value === null || value === undefined ? null : value;
     }
     return row;
   }), [days, conditions]);
 
   const activeConditions = selected === 'all' ? conditions : conditions.filter((condition) => condition.key === selected);
 
-  const summary = useMemo(() => {
-    if (days.length === 0) return '';
-    const busiest = days.reduce((best, day) => (day.typical_visitors > (best?.typical_visitors ?? -1) ? day : best), null);
-    const powder = busiest?.scenarios?.powder?.expected_visitors;
-    const rain = busiest?.scenarios?.rain?.expected_visitors;
-    if (!busiest || powder === undefined || rain === undefined) return '';
-    return `On ${busiest.day}, expected visitors range from about ${rain.toLocaleString()} in rain or ice to about ${powder.toLocaleString()} on a fresh powder day.`;
-  }, [days]);
+  if (totalSamples === 0) {
+    return (
+      <div data-testid="snow-insight-chart">
+        <p data-testid="snow-insight-empty" className="rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">
+          No rider wait reports yet. This graph fills in with real wait reports from this mountain, grouped by day of week and snow condition. No estimates are added.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div data-testid="snow-insight-chart">
@@ -85,11 +84,14 @@ export default function SnowInsightChart({ insight }) {
                 tickLine={false}
                 axisLine={false}
                 width={46}
-                tickFormatter={compactNumber}
+                tickFormatter={minutesTick}
                 tick={{ fill: '#64748B', fontSize: 11 }}
               />
               <Tooltip
-                formatter={(value, name) => [`${Number(value).toLocaleString()} visitors`, name]}
+                formatter={(value, name) => [
+                  value === null || value === undefined ? 'No wait reports yet' : `${Number(value)} min average wait`,
+                  name,
+                ]}
                 labelFormatter={(label, payload) => {
                   const row = payload?.[0]?.payload;
                   return row?.fullDay ? `${row.fullDay}${row.isToday ? ' (today)' : ''}` : label;
@@ -114,7 +116,9 @@ export default function SnowInsightChart({ insight }) {
         </div>
       </div>
 
-      {summary && <p className="mt-3 text-xs leading-relaxed text-muted">{summary}</p>}
+      <p className="mt-3 text-xs leading-relaxed text-muted">
+        Average waits in minutes from real rider wait reports. Bars only appear where reports exist for that day and snow condition.
+      </p>
     </div>
   );
 }

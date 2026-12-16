@@ -1,7 +1,26 @@
 import { all, get, run } from './db.js';
 import { recalculateResortWaitStates } from './forecast.js';
 import { getLatestSnow, serializeSnow } from './board.js';
+import {
+  MIN_SNOW_SAMPLES,
+  SNOW_BAND_KEYS,
+  SNOW_SAMPLE_WINDOW_DAYS,
+  getSnowScenarioKey,
+  loadResortSnowSamples,
+  measureResortSnowResponse,
+  summarizeSnowWaitSamples,
+} from './snowResponse.js';
 import { getLocalParts, nowIso, uuid } from './util.js';
+
+export {
+  MIN_SNOW_SAMPLES,
+  SNOW_BAND_KEYS,
+  SNOW_SAMPLE_WINDOW_DAYS,
+  getSnowScenarioKey,
+  loadResortSnowSamples,
+  measureResortSnowResponse,
+  summarizeSnowWaitSamples,
+};
 
 export const SNOW_API_SOURCE = 'open-meteo';
 export const SNOW_API_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -11,24 +30,25 @@ export const SNOTEL_API_BASE_URL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/ser
 export const NWS_USER_AGENT = 'vrtIQ/2.0 (https://vrtiq.com; dev@vrtiq.app)';
 export const SNOW_REFRESH_MINUTES = 25;
 
-// Day-of-week demand pattern. 1.00 is a typical weekday.
+// Weekday order used by the admin snow graph.
 export const WEEKDAY_FACTORS = Object.freeze([
-  { index: 1, day: 'Monday', short: 'Mon', factor: 0.86 },
-  { index: 2, day: 'Tuesday', short: 'Tue', factor: 0.84 },
-  { index: 3, day: 'Wednesday', short: 'Wed', factor: 0.85 },
-  { index: 4, day: 'Thursday', short: 'Thu', factor: 0.88 },
-  { index: 5, day: 'Friday', short: 'Fri', factor: 0.98 },
-  { index: 6, day: 'Saturday', short: 'Sat', factor: 1.28 },
-  { index: 0, day: 'Sunday', short: 'Sun', factor: 1.17 },
+  { index: 1, day: 'Monday', short: 'Mon' },
+  { index: 2, day: 'Tuesday', short: 'Tue' },
+  { index: 3, day: 'Wednesday', short: 'Wed' },
+  { index: 4, day: 'Thursday', short: 'Thu' },
+  { index: 5, day: 'Friday', short: 'Fri' },
+  { index: 6, day: 'Saturday', short: 'Sat' },
+  { index: 0, day: 'Sunday', short: 'Sun' },
 ]);
 
-// Snow-condition scenarios used by the admin crowd graph.
+// Snow-condition bands used by the admin graph. No fixed multipliers: the
+// graph and forecasts use measured waits from real rider reports.
 export const SNOW_SCENARIOS = Object.freeze([
-  { key: 'powder', label: 'Fresh powder (6+ in)', short_label: 'Fresh powder', multiplier: 1.32, color: '#0284C7' },
-  { key: 'fresh', label: 'Powder (2–6 in)', short_label: 'Powder', multiplier: 1.18, color: '#38BDF8' },
-  { key: 'light', label: 'Light snow (under 2 in)', short_label: 'Light snow', multiplier: 1.08, color: '#7DD3FC' },
-  { key: 'none', label: 'No new snow', short_label: 'No new snow', multiplier: 1.0, color: '#94A3B8' },
-  { key: 'rain', label: 'Rain or ice', short_label: 'Rain or ice', multiplier: 0.82, color: '#F59E0B' },
+  { key: 'powder', label: 'Fresh powder (6+ in)', short_label: 'Fresh powder', color: '#0284C7' },
+  { key: 'fresh', label: 'Powder (2–6 in)', short_label: 'Powder', color: '#38BDF8' },
+  { key: 'light', label: 'Light snow (under 2 in)', short_label: 'Light snow', color: '#7DD3FC' },
+  { key: 'none', label: 'No new snow', short_label: 'No new snow', color: '#94A3B8' },
+  { key: 'rain', label: 'Rain or ice', short_label: 'Rain or ice', color: '#F59E0B' },
 ]);
 
 const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
@@ -85,32 +105,6 @@ export function describeSurface({ weatherCode, newSnow24h = 0, baseDepth = 0, te
   return 'Packed powder';
 }
 
-/**
- * Weather-driven demand factor passed into the forecast engine. The forecast
- * engine also applies each lift's powder-day curve multiplier on 6+ inch days.
- */
-export function demandMultiplierForSnow({ newSnow24h = 0, baseDepth = 0, tempF = 28, windMph = 0, surfaceCondition = '', rain = 0, weatherCode = null } = {}) {
-  const surface = String(surfaceCondition || '').toLowerCase();
-  if (Number(rain) > 0.01 || RAIN_CODES.has(Number(weatherCode)) || surface.includes('rain')) return 0.85;
-  if (windMph >= 30) return 0.88;
-  if (newSnow24h >= 6) return 1.15;
-  if (newSnow24h >= 2) return 1.08;
-  if (newSnow24h >= 0.5) return 1.03;
-  if (baseDepth < 10) return 0.82;
-  if (tempF !== null && tempF >= 45) return 0.95;
-  return 1.0;
-}
-
-export function getSnowScenarioKey(snow) {
-  if (!snow) return 'none';
-  const surface = String(snow.surface_condition || '').toLowerCase();
-  if (surface.includes('rain') || surface.includes('wet') || surface.includes('ice')) return 'rain';
-  const newSnow = Number(snow.new_snow_24h_inches) || 0;
-  if (newSnow >= 6) return 'powder';
-  if (newSnow >= 2) return 'fresh';
-  if (newSnow >= 0.5) return 'light';
-  return 'none';
-}
 
 export function getResortCoordinates(resort) {
   let polygon = resort?.perimeter_polygon;
@@ -137,7 +131,7 @@ export function buildSnowApiUrl({ lat, lng }) {
   url.searchParams.set('hourly', 'snowfall,snow_depth,wind_speed_10m');
   url.searchParams.set('daily', 'snowfall_sum,snow_depth_max,temperature_2m_max,temperature_2m_min,wind_speed_10m_max');
   url.searchParams.set('timezone', 'auto');
-  url.searchParams.set('past_days', '1');
+  url.searchParams.set('past_days', '14');
   url.searchParams.set('forecast_days', '4');
   url.searchParams.set('temperature_unit', 'fahrenheit');
   url.searchParams.set('wind_speed_unit', 'mph');
@@ -213,7 +207,6 @@ export function normalizeSnowApiResponse(data, { resort, now = new Date() } = {}
     weatherCode,
   };
   const surfaceCondition = describeSurface(normalized);
-  const demandMultiplier = demandMultiplierForSnow({ ...normalized, surfaceCondition });
 
   const forecast = [];
   for (let i = Math.max(0, todayIndex); i < dailyTimes.length && forecast.length < 3; i += 1) {
@@ -227,18 +220,45 @@ export function normalizeSnowApiResponse(data, { resort, now = new Date() } = {}
     });
   }
 
+  // Real daily snow history from past days, saved so wait reports can be
+  // matched to the snow that fell on that day.
+  const history = [];
+  for (let i = 0; i < dailyTimes.length; i += 1) {
+    const date = String(dailyTimes[i] || '');
+    if (!date || date >= localDate) continue;
+    const daySnow = round1(Math.max(0, snowToInches(daily.snowfall_sum?.[i], dailyUnits.snowfall_sum || snowfallUnit)));
+    const dayDepth = Math.max(0, round0(snowToInches(daily.snow_depth_max?.[i], dailyUnits.snow_depth_max || 'm')));
+    const dayHigh = temperatureToF(daily.temperature_2m_max?.[i], dailyUnits.temperature_2m_max || '°F');
+    const dayWind = Math.max(0, round0(windToMph(daily.wind_speed_10m_max?.[i], dailyUnits.wind_speed_10m_max || 'mp/h')));
+    history.push({
+      recorded_date: date,
+      new_snow_24h_inches: daySnow,
+      base_depth_inches: dayDepth,
+      surface_condition: describeSurface({ newSnow24h: daySnow, baseDepth: dayDepth, tempF: dayHigh, windMph: dayWind }),
+      wind_mph: dayWind,
+      demand_multiplier: 1,
+      source: SNOW_API_SOURCE,
+      weather_code: null,
+      temperature_f: dayHigh,
+      wind_gust_mph: null,
+      forecast: [],
+      fetched_at: nowIso(now),
+    });
+  }
+
   return {
     recorded_date: localDate,
     new_snow_24h_inches: normalized.newSnow24h,
     base_depth_inches: normalized.baseDepth,
     surface_condition: surfaceCondition,
     wind_mph: normalized.windMph,
-    demand_multiplier: demandMultiplier,
+    demand_multiplier: 1,
     source: SNOW_API_SOURCE,
     weather_code: normalized.weatherCode,
     temperature_f: tempF,
     wind_gust_mph: normalized.windGustMph,
     forecast,
+    history,
     fetched_at: nowIso(now),
   };
 }
@@ -408,7 +428,6 @@ export function normalizeNwsData({ grid, forecast, snotel = null, resort, now = 
     weatherCode,
   };
   const surfaceCondition = describeSurface(normalized);
-  const demandMultiplier = demandMultiplierForSnow({ ...normalized, surfaceCondition });
 
   const dayMap = new Map();
   for (const period of forecast?.properties?.periods || []) {
@@ -451,7 +470,7 @@ export function normalizeNwsData({ grid, forecast, snotel = null, resort, now = 
     base_depth_inches: baseDepth,
     surface_condition: surfaceCondition,
     wind_mph: normalized.windMph,
-    demand_multiplier: demandMultiplier,
+    demand_multiplier: 1,
     source: NWS_API_SOURCE,
     weather_code: weatherCode,
     temperature_f: tempF,
@@ -688,6 +707,9 @@ export async function refreshResortSnow(db, resortRow, { fetchImpl = null, now =
       now,
       fallbackBaseDepth: latest?.base_depth_inches ?? 0,
     });
+    for (const past of Array.isArray(record.history) ? record.history : []) {
+      await upsertSnowReport(db, resort.id, past, now);
+    }
     await upsertSnowReport(db, resort.id, record, now);
     await recalculateResortWaitStates(db, resort.id, { now });
     return { updated: true, resort_id: resort.id, snow: serializeSnow(await getLatestSnow(db, resort.id)) };
@@ -728,47 +750,61 @@ export function triggerSnowRefresh(db, { fetchImpl = null, now = new Date(), for
   return refreshInFlight;
 }
 
+function averageWait(values) {
+  const list = (Array.isArray(values) ? values : []).map(Number).filter((value) => Number.isFinite(value));
+  if (list.length === 0) return null;
+  return Number((list.reduce((sum, value) => sum + value, 0) / list.length).toFixed(1));
+}
+
 /**
- * Build expected-visitor estimates for every weekday under each snow
- * condition. The estimate starts from lift uphill capacity, applies a
- * day-of-week pattern, then applies the snow-condition scenario multiplier.
+ * Admin snow graph backed by real rider wait reports. Each report is matched
+ * to the snow saved for that local day, then grouped by weekday and snow
+ * band. Days and bands with no reports have no value (no estimates).
  */
-export function buildSnowDemandInsights({ resort, snow, lifts = [], now = new Date() } = {}) {
+export function buildSnowDemandInsights({ resort, snow, samples = [], now = new Date() } = {}) {
   const timezone = resort?.timezone || 'America/Los_Angeles';
   const local = getLocalParts(timezone, now);
-  const openLifts = lifts.filter((lift) => lift.status === 'open');
-  const capacityLifts = openLifts.length > 0 ? openLifts : lifts;
-  const hourlyCapacity = capacityLifts.reduce((sum, lift) => sum + (Number(lift.uphill_capacity_per_hour) || 0), 0);
-  const rawTypicalVisitors = (hourlyCapacity * 5.5) / 9;
-  const typicalDailyVisitors = Math.max(0, Math.round(rawTypicalVisitors / 10) * 10);
   const serializedSnow = serializeSnow(snow);
   const currentKey = getSnowScenarioKey(snow);
   const currentScenario = SNOW_SCENARIOS.find((scenario) => scenario.key === currentKey) || SNOW_SCENARIOS[3];
+  const list = Array.isArray(samples) ? samples : [];
+  const summary = summarizeSnowWaitSamples(list, { currentKey });
 
-  const days = WEEKDAY_FACTORS.map(({ index, day, short, factor }) => {
-    const typicalVisitors = Math.round(typicalDailyVisitors * factor);
+  const days = WEEKDAY_FACTORS.map(({ index, day, short }) => {
+    const daySamples = list.filter((sample) => Number(sample.weekday) === index);
+    const dryValues = daySamples.filter((sample) => sample.scenario_key === 'none').map((sample) => sample.wait_minutes);
+    const allValues = daySamples.map((sample) => sample.wait_minutes);
+    const typical = dryValues.length > 0 ? averageWait(dryValues) : averageWait(allValues);
     const scenarios = {};
     for (const scenario of SNOW_SCENARIOS) {
+      const bandSamples = daySamples.filter((sample) => sample.scenario_key === scenario.key);
+      const avg = averageWait(bandSamples.map((sample) => sample.wait_minutes));
+      const changePct = avg !== null && typical !== null && typical > 0
+        ? Math.round((avg / typical - 1) * 100)
+        : null;
       scenarios[scenario.key] = {
-        expected_visitors: Math.round(typicalDailyVisitors * factor * scenario.multiplier),
-        change_pct: Math.round((scenario.multiplier - 1) * 100),
+        avg_wait_minutes: avg,
+        samples: bandSamples.length,
+        change_pct: changePct,
       };
     }
     return {
       weekday_index: index,
       day,
       short,
-      factor,
       is_today: index === local.weekday,
-      typical_visitors: typicalVisitors,
+      typical_wait_minutes: typical,
+      samples: daySamples.length,
       scenarios,
     };
   });
 
   const today = days.find((item) => item.is_today) || days[0];
-  const todayExpected = today.scenarios[currentKey].expected_visitors;
-  const changePct = Math.round((currentScenario.multiplier - 1) * 100);
+  const todayBand = today.scenarios[currentKey];
   const forecast = (serializedSnow.forecast || []).filter((item) => item.date >= local.dateString).slice(0, 3);
+  const changePct = summary.current.multiplier !== null && summary.current.basis === 'measured'
+    ? Math.round((summary.current.multiplier - 1) * 100)
+    : null;
 
   return {
     resort: {
@@ -778,22 +814,27 @@ export function buildSnowDemandInsights({ resort, snow, lifts = [], now = new Da
       timezone,
     },
     generated_at: nowIso(now),
-    typical_daily_visitors: typicalDailyVisitors,
-    capacity_basis: {
-      hourly_uphill_capacity: hourlyCapacity,
-      open_lifts_count: openLifts.length,
-      total_lifts_count: lifts.length,
-    },
+    basis: summary.basis,
+    total_samples: summary.total_samples,
+    window_days: SNOW_SAMPLE_WINDOW_DAYS,
+    min_samples: MIN_SNOW_SAMPLES,
+    dry_median_wait_minutes: summary.dry_median_wait_minutes,
     snow: serializedSnow,
     current: {
       scenario_key: currentKey,
       scenario_label: currentScenario.label,
-      multiplier: currentScenario.multiplier,
+      surface_condition: serializedSnow.surface_condition,
+      multiplier: summary.current.multiplier,
+      basis: summary.current.basis,
       day: today.day,
-      today_visitors: todayExpected,
-      typical_visitors: today.typical_visitors,
+      avg_wait_minutes: summary.current.avg_wait_minutes,
+      median_wait_minutes: summary.current.median_wait_minutes,
+      samples: summary.current.samples,
+      today_avg_wait_minutes: todayBand.avg_wait_minutes,
+      today_samples: todayBand.samples,
       change_pct: changePct,
     },
+    bands: summary.bands,
     days,
     conditions: SNOW_SCENARIOS,
     forecast,

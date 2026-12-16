@@ -40,7 +40,8 @@ test('public board: onboarding, snow data on predictions, goals, glance, offline
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Base depth');
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Surface');
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Wind');
-  await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText(/Snow (adds|lowers|does not change)/);
+  await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('Snow effect not measured yet');
+  await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('real rider wait reports');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('in new snow');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('in base');
   await expect(page.getByTestId('arrival-estimate-armstrong-express')).toContainText('At the bottom in');
@@ -57,16 +58,11 @@ test('public board: onboarding, snow data on predictions, goals, glance, offline
   await expect(page.locator('header').getByRole('link', { name: /admin/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /b2b|simulator/i })).toHaveCount(0);
 
-  // Ski vs snowboard toggle.
-  await expect(page.getByTestId('lift-card-armstrong-express')).toHaveAttribute('data-snowboard-highlight', 'false');
-  await expect(page.getByTestId('traverse-warning-international')).toHaveCount(0);
-  await page.getByTestId('mode-snowboard').click();
-  await expect(page.getByTestId('mode-snowboard')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('lift-card-armstrong-express')).toHaveAttribute('data-snowboard-highlight', 'true');
-  await expect(page.getByTestId('snowboard-friendly-armstrong-express')).toBeVisible();
+  // The ski/snowboard switch is gone. Flat-exit notes show for every rider.
+  await expect(page.getByTestId('mode-toggle')).toHaveCount(0);
+  expect(await page.getByTestId('lift-card-armstrong-express').getAttribute('data-snowboard-highlight')).toBeNull();
   await expect(page.getByTestId('traverse-warning-international')).toBeVisible();
-  await page.getByTestId('mode-ski').click();
-  await expect(page.getByTestId('traverse-warning-international')).toHaveCount(0);
+  await expect(page.getByTestId('snowboard-friendly-armstrong-express')).toHaveCount(0);
 
   // Best lift goals.
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
@@ -250,21 +246,29 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await expect(page.getByTestId('admin-snow-insights')).toBeVisible();
   await expect(page.getByTestId('snow-insight-chart')).toBeVisible();
   await expect(page.getByTestId('snow-insight-chart').locator('svg').first()).toBeVisible();
-  await expect(page.getByTestId('snow-insight-chart').locator('.recharts-bar-rectangle').first()).toBeVisible();
+  await expect(page.getByTestId('snow-insight-chart').locator('.recharts-bar-rectangle path').first()).toBeVisible();
   await expect(page.getByTestId('admin-resort-select')).toHaveValue('alpental');
-  await expect(page.getByTestId('admin-today-outlook')).toContainText('visitors are expected today');
+  // The real chair-2 wait report now feeds the snow graph and outlook.
+  await expect(page.getByTestId('admin-today-outlook')).toContainText('waits average');
+  await expect(page.getByTestId('admin-today-outlook')).toContainText('rider wait report');
   await expect(page.getByTestId('admin-snow-summary')).toContainText('New snow');
   await expect(page.getByTestId('admin-lifts')).toBeVisible();
   await expect(page.getByTestId('admin-lift-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('admin-lift-armstrong-express')).toContainText('Snow effect not measured yet');
 
-  // Switch mountains and filter the graph.
+  // Filter the snow graph for the mountain with real reports.
+  await page.getByTestId('chart-filter-powder').click();
+  await expect(page.getByTestId('chart-filter-powder')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('snow-insight-chart').locator('.recharts-bar-rectangle path').first()).toBeVisible();
+
+  // Switch mountains. The other mountain has no wait reports, so the graph
+  // shows an honest empty state instead of estimates.
   await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
   await expect(page.getByTestId('admin-lift-dodge-ridge')).toBeVisible();
   await expect(page.getByTestId('analytics-lift-dodge-ridge')).toBeVisible();
   await expect(page.getByTestId('lift-activity-dodge-ridge')).toHaveCount(0);
-  await page.getByTestId('chart-filter-powder').click();
-  await expect(page.getByTestId('chart-filter-powder')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('snow-insight-chart').locator('.recharts-bar-rectangle').first()).toBeVisible();
+  await expect(page.getByTestId('snow-insight-empty')).toBeVisible();
+  await expect(page.getByTestId('admin-today-outlook')).toContainText('No rider wait reports yet');
 
   // A stopped chair on an open lift sets the board status to On hold by itself.
   const stopped = await page.request.post('/api/v1/app/presence', {
@@ -319,6 +323,50 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
   await expect(page.getByTestId('analytics-lift-dodge-ridge')).toHaveCount(0);
 });
 
+test('admin: add a mountain and a lift with automation', async ({ page }) => {
+  await page.goto('/admin');
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
+  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+
+  // Add a mountain with coordinates (no location lookup needed).
+  await page.getByTestId('admin-add-resort-toggle').click();
+  await expect(page.getByTestId('admin-add-resort-form')).toBeVisible();
+  await page.getByTestId('admin-add-resort-name').fill('E2E Peak');
+  await page.getByTestId('admin-add-resort-coordinates').fill('47.55, -121.45');
+  await page.getByTestId('admin-add-resort-submit').click();
+  await expect(page.getByTestId('admin-resort-select')).toHaveValue('e2e-peak');
+  await expect(page.getByTestId('admin-lifts')).toContainText('E2E Peak Express');
+  await expect(page.getByTestId('admin-lifts')).toContainText('0 of 1 lifts open');
+
+  // Bad coordinate input shows a clear error and keeps the form open.
+  await page.getByTestId('admin-add-resort-toggle').click();
+  await page.getByTestId('admin-add-resort-name').fill('Broken Peak');
+  await page.getByTestId('admin-add-resort-coordinates').fill('not-a-place');
+  await page.getByTestId('admin-add-resort-submit').click();
+  await expect(page.getByTestId('admin-add-resort-error')).toContainText('Coordinates must look like');
+  await page.getByTestId('admin-add-resort-toggle').click();
+
+  // Add a lift from a name only. Type, capacity, map zones, and curves are automatic.
+  await page.getByTestId('admin-add-lift-toggle').click();
+  await expect(page.getByTestId('admin-add-lift-form')).toBeVisible();
+  await page.getByTestId('admin-add-lift-name').fill('E2E Magic Carpet');
+  await page.getByTestId('admin-add-lift-status').selectOption('open');
+  await page.getByTestId('admin-add-lift-submit').click();
+  await expect(page.getByTestId('admin-add-lift-form')).toHaveCount(0);
+  await expect(page.getByTestId('admin-lifts')).toContainText('E2E Magic Carpet');
+  await expect(page.getByTestId('admin-lifts')).toContainText('1 of 2 lifts open');
+  await expect(page.locator('[data-testid^="admin-lift-"]').filter({ hasText: 'E2E Magic Carpet' })).toContainText('2 of 2 runs open');
+
+  // The public board shows the new mountain and its open lift.
+  await page.goto('/?resorts=e2e-peak');
+  await page.getByTestId('onboarding-fallback').click();
+  await expect(page.getByTestId('resort-section-e2e-peak')).toBeVisible();
+  await expect(page.getByTestId('resort-section-e2e-peak')).toContainText('E2E Peak');
+  await expect(page.getByTestId('lift-card-e2e-peak-e2e-magic-carpet')).toBeVisible();
+  await expect(page.getByTestId('resort-avg-wait-e2e-peak')).toContainText('Average');
+});
+
 test('admin analytics is mobile friendly', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -347,6 +395,11 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-activity-people-armstrong-express')).toContainText('Riding now');
+  // Both add forms fit on a phone screen without sideways scrolling.
+  await page.getByTestId('admin-add-resort-toggle').click();
+  await expect(page.getByTestId('admin-add-resort-form')).toBeVisible();
+  await page.getByTestId('admin-add-lift-toggle').click();
+  await expect(page.getByTestId('admin-add-lift-form')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
   await context.close();

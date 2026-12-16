@@ -6,7 +6,7 @@ import { openDatabase } from '../../backend/server/lib/db.js';
 import { seedDatabase, SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { createApp } from '../../backend/server/app.js';
 
-export async function createFixture({ now = new Date(), snowFetch = null } = {}) {
+export async function createFixture({ now = new Date(), snowFetch = null, geocodeFetch = null } = {}) {
   let db;
   let tempDir = null;
   if (process.env.VRTIQ_TEST_DB_CLIENT === 'libsql') {
@@ -16,7 +16,7 @@ export async function createFixture({ now = new Date(), snowFetch = null } = {})
     db = await openDatabase({ filename: ':memory:' });
   }
   await seedDatabase(db, { now });
-  const app = createApp({ db, jwtSecret: 'test-secret', serveStatic: false, snowFetch });
+  const app = createApp({ db, jwtSecret: 'test-secret', serveStatic: false, snowFetch, geocodeFetch });
   const close = async () => {
     try {
       if (typeof db.close === 'function') await db.close();
@@ -50,6 +50,31 @@ export function square(lng, lat, halfLng = 0.0005, halfLat = 0.0003) {
     type: 'Polygon',
     coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
   };
+}
+
+export function makeGeocodeFetch({ result = null, fail = false } = {}) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    if (fail) throw new Error('geocoding service down');
+    if (!result && /nowhere/i.test(decodeURIComponent(String(url)))) {
+      return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    }
+    const payload = (result && typeof result === 'function') ? result(url) : (result || {
+      results: [{
+        name: 'Crystal Ridge',
+        latitude: 46.9282,
+        longitude: -121.5045,
+        elevation: 1340,
+        timezone: 'America/Los_Angeles',
+        admin1: 'Washington',
+        country_code: 'US',
+      }],
+    });
+    return { ok: true, status: 200, json: async () => payload };
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
 }
 
 export function makeSnowApiFetch({ fail = () => false } = {}) {

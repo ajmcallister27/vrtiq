@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_SURGE_MINUTES, OVERFLOW_WEIGHT, POWDER_DEMAND_BOOST, STALENESS_MINUTES,
+  MAX_SURGE_MINUTES, OVERFLOW_WEIGHT, STALENESS_MINUTES,
   calculateWaitState, computePredictiveBase, computeSurgeMinutes, effectiveDemandMultiplier, selectBaselineWait,
   selectPowderMultiplier, timeDecayedWeightedMedian,
 } from '../../backend/server/lib/forecast.js';
@@ -60,10 +60,11 @@ describe('baseline curves and snow demand', () => {
     expect(selectBaselineWait([], 'weekend', 10)).toBe(0);
   });
 
-  it('applies snow demand multiplier and boosts powder days at 6+ inches', () => {
+  it('applies only supplied snow multipliers and keeps neutral snow at 1', () => {
     expect(effectiveDemandMultiplier({ demand_multiplier: 1.2, new_snow_24h_inches: 5.9 })).toBeCloseTo(1.2, 6);
-    expect(effectiveDemandMultiplier({ demand_multiplier: 1.2, new_snow_24h_inches: 6 })).toBeCloseTo(1.2 * POWDER_DEMAND_BOOST, 6);
-    expect(effectiveDemandMultiplier({ demand_multiplier: 1.2, new_snow_24h_inches: 14 })).toBeCloseTo(1.38, 6);
+    expect(effectiveDemandMultiplier({ demand_multiplier: 1, new_snow_24h_inches: 14 })).toBe(1);
+    expect(effectiveDemandMultiplier({ demand_multiplier: 1, powder_multiplier: 1.25, new_snow_24h_inches: 6 })).toBeCloseTo(1.25, 6);
+    expect(effectiveDemandMultiplier({ demand_multiplier: 1, powder_multiplier: 1.4, new_snow_24h_inches: 14 })).toBeCloseTo(1.4, 6);
     expect(effectiveDemandMultiplier(null)).toBe(1);
   });
 
@@ -94,7 +95,16 @@ describe('baseline curves and snow demand', () => {
     expect(result.diagnostics.powder_multiplier).toBeCloseTo(1.35, 4);
   });
 
-  it('uses different curve powder multipliers instead of a flat boost', () => {
+  it('prefers a measured powder multiplier over the curve value', () => {
+    const measured = computePredictiveBase({
+      targetLift, curves: curvesA, snow: { demand_multiplier: 1, powder_multiplier: 1.5, new_snow_24h_inches: 7 },
+      allLifts: [targetLift], dayType: 'weekend', hourLocal: 10,
+    });
+    expect(selectPowderMultiplier(curvesA[1], { demand_multiplier: 1, powder_multiplier: 1.5, new_snow_24h_inches: 7 })).toBeCloseTo(1.5, 6);
+    expect(measured.base_wait_minutes).toBeCloseTo(20 * 1.5, 6);
+  });
+
+  it('uses different curve powder multipliers when no measured value exists', () => {
     const baseCurve = { day_type: 'weekend', hour_local: 10, baseline_wait_minutes: 20 };
     const snow = { demand_multiplier: 1.2, new_snow_24h_inches: 8 };
     const low = computePredictiveBase({ targetLift, curves: [{ ...baseCurve, powder_day_multiplier: 1.0 }], snow, allLifts: [targetLift], dayType: 'weekend', hourLocal: 10 });
@@ -162,6 +172,20 @@ describe('15-minute staleness cutoff and live blending', () => {
     expect(result.last_live_reading_at).toBeNull();
     expect(result.provenance_label).toBe('Forecasted · Snow & historical trends');
     expect(result.confidence_score).toBeLessThanOrEqual(0.68);
+    expect(result.snow_basis).toBe('none');
+    expect(result.snow_samples).toBe(0);
+  });
+
+  it('reports measured snow basis and sample count when real reports exist', () => {
+    const result = calculateWaitState(baseArgs({
+      allLifts: [targetLift],
+      snow: { demand_multiplier: 1, powder_multiplier: 1.25, new_snow_24h_inches: 7, snow_basis: 'measured', snow_samples: 12 },
+      curves: [{ ...curve('weekend', 10, 20), powder_day_multiplier: 1 }],
+    }));
+    expect(result.displayed_wait_minutes).toBe(25);
+    expect(result.snow_basis).toBe('measured');
+    expect(result.snow_samples).toBe(12);
+    expect(result.diagnostics.snow_basis).toBe('measured');
   });
 
   it('blends 60% live + 40% predictive for exactly one recent observation', () => {

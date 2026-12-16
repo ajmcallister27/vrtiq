@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { get, run } from '../../backend/server/lib/db.js';
+import { recalculateResortWaitStates } from '../../backend/server/lib/forecast.js';
+import { getLocalParts, uuid } from '../../backend/server/lib/util.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs, makeSnowApiFetch, square } from './helpers.js';
+import { auth, createFixture, loginAs, makeGeocodeFetch, makeSnowApiFetch, square } from './helpers.js';
 
 function fullCurves(baseline) {
   const rows = [];
@@ -55,9 +58,11 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
   let superToken;
   let operatorToken;
   let failSnow = false;
+  let geocodeFetch;
 
   beforeAll(async () => {
-    fixture = await createFixture({ snowFetch: makeSnowApiFetch({ fail: () => failSnow }) });
+    geocodeFetch = makeGeocodeFetch();
+    fixture = await createFixture({ snowFetch: makeSnowApiFetch({ fail: () => failSnow }), geocodeFetch });
     db = fixture.db;
     app = fixture.app;
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
@@ -128,21 +133,19 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect(insight.days).toHaveLength(7);
     expect(insight.days.map((d) => d.short)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     expect(insight.conditions.map((c) => c.key)).toEqual(['powder', 'fresh', 'light', 'none', 'rain']);
-    expect(insight.typical_daily_visitors).toBeGreaterThan(0);
+    // Fresh test data has no rider wait reports, so the graph has no estimates.
+    expect(insight.total_samples).toBe(0);
+    expect(insight.basis).toBe('none');
     for (const day of insight.days) {
-      expect(day.typical_visitors).toBeGreaterThan(0);
+      expect(day.typical_wait_minutes).toBeNull();
       for (const condition of insight.conditions) {
-        expect(day.scenarios[condition.key].expected_visitors).toBeGreaterThan(0);
-        expect(day.scenarios[condition.key].change_pct).toBe(Math.round((condition.multiplier - 1) * 100));
+        expect(day.scenarios[condition.key]).toEqual({ avg_wait_minutes: null, samples: 0, change_pct: null });
       }
     }
-    const saturday = insight.days.find((d) => d.short === 'Sat');
-    expect(saturday.scenarios.powder.expected_visitors).toBe(Math.round(insight.typical_daily_visitors * 1.28 * 1.32));
-    expect(saturday.scenarios.rain.expected_visitors).toBeLessThan(saturday.scenarios.none.expected_visitors);
-    expect(saturday.scenarios.powder.expected_visitors).toBeGreaterThan(saturday.scenarios.none.expected_visitors);
+    expect(insight.conditions.every((c) => c.multiplier === undefined)).toBe(true);
     expect(insight.days.filter((d) => d.is_today)).toHaveLength(1);
-    const today = insight.days.find((d) => d.is_today);
-    expect(insight.current.today_visitors).toBe(today.scenarios[insight.current.scenario_key].expected_visitors);
+    expect(insight.current.avg_wait_minutes).toBeNull();
+    expect(insight.current.samples).toBe(0);
 
     // Refresh pulls live snow data from the weather API and recalculates lift predictions.
     const refreshed = await request(app).post('/api/v1/admin/snow/refresh').set(auth(superToken)).send({ resort_id: 'alpental' });
@@ -155,7 +158,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
       surface_condition: 'Light fresh snow',
       wind_mph: 8,
       temperature_f: 25,
-      demand_multiplier: 1.03,
+      demand_multiplier: 1,
     });
     expect(refreshed.body.snow.fetched_at).toBeTruthy();
     expect(refreshed.body.snow.forecast).toHaveLength(2);
@@ -169,9 +172,12 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect(alpen.snow.forecast).toHaveLength(2);
     const forecastLift = alpen.lifts.find((lift) => lift.id === 'st-bernard');
     expect(forecastLift.state.data_mode).toBe('predictive_forecast');
-    expect(forecastLift.state.forecast.snow_multiplier).toBeCloseTo(1.03, 4);
-    expect(forecastLift.state.forecast.wait_minutes).toBeGreaterThanOrEqual(forecastLift.state.forecast.wait_without_snow_minutes);
-    expect(forecastLift.state.forecast.snow_impact_minutes).toBeGreaterThanOrEqual(0);
+    // No rider wait reports yet, so the snow effect is not measured and is 0.
+    expect(forecastLift.state.forecast.snow_multiplier).toBe(1);
+    expect(forecastLift.state.forecast.snow_impact_minutes).toBe(0);
+    expect(forecastLift.state.forecast.snow_basis).toBe('none');
+    expect(forecastLift.state.forecast.snow_samples).toBe(0);
+    expect(forecastLift.state.forecast.wait_minutes).toBe(forecastLift.state.forecast.wait_without_snow_minutes);
 
     // If the weather service fails, the last saved snow report stays in place.
     failSnow = true;
@@ -266,16 +272,18 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     const express = detail.body.lifts.find((l) => l.id === 'test-ridge-express');
     const quad = detail.body.lifts.find((l) => l.id === 'test-ridge-quad');
     expect(quad.status).toBe('closed');
-    // 8 in new snow + demand 1.0 → powder curve 1.35.
-    // Target 10 * 1.35 = 13.5; closed lift overflow 20 * 1.35 * (900/1800) * 0.65 = 8.775 → 22.275 → 22.
-    expect(express.state.displayed_wait_minutes).toBe(22);
+    // No rider wait reports exist at this mountain, so snow does not change
+    // the forecast yet. Target 10 + closed overflow 20 * (900/1800) * 0.65 = 16.5 → 17.
+    expect(express.state.displayed_wait_minutes).toBe(17);
     expect(express.state.data_mode).toBe('predictive_forecast');
     expect(express.state.forecast).toMatchObject({
-      wait_minutes: 22,
+      wait_minutes: 17,
       wait_without_snow_minutes: 17,
-      snow_impact_minutes: 6,
+      snow_impact_minutes: 0,
+      snow_basis: 'none',
+      snow_samples: 0,
     });
-    expect(express.state.forecast.snow_multiplier).toBeCloseTo(1.35, 4);
+    expect(express.state.forecast.snow_multiplier).toBe(1);
     expect(express.active_runs_count).toBe(5);
 
     // Manual status change to wind_hold propagates to the board.
@@ -391,5 +399,147 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
       .send({ perimeter_polygon: square(-120.7, 47.6, 0.001, 0.001) });
     expect(shrink.status).toBe(400);
     expect(shrink.body.error).toMatch(/inside the resort perimeter/i);
+  });
+
+  it('adds a mountain from a name and place with automation, and adds lifts from a name', async () => {
+    expect((await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(operatorToken)).send({ name: 'Nope' })).status).toBe(403);
+    expect((await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ location: 'Crystal Mountain, WA' })).status).toBe(400);
+
+    const callsBefore = geocodeFetch.calls.length;
+    const added = await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Crystal Ridge', location: 'Crystal Mountain, WA' });
+    expect(added.status).toBe(201);
+    expect(geocodeFetch.calls.length).toBe(callsBefore + 1);
+    expect(geocodeFetch.calls[callsBefore]).toContain('Crystal');
+    const detail = added.body;
+    expect(detail.resort).toMatchObject({
+      id: 'crystal-ridge', name: 'Crystal Ridge', region: 'Washington, US', timezone: 'America/Los_Angeles',
+      pass_tier: 'independent', base_elevation_ft: 4396, summit_elevation_ft: 5796,
+    });
+    expect(detail.resort.perimeter_polygon.type).toBe('Polygon');
+    expect(detail.lifts).toHaveLength(1);
+    const starter = detail.lifts[0];
+    expect(starter).toMatchObject({
+      name: 'Crystal Ridge Express', lift_type: 'high_speed_quad', status: 'closed', declared_status: 'closed', active_runs_count: 0,
+    });
+    expect(starter.curves).toHaveLength(72);
+    expect(starter.curves.every((curve) => curve.powder_day_multiplier === 1)).toBe(true);
+    for (const key of ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence']) {
+      expect(starter[key].type).toBe('Polygon');
+    }
+    expect(starter.state.forecast.snow_basis).toBe('none');
+    expect(detail.snow.source).toBe('open-meteo');
+    expect(detail.setup).toMatchObject({ geocoded: true, snow_updated: true, latitude: 46.9282, longitude: -121.5045 });
+
+    // The new mountain is on the board. Its lift is closed, so there is no
+    // average wait (not 0 minutes) and it is not a best pick.
+    const board = await request(app).get('/api/v1/board').query({ resorts: 'crystal-ridge' });
+    expect(board.status).toBe(200);
+    expect(board.body.resorts[0].summary).toMatchObject({
+      open_lifts_count: 0, total_lifts_count: 1, avg_wait_minutes: null, avg_predicted_wait_minutes: null,
+    });
+    expect(board.body.resorts[0].is_best_pick).toBe(false);
+    expect(board.body.best_pick_resort_id).toBeNull();
+
+    // Duplicate is rejected, and geocoding is skipped when coordinates are given.
+    expect((await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Crystal Ridge', location: 'Crystal Mountain, WA' })).status).toBe(409);
+    const callsBeforeCoords = geocodeFetch.calls.length;
+    const withCoords = await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Second Hill', coordinates: '47.1, -121.2' });
+    expect(withCoords.status).toBe(201);
+    expect(geocodeFetch.calls.length).toBe(callsBeforeCoords);
+    expect(withCoords.body.setup.geocoded).toBe(false);
+    expect(withCoords.body.setup.latitude).toBeCloseTo(47.1, 4);
+
+    // Failed lookups and bad coordinates give clear errors.
+    const missingPlace = await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Nowhere Peak', location: 'Nowhere Land' });
+    expect(missingPlace.status).toBe(400);
+    expect(missingPlace.body.error).toMatch(/Could not find/i);
+    expect((await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Bad Coords', coordinates: 'abc' })).status).toBe(400);
+
+    // Add lifts with only a name. Type, capacity, status, zones, and curves come from automation.
+    const sixPack = await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: 'Summit Six Pack', status: 'open' });
+    expect(sixPack.status).toBe(201);
+    expect(sixPack.body).toMatchObject({
+      name: 'Summit Six Pack', lift_type: 'six_pack', status: 'open', uphill_capacity_per_hour: 3000, vertical_feet: 1400,
+    });
+    expect(sixPack.body.active_runs_count).toBe(4);
+    expect(sixPack.body.curves).toHaveLength(72);
+    for (const key of ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence']) {
+      expect(sixPack.body[key].type).toBe('Polygon');
+    }
+    const carpet = await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: 'Magic Carpet' });
+    expect(carpet.status).toBe(201);
+    expect(carpet.body).toMatchObject({ lift_type: 'surface', status: 'closed', active_runs_count: 0, uphill_capacity_per_hour: 700 });
+    expect(carpet.body.curves).toHaveLength(72);
+    expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: '' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(operatorToken)).send({ name: 'No Access' })).status).toBe(403);
+    expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: 'Magic Carpet' })).status).toBe(409);
+
+    // With one open lift the board now shows an average wait again.
+    const openBoard = await request(app).get('/api/v1/board').query({ resorts: 'crystal-ridge' });
+    expect(openBoard.body.resorts[0].summary.open_lifts_count).toBe(1);
+    expect(typeof openBoard.body.resorts[0].summary.avg_wait_minutes).toBe('number');
+  });
+
+  it('measures the snow effect on forecasts and insights from real rider wait reports', async () => {
+    const now = new Date();
+    const snowRow = await get(db, "SELECT * FROM snow_conditions WHERE resort_id = 'alpental' ORDER BY recorded_date DESC LIMIT 1");
+    expect(snowRow).toBeTruthy();
+    const today = snowRow.recorded_date;
+    const yesterdayDate = new Date(`${today}T12:00:00Z`);
+    yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+    const yesterday = yesterdayDate.toISOString().slice(0, 10);
+    const instantForLocalDate = (dateString) => {
+      for (let hour = 0; hour < 24; hour += 1) {
+        const candidate = new Date(`${dateString}T${String(hour).padStart(2, '0')}:30:00.000Z`);
+        if (getLocalParts('America/Los_Angeles', candidate).dateString === dateString) return candidate;
+      }
+      throw new Error(`No UTC instant found for ${dateString}`);
+    };
+    await run(
+      db,
+      `INSERT INTO snow_conditions (id, resort_id, recorded_date, new_snow_24h_inches, base_depth_inches, surface_condition, wind_mph, demand_multiplier, created_at, source, fetched_at)
+       VALUES (?, 'alpental', ?, 0, 45, 'Packed powder', 5, 1, ?, 'open-meteo', ?)`,
+      uuid(), yesterday, now.toISOString(), now.toISOString()
+    );
+    const insertObservation = (at, seconds) => run(
+      db,
+      `INSERT INTO anonymized_queue_observations (observation_id, lift_id, observed_at_utc, wait_seconds, source, is_offline_backfill)
+       VALUES (?, 'st-bernard', ?, ?, 'passive_geofence', 0)`,
+      uuid(), at.toISOString(), seconds
+    );
+    // Dry day: 6 minutes. Today (light snow): 9 minutes. Measured multiplier is 1.5.
+    const dryAt = instantForLocalDate(yesterday);
+    const todayAt = instantForLocalDate(today);
+    for (let i = 0; i < 3; i += 1) {
+      await insertObservation(new Date(dryAt.getTime() - i * 60_000), 360);
+      await insertObservation(new Date(todayAt.getTime() - i * 60_000), 540);
+    }
+    await recalculateResortWaitStates(db, 'alpental', { now });
+
+    const state = await get(db, "SELECT * FROM lift_wait_states WHERE lift_id = 'st-bernard'");
+    expect(state.snow_basis).toBe('measured');
+    expect(state.snow_samples).toBe(6);
+    expect(state.snow_multiplier).toBeCloseTo(1.5, 4);
+    expect(state.forecast_wait_minutes).toBeGreaterThan(state.forecast_without_snow_minutes);
+    const impact = Number(state.forecast_wait_minutes) - Number(state.forecast_without_snow_minutes);
+    const baseWait = Number(state.forecast_without_snow_minutes);
+    expect(impact).toBe(Math.round(baseWait * 0.5));
+
+    const board = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
+    const bernard = board.body.resorts[0].lifts.find((lift) => lift.id === 'st-bernard');
+    expect(bernard.state.forecast).toMatchObject({ snow_basis: 'measured', snow_samples: 6, snow_multiplier: 1.5 });
+    expect(bernard.state.forecast.snow_impact_minutes).toBeGreaterThan(0);
+
+    const insightRes = await request(app).get('/api/v1/admin/insights/snow').query({ resort_id: 'alpental' }).set(auth(superToken));
+    expect(insightRes.status).toBe(200);
+    const insight = insightRes.body.insight;
+    expect(insight.total_samples).toBeGreaterThanOrEqual(6);
+    expect(insight.basis).toBe('measured');
+    expect(insight.bands.none).toMatchObject({ samples: 3, avg_wait_minutes: 6 });
+    expect(insight.bands.light).toMatchObject({ samples: 3, avg_wait_minutes: 9, multiplier: 1.5, basis: 'measured' });
+    expect(insight.current).toMatchObject({ scenario_key: 'light', basis: 'measured', multiplier: 1.5, avg_wait_minutes: 9, samples: 3, change_pct: 50 });
+    const todayRow = insight.days.find((day) => day.is_today);
+    expect(todayRow.scenarios.light).toMatchObject({ avg_wait_minutes: 9, samples: 3 });
+    expect(insight.forecast.length).toBeGreaterThan(0);
   });
 });

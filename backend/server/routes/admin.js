@@ -2,8 +2,9 @@ import express from 'express';
 import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
 import { getLatestSnow, serializeSnow } from '../lib/board.js';
-import { buildSnowDemandInsights, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
+import { buildSnowDemandInsights, loadResortSnowSamples, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
 import { buildAdminAnalytics, getLiftActivity } from '../lib/analytics.js';
+import { autoCreateLift, autoCreateResort } from '../lib/resortSetup.js';
 import {
   buildTelemetryHealth,
   createAdminUser,
@@ -122,9 +123,10 @@ export function createAdminRouter(db) {
       }
       const selected = rows.find((row) => row.id === requested) || rows[0];
       triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
-      const lifts = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', selected.id);
+      const now = new Date();
       const latest = await getLatestSnow(db, selected.id);
-      const insight = buildSnowDemandInsights({ resort: selected, snow: latest, lifts, now: new Date() });
+      const samples = await loadResortSnowSamples(db, selected, { now });
+      const insight = buildSnowDemandInsights({ resort: selected, snow: latest, samples, now });
       res.json({
         generated_at: insight.generated_at,
         resorts: rows.map((row) => ({ id: row.id, name: row.name })),
@@ -152,8 +154,8 @@ export function createAdminRouter(db) {
       assertResortAccess(req.user, resortId);
       const now = new Date();
       const result = await refreshResortSnow(db, resortRow, { fetchImpl: req.app.locals.snowFetch || null, force: true, now });
-      const lifts = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resortId);
-      const insight = buildSnowDemandInsights({ resort: resortRow, snow: await getLatestSnow(db, resortId), lifts, now });
+      const samples = await loadResortSnowSamples(db, resortRow, { now });
+      const insight = buildSnowDemandInsights({ resort: resortRow, snow: await getLatestSnow(db, resortId), samples, now });
       res.json({ ok: Boolean(result.updated), error: result.error || null, resort_id: resortId, snow: result.snow || insight.snow, insight });
     } catch (error) {
       next(error);
@@ -164,6 +166,21 @@ export function createAdminRouter(db) {
     try {
       const row = await createResortRecord(db, req.body || {});
       const detail = await getAdminResortDetail(db, row.id);
+      res.status(201).json(detail);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Add a mountain from a name and place. The server finds the location, draws
+  // the mountain area, adds a first lift with curves, and pulls live snow.
+  router.post('/resorts/quick-add', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const detail = await autoCreateResort(db, req.body || {}, {
+        fetchImpl: req.app.locals.geocodeFetch || null,
+        snowFetch: req.app.locals.snowFetch || null,
+        now: new Date(),
+      });
       res.status(201).json(detail);
     } catch (error) {
       next(error);
@@ -218,6 +235,19 @@ export function createAdminRouter(db) {
       const lift = await createLiftRecord(db, req.params.id, req.body || {});
       const detail = await getAdminResortDetail(db, req.params.id);
       res.status(201).json(detail.lifts.find((item) => item.id === lift.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Add a lift from a name. Map zones, type, capacity, ride time, and starter
+  // wait curves are filled in automatically.
+  router.post('/resorts/:id/lifts/quick-add', async (req, res, next) => {
+    try {
+      await getResortRow(req.params.id);
+      assertResortAccess(req.user, req.params.id);
+      const lift = await autoCreateLift(db, req.params.id, req.body || {}, { now: new Date() });
+      res.status(201).json(lift);
     } catch (error) {
       next(error);
     }

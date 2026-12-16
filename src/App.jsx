@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/lib/toast';
 import { AuthProvider } from '@/lib/AuthContext';
-import { ModeProvider } from '@/lib/ModeContext';
 import { DeviceConditionsProvider, useDeviceConditions } from '@/lib/DeviceConditions';
 import { TrackingProvider, useTracking } from '@/lib/TrackingContext';
 import { buildPresencePayload, getVisitorKey, readPrimaryResortId, sendPresence } from '@/lib/presence';
@@ -101,13 +100,11 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
-          <ModeProvider>
-            <DeviceConditionsProvider>
-              <TrackingProvider>
-                <AppFrame />
-              </TrackingProvider>
-            </DeviceConditionsProvider>
-          </ModeProvider>
+          <DeviceConditionsProvider>
+            <TrackingProvider>
+              <AppFrame />
+            </TrackingProvider>
+          </DeviceConditionsProvider>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

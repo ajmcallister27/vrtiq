@@ -11,12 +11,13 @@ import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { get } from './lib/db.js';
 
-export function createApp({ db, jwtSecret, serveStatic = true, snowFetch = null } = {}) {
+export function createApp({ db, jwtSecret, serveStatic = true, snowFetch = null, geocodeFetch = null } = {}) {
   if (!db) throw new Error('createApp requires a database connection.');
   const app = express();
   app.locals.db = db;
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
   app.locals.snowFetch = snowFetch;
+  app.locals.geocodeFetch = geocodeFetch;
   const isLibsql = db.dialect === 'libsql';
   const isRemoteLibsql = isLibsql && typeof db.target === 'string' && /^(https?|libsql|wss?):/i.test(db.target);
   const databaseInfo = {

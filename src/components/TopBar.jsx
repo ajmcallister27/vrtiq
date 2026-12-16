@@ -2,7 +2,6 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Mountain, Glasses } from 'lucide-react';
 import Brand from './Brand';
-import ModeToggle from './ModeToggle';
 
 const NAV = [
   { to: '/', label: 'Lift times', icon: Mountain, end: true },
@@ -33,7 +32,6 @@ export default function TopBar() {
             </NavLink>
           ))}
         </nav>
-        <ModeToggle />
       </div>
       <nav className="flex items-center gap-1 px-4 pb-2 sm:hidden" aria-label="Mobile navigation">
         {NAV.map(({ to, label, icon: Icon, end }) => (
