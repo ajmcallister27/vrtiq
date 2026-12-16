@@ -10,16 +10,9 @@ const port = Number(process.env.PORT) || 3000;
 // TURSO_AUTH_TOKEN are present, otherwise the local SQLite file.
 const db = await openDatabase();
 const dbLabel = db.target || process.env.DATABASE_PATH || './data/vrtiq.db';
-globalThis.__vrtiqSeedDebug = {
-  commit: process.env.RENDER_GIT_COMMIT || null,
-  auto_seed: process.env.AUTO_SEED ?? null,
-  booted_at: new Date().toISOString(),
-};
 
 if (process.env.AUTO_SEED !== 'false') {
-  globalThis.__vrtiqSeedDebug.seed_started = true;
   const summary = await seedDatabase(db);
-  globalThis.__vrtiqSeedDebug.seed_summary = summary;
   console.log(`[vrtiq] database ready: ${summary.resorts.length} resorts, ${summary.lifts} lifts, ${summary.wait_states} wait states`);
 }
 

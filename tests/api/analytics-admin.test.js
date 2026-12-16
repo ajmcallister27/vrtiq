@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { all, get, run } from '../../backend/server/lib/db.js';
+import { seedAdminAnalytics } from '../../backend/server/lib/analyticsSeed.js';
 import { persistedPiiColumnsCheck } from '../../backend/server/lib/privacy.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs } from './helpers.js';
@@ -234,5 +235,21 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(dodge.outliers_7d).toBeGreaterThanOrEqual(2);
     expect(dodge.accuracy.evaluated).toBeGreaterThanOrEqual(1);
     expect(dodge.accuracy.within_3_min_pct).toBeGreaterThan(0);
+  });
+
+  it('seeds demo history for closed lifts without adding live riders to them', async () => {
+    await run(db, "UPDATE lifts SET status = 'closed'");
+    await run(db, 'DELETE FROM prediction_evaluations');
+    await run(db, 'DELETE FROM wait_predictions');
+    await run(db, 'DELETE FROM app_presence');
+
+    const result = await seedAdminAnalytics(db, { now: new Date() });
+    expect(result.seeded).toBe(true);
+    expect(result.statements).toBeGreaterThan(0);
+    const predictions = await get(db, 'SELECT COUNT(*) AS count FROM wait_predictions');
+    expect(Number(predictions.count)).toBeGreaterThan(0);
+    const liveRiders = await get(db, "SELECT COUNT(*) AS count FROM app_presence WHERE state IN ('riding', 'in_queue')");
+    expect(Number(liveRiders.count)).toBe(0);
+    expect((await seedAdminAnalytics(db, { now: new Date() })).seeded).toBe(false);
   });
 });

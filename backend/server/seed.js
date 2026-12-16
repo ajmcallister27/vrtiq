@@ -328,10 +328,8 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await seedUser(txDb, { ...SEED_ACCOUNTS.snoqualmieOperator, role: 'resort_operator', assignedResortId: 'snoqualmie-west', now });
   });
   try {
-    const analyticsSeedResult = await seedAdminAnalytics(db, { now });
-    if (globalThis.__vrtiqSeedDebug) globalThis.__vrtiqSeedDebug.analytics = analyticsSeedResult;
+    await seedAdminAnalytics(db, { now });
   } catch (error) {
-    globalThis.__vrtiqAnalyticsSeedError = String(error?.stack || error?.message || error);
     console.error('[vrtiq] analytics demo seed failed:', error.message);
   }
   const states = await recalculateAllWaitStates(db, { now });
