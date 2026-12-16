@@ -79,7 +79,8 @@ export async function startLowPowerPositionStream(onSample, onError) {
         : error.message || 'Location is unavailable right now.';
       onError?.(new Error(message));
     },
-    { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 }
+    // High accuracy gives GPS altitude for the chair-motion fallback when no barometer is available.
+    { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }
   );
   return () => navigator.geolocation.clearWatch(watchId);
 }
