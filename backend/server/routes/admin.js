@@ -89,6 +89,7 @@ export function createAdminRouter(db) {
         generated_at: analytics.generated_at,
         resorts: rows.map((row) => ({ id: row.id, name: row.name })),
         ...analytics,
+        ...(globalThis.__vrtiqAnalyticsSeedError ? { seed_error: globalThis.__vrtiqAnalyticsSeedError } : {}),
       });
     } catch (error) {
       next(error);

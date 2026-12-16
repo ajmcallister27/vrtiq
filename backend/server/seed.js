@@ -330,6 +330,7 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
   try {
     await seedAdminAnalytics(db, { now });
   } catch (error) {
+    globalThis.__vrtiqAnalyticsSeedError = String(error?.stack || error?.message || error);
     console.error('[vrtiq] analytics demo seed failed:', error.message);
   }
   const states = await recalculateAllWaitStates(db, { now });
