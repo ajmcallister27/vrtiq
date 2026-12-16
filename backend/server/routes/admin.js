@@ -3,6 +3,7 @@ import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
 import { getLatestSnow, serializeSnow } from '../lib/board.js';
 import { buildSnowDemandInsights, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
+import { buildAdminAnalytics, getLiftActivity } from '../lib/analytics.js';
 import {
   buildTelemetryHealth,
   createAdminUser,
@@ -67,6 +68,44 @@ export function createAdminRouter(db) {
       });
     }
     res.json({ resorts, role: req.user.role, user: req.user });
+  });
+
+  // App use, prediction accuracy by lift, live app riders, and flagged outliers.
+  router.get('/analytics', async (req, res, next) => {
+    try {
+      const rows = await accessibleResorts(req.user);
+      if (rows.length === 0) throw httpError(404, 'No resorts are available for this account.');
+      const requested = req.query.resort_id ? String(req.query.resort_id) : null;
+      if (requested) {
+        if (req.user.role === 'resort_operator' && requested !== req.user.assigned_resort_id) {
+          throw httpError(403, 'You do not have access to that resort.');
+        }
+        if (!rows.some((row) => row.id === requested)) throw httpError(404, 'Resort not found.');
+      }
+      const selected = rows.find((row) => row.id === requested) || rows[0];
+      const lifts = await all(db, 'SELECT id, name, status, resort_id, uphill_capacity_per_hour FROM lifts WHERE resort_id = ? ORDER BY name ASC', selected.id);
+      const analytics = await buildAdminAnalytics(db, { resort: selected, lifts, now: new Date() });
+      res.json({
+        generated_at: analytics.generated_at,
+        resorts: rows.map((row) => ({ id: row.id, name: row.name })),
+        ...analytics,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // One lift: app users on it right now, their waits, accuracy, recent waits.
+  router.get('/lifts/:id/activity', async (req, res, next) => {
+    try {
+      const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
+      if (!lift) throw httpError(404, 'Lift not found.');
+      assertResortAccess(req.user, lift.resort_id);
+      const resort = await getResortRow(lift.resort_id);
+      res.json(await getLiftActivity(db, { lift, resort, now: new Date() }));
+    } catch (error) {
+      next(error);
+    }
   });
 
   // Snow insight graph: expected visitors per weekday under each snow condition.

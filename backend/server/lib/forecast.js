@@ -1,5 +1,6 @@
 import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, getDayType, getLocalParts, nowIso, uuid } from './util.js';
+import { recordPredictionSnapshot } from './analytics.js';
 
 export const STALENESS_MINUTES = 15;
 export const OUTLIER_MIN_SECONDS = 15;
@@ -361,6 +362,8 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     computed.snow_impact_minutes,
     computed.snow_multiplier
   );
+
+  await recordPredictionSnapshot(db, { lift: rawLift, state: computed, now });
 
   return computed;
 }

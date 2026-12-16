@@ -2,6 +2,7 @@ import { all, batch, get, run, transaction } from './lib/db.js';
 import { hashPassword } from './lib/auth.js';
 import { generateDefaultCurves } from './lib/admin.js';
 import { recalculateAllWaitStates, insertObservation, insertDownhillArrival } from './lib/forecast.js';
+import { seedAdminAnalytics } from './lib/analyticsSeed.js';
 import { getLocalParts, nowIso, uuid } from './lib/util.js';
 
 export const SEED_ACCOUNTS = {
@@ -326,6 +327,7 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await seedUser(txDb, { ...SEED_ACCOUNTS.alpentalOperator, role: 'resort_operator', assignedResortId: 'alpental', now });
     await seedUser(txDb, { ...SEED_ACCOUNTS.snoqualmieOperator, role: 'resort_operator', assignedResortId: 'snoqualmie-west', now });
   });
+  await seedAdminAnalytics(db, { now });
   const states = await recalculateAllWaitStates(db, { now });
   return {
     resorts: (await all(db, 'SELECT id, name FROM resorts ORDER BY name')).map((row) => row.id),

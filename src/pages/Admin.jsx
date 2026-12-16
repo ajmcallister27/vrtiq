@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, BarChart3, CloudSnow, Loader2, LogOut, RefreshCw, ShieldCheck, Snowflake, ThermometerSnowflake,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, RefreshCw,
+  ShieldCheck, Snowflake, ThermometerSnowflake, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { useAuth } from '@/lib/AuthContext';
 import { AuthGate } from '@/components/AuthGate';
 import SnowInsightChart from '@/components/SnowInsightChart';
+import UsageTrendChart from '@/components/UsageTrendChart';
+import LiftActivityPanel from '@/components/LiftActivityPanel';
 import { LiftStatusPill } from '@/components/Badges';
-import { STATUS_LABELS, forecastDayLabel, formatRelativeTime } from '@/lib/format';
+import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes } from '@/lib/format';
 
 const STATUS_OPTIONS = [
   { value: 'open', label: 'Open' },
@@ -24,15 +27,38 @@ function liftSnowImpactText(lift) {
   return 'Snow does not change this forecast';
 }
 
+function liftAccuracyText(accuracy) {
+  if (!accuracy || !accuracy.evaluated) return 'no accuracy checks yet';
+  return `${formatWaitMinutes(accuracy.avg_error_minutes)} average error · ${accuracy.within_3_min_pct}% within 3 min`;
+}
+
+function StatTile({ label, value, hint, testId, alert = false }) {
+  return (
+    <div
+      data-testid={testId}
+      className={`rounded-xl border px-3 py-2.5 ${alert ? 'border-amber-200 bg-modfill' : 'border-line bg-canvas/60'}`}
+    >
+      <div className="text-[10px] font-bold uppercase tracking-wide text-muted">{label}</div>
+      <div className={`mt-0.5 text-lg font-bold tabular-nums ${alert ? 'text-modtext' : 'text-ink'}`}>{value}</div>
+      {hint && <div className="mt-0.5 text-[10px] font-medium leading-snug text-muted">{hint}</div>}
+    </div>
+  );
+}
+
 function AdminHomeContent() {
   const { user, logout } = useAuth();
   const [resorts, setResorts] = useState([]);
   const [selectedResortId, setSelectedResortId] = useState('');
   const [insight, setInsight] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updatingLiftId, setUpdatingLiftId] = useState(null);
+  const [expandedLiftId, setExpandedLiftId] = useState(null);
+  const [liftActivity, setLiftActivity] = useState({});
+  const [activityLoadingId, setActivityLoadingId] = useState(null);
+  const [activityError, setActivityError] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -41,7 +67,9 @@ function AdminHomeContent() {
     setError(null);
     try {
       const data = await api.admin.snowInsight(resortId || undefined);
+      const analyticsData = await api.admin.analytics(data.insight.resort.id);
       setInsight(data.insight);
+      setAnalytics(analyticsData);
       setResorts(data.resorts || []);
       setSelectedResortId(data.insight.resort.id);
       const detailData = await api.admin.resort(data.insight.resort.id);
@@ -55,10 +83,45 @@ function AdminHomeContent() {
 
   useEffect(() => { load(); }, [load]);
 
+  const loadLiftActivity = useCallback(async (liftId) => {
+    setActivityLoadingId(liftId);
+    setActivityError(null);
+    try {
+      const data = await api.admin.liftActivity(liftId);
+      setLiftActivity((previous) => ({ ...previous, [liftId]: data }));
+    } catch (activityLoadError) {
+      setActivityError(activityLoadError?.message || 'Could not load app users for this lift.');
+    } finally {
+      setActivityLoadingId((current) => (current === liftId ? null : current));
+    }
+  }, []);
+
+  const toggleLift = useCallback((liftId) => {
+    const next = expandedLiftId === liftId ? null : liftId;
+    setExpandedLiftId(next);
+    setActivityError(null);
+    if (next) loadLiftActivity(liftId);
+  }, [expandedLiftId, loadLiftActivity]);
+
+  const openLiftFromOutlier = (liftId) => {
+    if (expandedLiftId !== liftId) {
+      setExpandedLiftId(liftId);
+      setActivityError(null);
+      loadLiftActivity(liftId);
+    }
+    setTimeout(() => {
+      const element = typeof document !== 'undefined' ? document.getElementById(`analytics-lift-${liftId}`) : null;
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
+
   const handleResortChange = (event) => {
     const nextId = event.target.value;
     setSelectedResortId(nextId);
     setNotice(null);
+    setExpandedLiftId(null);
+    setLiftActivity({});
+    setActivityError(null);
     load(nextId);
   };
 
@@ -75,8 +138,14 @@ function AdminHomeContent() {
       } else {
         setNotice('The weather service is not available right now. Showing the last saved snow report.');
       }
-      const detailData = await api.admin.resort(selectedResortId);
+      const [detailData, analyticsData] = await Promise.all([
+        api.admin.resort(selectedResortId),
+        api.admin.analytics(selectedResortId),
+      ]);
       setDetail(detailData);
+      setAnalytics(analyticsData);
+      setLiftActivity({});
+      if (expandedLiftId) loadLiftActivity(expandedLiftId);
     } catch (refreshError) {
       setNotice(refreshError?.message || 'Could not refresh the snow report right now.');
     } finally {
@@ -101,11 +170,20 @@ function AdminHomeContent() {
     }
   };
 
+  const liftStats = Array.isArray(analytics?.lifts) ? analytics.lifts : [];
+  const analyticsLiftById = useMemo(() => new Map(liftStats.map((item) => [item.id, item])), [liftStats]);
   const snow = insight?.snow || {};
   const current = insight?.current || {};
   const forecast = Array.isArray(insight?.forecast) ? insight.forecast : [];
   const lifts = detail?.lifts || [];
   const openLiftsCount = lifts.filter((lift) => lift.status === 'open').length;
+
+  const usage = analytics?.usage || {};
+  const predictionStats = analytics?.predictions || {};
+  const reportStats = analytics?.reports || {};
+  const outlierInfo = analytics?.outliers || { count: 0, items: [] };
+  const outlierItems = Array.isArray(outlierInfo.items) ? outlierInfo.items : [];
+  const outlierCount = Number(outlierInfo.count) || 0;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 lg:px-6">
@@ -135,7 +213,7 @@ function AdminHomeContent() {
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Admin</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">
-            See how snow changes expected visitors and keep lift status up to date.
+            See app use, prediction accuracy, flagged outliers, snow effects, and lift status.
           </p>
         </div>
         {resorts.length > 1 ? (
@@ -170,6 +248,205 @@ function AdminHomeContent() {
         </div>
       ) : insight ? (
         <div className="mt-5 space-y-4">
+          {/* App use and prediction accuracy */}
+          {analytics && (
+            <section className="card p-4 sm:p-5" data-testid="admin-analytics">
+              <div className="mb-3 flex items-start gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Activity className="h-4 w-4" /></span>
+                <div>
+                  <h2 className="font-display text-base font-bold text-ink">App use and predictions</h2>
+                  <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+                    Anonymous counts from people using the app. Each prediction is checked against wait times measured at the lifts.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                <StatTile
+                  label="Using now"
+                  value={Number(usage.active_now || 0).toLocaleString()}
+                  hint={`${Number(usage.riding_now || 0)} riding · ${Number(usage.in_queue_now || 0)} in line`}
+                  testId="analytics-active-users"
+                />
+                <StatTile
+                  label="People today"
+                  value={Number(usage.users_today || 0).toLocaleString()}
+                  hint={`${Number(usage.users_yesterday || 0)} yesterday`}
+                  testId="analytics-users-today"
+                />
+                <StatTile
+                  label="People, 7 days"
+                  value={Number(usage.users_7d || 0).toLocaleString()}
+                  hint="Daily visits, added up"
+                  testId="analytics-users-7d"
+                />
+                <StatTile
+                  label="Predictions today"
+                  value={Number(predictionStats.today || 0).toLocaleString()}
+                  hint={`${Number(predictionStats.last_7d || 0).toLocaleString()} in the last 7 days`}
+                  testId="analytics-predictions-today"
+                />
+                <StatTile
+                  label="Average error"
+                  value={predictionStats.evaluated ? formatWaitMinutes(predictionStats.avg_error_minutes) : '—'}
+                  hint={predictionStats.evaluated
+                    ? `${predictionStats.within_3_min_pct}% within 3 min · ${predictionStats.evaluated} checks`
+                    : 'No checks yet'}
+                  testId="analytics-avg-error"
+                />
+                <StatTile
+                  label="Flagged outliers"
+                  value={outlierCount.toLocaleString()}
+                  hint="Large or unusual waits"
+                  testId="analytics-outlier-count"
+                  alert={outlierCount > 0}
+                />
+              </div>
+
+              <p data-testid="admin-reports-summary" className="mt-2.5 text-[11px] font-medium text-muted">
+                Rider wait reports: {Number(reportStats.today || 0).toLocaleString()} today and {Number(reportStats.last_7d || 0).toLocaleString()} in the last 7 days.
+                Counts are anonymous and reset each day.
+              </p>
+
+              <div className="mt-4 border-t border-line pt-3">
+                <UsageTrendChart days={usage.days || []} />
+              </div>
+
+              <div className="mt-4 border-t border-line pt-3">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-ink sm:text-base">Predictions and app users by lift</h3>
+                  <span className="text-[11px] text-muted">Tap a lift to see who is on it now.</span>
+                </div>
+                <div className="space-y-2" data-testid="admin-analytics-lifts">
+                  {liftStats.map((stat) => {
+                    const expanded = expandedLiftId === stat.id;
+                    return (
+                      <div key={stat.id} id={`analytics-lift-${stat.id}`} data-testid={`analytics-lift-${stat.id}`} className="rounded-2xl border border-line bg-canvas/40">
+                        <button
+                          type="button"
+                          onClick={() => toggleLift(stat.id)}
+                          aria-expanded={expanded}
+                          data-testid={`analytics-lift-toggle-${stat.id}`}
+                          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-left transition hover:bg-white/70"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-display text-sm font-bold text-ink sm:text-base">{stat.name}</span>
+                              <LiftStatusPill status={stat.status} liftId={`analytics-${stat.id}`} />
+                              {stat.active_users?.total > 0 && (
+                                <span data-testid={`analytics-lift-riders-${stat.id}`} className="inline-flex items-center gap-1 rounded-full bg-skyfill px-2.5 py-1 text-[11px] font-bold text-skytext">
+                                  <Users className="h-3 w-3" />
+                                  {stat.active_users.total} on this lift now
+                                </span>
+                              )}
+                            </div>
+                            <p data-testid={`analytics-lift-accuracy-${stat.id}`} className="mt-1 text-[11px] font-medium text-muted">
+                              {Number(stat.predictions_7d || 0).toLocaleString()} prediction{Number(stat.predictions_7d) === 1 ? '' : 's'} in 7 days · {liftAccuracyText(stat.accuracy)} · {Number(stat.reports_7d || 0).toLocaleString()} rider wait{Number(stat.reports_7d) === 1 ? '' : 's'}
+                            </p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-skytext">
+                            {expanded ? 'Hide' : 'View riders'}
+                            <ChevronDown className={`h-4 w-4 transition ${expanded ? 'rotate-180' : ''}`} />
+                          </span>
+                        </button>
+                        {expanded && (
+                          <LiftActivityPanel
+                            liftName={stat.name}
+                            liftId={stat.id}
+                            loading={activityLoadingId === stat.id}
+                            error={activityError}
+                            activity={liftActivity[stat.id]}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Flagged outliers */}
+          {analytics && (
+            <section className="card p-4 sm:p-5" data-testid="admin-outliers">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${outlierCount > 0 ? 'bg-peaktext' : 'bg-ink'}`}>
+                    <AlertTriangle className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-base font-bold text-ink">Flagged outliers</h2>
+                    <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+                      Waits of 45 minutes or more, waits far above the prediction, or reports over the 2-hour limit. Check these for bad data.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  data-testid="admin-outliers-count"
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold tabular-nums ${outlierCount > 0 ? 'bg-peakfill text-peaktext' : 'bg-canvas text-muted ring-1 ring-line'}`}
+                >
+                  {outlierCount} flagged
+                </span>
+              </div>
+
+              {outlierItems.length === 0 ? (
+                <p data-testid="admin-outliers-empty" className="rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">
+                  No large outliers in the last 7 days.
+                </p>
+              ) : (
+                <ul className="space-y-2" data-testid="admin-outliers-list">
+                  {outlierItems.map((item, index) => {
+                    const canOpen = liftStats.some((stat) => stat.id === item.lift_id);
+                    return (
+                      <li
+                        key={`${item.kind}-${item.id}-${index}`}
+                        data-testid={`admin-outlier-${index}`}
+                        data-lift-id={item.lift_id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-modfill/60 px-3.5 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-peakfill px-2.5 py-0.5 text-[10px] font-bold text-peaktext">{item.flag_label}</span>
+                            <span className="font-display text-sm font-bold text-ink">{item.lift_name}</span>
+                            <span className="text-[11px] font-medium text-muted">{formatRelativeTime(item.observed_at_utc)}</span>
+                          </div>
+                          <p className="mt-1 text-xs font-medium text-ink">
+                            {item.kind === 'rejected_report'
+                              ? `A rider reported ${formatWaitMinutes(item.wait_minutes) || 'a very long wait'}. The app did not use it.`
+                              : (
+                                <>
+                                  A rider waited {formatWaitMinutes(item.wait_minutes)}
+                                  {item.predicted_wait_minutes !== null && item.predicted_wait_minutes !== undefined
+                                    ? ` · predicted ${formatWaitMinutes(item.predicted_wait_minutes)} · off by ${formatWaitMinutes(item.abs_error_minutes)}`
+                                    : ''}.
+                                </>
+                              )}
+                          </p>
+                        </div>
+                        {canOpen && (
+                          <button
+                            type="button"
+                            onClick={() => openLiftFromOutlier(item.lift_id)}
+                            data-testid={`admin-outlier-open-${item.lift_id}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition hover:bg-canvas"
+                          >
+                            View lift
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {outlierCount > outlierItems.length && (
+                <p className="mt-2 text-[11px] text-muted">
+                  Showing the newest {outlierItems.length} of {outlierCount} flagged items.
+                </p>
+              )}
+            </section>
+          )}
+
           {/* Snow summary */}
           <section className="card p-4 sm:p-5" data-testid="admin-snow-summary">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -276,6 +553,7 @@ function AdminHomeContent() {
               {lifts.map((lift) => {
                 const busy = updatingLiftId === lift.id;
                 const open = lift.status === 'open';
+                const liveUsers = analyticsLiftById.get(lift.id)?.active_users?.total || 0;
                 return (
                   <article key={lift.id} data-testid={`admin-lift-${lift.id}`} className="rounded-2xl border border-line bg-canvas/40 p-3.5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -286,6 +564,12 @@ function AdminHomeContent() {
                           <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
                             {open ? `${lift.state?.displayed_wait_minutes ?? 0} min wait` : STATUS_LABELS[lift.status] || 'Closed'}
                           </span>
+                          {liveUsers > 0 && (
+                            <span data-testid={`lift-users-now-${lift.id}`} className="inline-flex items-center gap-1 rounded-full bg-skyfill px-2.5 py-1 text-[11px] font-bold text-skytext">
+                              <Users className="h-3 w-3" />
+                              {liveUsers} app user{liveUsers === 1 ? '' : 's'} now
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-[11px] font-medium text-muted">
                           {liftSnowImpactText(lift)} · {lift.active_runs_count} of {lift.total_runs_count} runs open
@@ -325,7 +609,7 @@ function AdminHomeContent() {
 
 export default function Admin() {
   return (
-    <AuthGate title="Admin sign in" subtitle="Sign in with your admin account to view snow insights and manage lifts.">
+    <AuthGate title="Admin sign in" subtitle="Sign in with your admin account to view app analytics, snow insights, and lift status.">
       <AdminHomeContent />
     </AuthGate>
   );

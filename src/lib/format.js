@@ -121,6 +121,14 @@ export function forecastDayLabel(dateStr) {
   return parsed.toLocaleDateString([], { weekday: 'short' });
 }
 
+export function formatWaitMinutes(minutes) {
+  if (minutes === null || minutes === undefined || minutes === '') return '';
+  const value = Number(minutes);
+  if (!Number.isFinite(value)) return '';
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded} min`;
+}
+
 export function formatShortDate(dateStr) {
   if (!dateStr) return '';
   const parsed = new Date(`${dateStr}T12:00:00`);

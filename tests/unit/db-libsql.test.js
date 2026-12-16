@@ -24,7 +24,7 @@ describe('libSQL/Turso database driver', () => {
     const db = await openDatabase({ url: `file:${tempDbPath()}`, runMigrations: true });
     expect(db.dialect).toBe('libsql');
     const migrations = await all(db, 'SELECT filename FROM schema_migrations ORDER BY filename');
-    expect(migrations.map((row) => row.filename)).toEqual(['001_init.sql', '002_client_observation_id.sql', '003_snow_api.sql']);
+    expect(migrations.map((row) => row.filename)).toEqual(['001_init.sql', '002_client_observation_id.sql', '003_snow_api.sql', '004_admin_analytics.sql']);
     expect(await migrate(db)).toEqual([]);
 
     await run(db, 'INSERT INTO resorts (id, name, region, timezone, perimeter_polygon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', 'libsql-test', 'LibSQL Test', 'Test Region', 'UTC', '{}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');

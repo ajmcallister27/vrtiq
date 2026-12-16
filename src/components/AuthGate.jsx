@@ -4,7 +4,7 @@ import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { BrandMark, BrandWordmark } from './Brand';
 
-export function LoginForm({ title = 'Admin sign in', subtitle = 'Sign in with your admin account to view snow insights and manage lifts.' }) {
+export function LoginForm({ title = 'Admin sign in', subtitle = 'Sign in with your admin account to view app analytics, snow insights, and lift status.' }) {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

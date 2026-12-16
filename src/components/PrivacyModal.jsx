@@ -11,7 +11,7 @@ const POINTS = [
   {
     icon: ShieldCheck,
     title: 'Nothing personal is stored',
-    body: 'Wait times are saved only as an anonymous count for each lift. No account, name, contact details, or device ID is kept.',
+    body: 'Wait times and visits are saved only as anonymous counts. No account, name, contact details, or device ID is kept. The visit count code changes each day.',
   },
   {
     icon: MapPinOff,

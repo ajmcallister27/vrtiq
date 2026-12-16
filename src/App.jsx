@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/lib/toast';
 import { AuthProvider } from '@/lib/AuthContext';
 import { ModeProvider } from '@/lib/ModeContext';
-import { DeviceConditionsProvider } from '@/lib/DeviceConditions';
-import { TrackingProvider } from '@/lib/TrackingContext';
+import { DeviceConditionsProvider, useDeviceConditions } from '@/lib/DeviceConditions';
+import { TrackingProvider, useTracking } from '@/lib/TrackingContext';
+import { buildPresencePayload, getVisitorKey, readPrimaryResortId, sendPresence } from '@/lib/presence';
 import TopBar from '@/components/TopBar';
 import LiftBoard from '@/pages/LiftBoard';
 import Glance from '@/pages/Glance';
@@ -12,9 +13,55 @@ import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
 import { LoginPage } from '@/components/AuthGate';
 
+/**
+ * Sends a small anonymous heartbeat while the public app is open. It powers
+ * app-use counts and the admin "who is on this lift now" view. No personal
+ * details are sent, and the server stores only a daily rotating hash.
+ */
+function usePresenceHeartbeat(enabled) {
+  const location = useLocation();
+  const tracking = useTracking();
+  const { isOffline } = useDeviceConditions();
+  const [visitorKey] = useState(() => getVisitorKey());
+  const snapshot = tracking.snapshot || {};
+  const resortId = snapshot.resort_id || readPrimaryResortId(location.search);
+  const onboardingMode = tracking.onboardingMode;
+  const heartbeatKey = [
+    snapshot.state || '',
+    snapshot.lift_id || '',
+    snapshot.queue_entry_utc || '',
+    snapshot.load_utc || '',
+    snapshot.last_wait_seconds ?? '',
+    resortId || '',
+    onboardingMode || '',
+  ].join('|');
+
+  useEffect(() => {
+    if (!enabled || isOffline || !visitorKey) return undefined;
+    const send = () => {
+      if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
+      sendPresence(buildPresencePayload({ visitorKey, snapshot, onboardingMode, resortId }));
+    };
+    send();
+    const timer = setInterval(send, 60_000);
+    const onVisibility = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') send();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // heartbeatKey covers the snapshot fields that change the payload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, isOffline, visitorKey, heartbeatKey]);
+}
+
 function AppFrame() {
   const location = useLocation();
   const bareChrome = location.pathname === '/glance' || location.pathname === '/login' || location.pathname === '/admin';
+  const publicPage = location.pathname !== '/admin' && location.pathname !== '/login';
+  usePresenceHeartbeat(publicPage);
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
       {!bareChrome && <TopBar />}

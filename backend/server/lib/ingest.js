@@ -2,6 +2,7 @@ import { get, transaction } from './db.js';
 import { insertDownhillArrival, insertObservation, recalculateLiftWaitState } from './forecast.js';
 import { sanitizeObservation, writeAuditLog, AUDIT_SOURCES } from './privacy.js';
 import { OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from './forecast.js';
+import { evaluateObservationForPrediction } from './analytics.js';
 import { nowIso } from './util.js';
 
 export const PUBLIC_OBSERVATION_SOURCES = ['passive_geofence'];
@@ -116,6 +117,15 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
   if (inserted.duplicate) {
     return { ok: true, duplicate: true, kind: 'queue_wait', lift_id: lift.id, clean, strippedFields };
   }
+
+  await evaluateObservationForPrediction(db, {
+    observationId: inserted.id,
+    liftId: lift.id,
+    resortId: lift.resort_id,
+    observedAtUtc: new Date(observedMs).toISOString(),
+    waitSeconds,
+    now,
+  });
 
   await writeAuditLog(db, {
     received_at_utc: receivedAt,

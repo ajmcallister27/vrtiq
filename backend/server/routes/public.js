@@ -7,6 +7,7 @@ import { zeroPiiIngestMiddleware } from '../lib/privacy.js';
 import { recommendRoutes } from '../lib/routing.js';
 import { hashApiKey, safeKeyEquals } from '../lib/auth.js';
 import { triggerSnowRefresh } from '../lib/snow.js';
+import { evaluateObservationForPrediction, recordPresence } from '../lib/analytics.js';
 import { clamp, nowIso } from '../lib/util.js';
 
 function parseResortIds(query) {
@@ -62,6 +63,18 @@ export function createPublicRouter(db) {
     res.json({ resorts, lifts, generated_at: nowIso() });
   });
 
+  // Anonymous app presence heartbeat: powers app-use counts and the live
+  // "who is on this lift" view in the admin area. Only a daily rotating hash
+  // of the client key is stored.
+  router.post('/app/presence', async (req, res, next) => {
+    try {
+      const result = await recordPresence(db, req.body || {}, { secret: req.app.locals.jwtSecret, now: new Date() });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/observations/batch', zeroPiiIngestMiddleware, async (req, res) => {
     const count = req.observationIngressCount || 0;
     if (!Array.isArray(req.body?.observations) || count === 0) {
@@ -114,13 +127,21 @@ export function createPublicRouter(db) {
     const derivedWaitSeconds = clamp(Math.round(ratio * 6 * 60), OUTLIER_MIN_SECONDS, OUTLIER_MAX_SECONDS);
     const derivedWaitMinutes = Number((derivedWaitSeconds / 60).toFixed(2));
     const now = new Date();
-    await insertObservation(db, {
+    const inserted = await insertObservation(db, {
       observation_id: undefined,
       lift_id: lift.id,
       observed_at_utc: nowIso(now),
       wait_seconds: derivedWaitSeconds,
       source: 'rfid_scan',
       is_offline_backfill: false,
+    });
+    await evaluateObservationForPrediction(db, {
+      observationId: inserted.id,
+      liftId: lift.id,
+      resortId: resort.id,
+      observedAtUtc: nowIso(now),
+      waitSeconds: derivedWaitSeconds,
+      now,
     });
     const state = await recalculateLiftWaitState(db, lift.id, { now });
     res.json({

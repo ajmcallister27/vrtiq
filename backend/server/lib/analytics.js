@@ -1,0 +1,665 @@
+import crypto from 'node:crypto';
+import { all, get, run } from './db.js';
+import { clamp, getLocalParts, nowIso, uuid } from './util.js';
+
+export const PRESENCE_STATES = Object.freeze(['browsing', 'in_resort', 'in_queue', 'riding', 'skiing']);
+export const PRESENCE_MODES = Object.freeze(['location', 'fallback', 'browser']);
+export const PRESENCE_ACTIVE_MINUTES = 5;
+export const ANALYTICS_WINDOW_DAYS = 7;
+export const PREDICTION_SNAPSHOT_MINUTES = 5;
+export const PREDICTION_SNAPSHOT_CHANGE_MINUTES = 4;
+export const EVALUATION_WINDOW_MINUTES = 30;
+export const ACCURACY_WITHIN_MINUTES = 3;
+export const LARGE_OUTLIER_MINUTES = 45;
+export const ABOVE_PREDICTION_FACTOR = 3;
+export const ABOVE_PREDICTION_MIN_MINUTES = 30;
+export const VISITOR_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
+
+function badRequest(message) {
+  return Object.assign(new Error(message), { statusCode: 400 });
+}
+
+function round1(value) {
+  return Math.round((Number(value) || 0) * 10) / 10;
+}
+
+function iso(value) {
+  return new Date(value).toISOString();
+}
+
+export function addDaysDateString(dateString, days) {
+  const date = new Date(`${dateString}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function localDateFor(timezone, date = new Date()) {
+  return getLocalParts(timezone || 'America/Los_Angeles', date).dateString;
+}
+
+function weekdayLabel(dateString) {
+  const date = new Date(`${dateString}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return dateString;
+  return date.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+}
+
+function parsePastIso(value, { now, maxPastMinutes = 24 * 60 } = {}) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const ms = new Date(value).getTime();
+  if (!Number.isFinite(ms)) return null;
+  const nowMs = now.getTime();
+  if (ms > nowMs + 5 * 60_000) return null;
+  if (ms < nowMs - maxPastMinutes * 60_000) return null;
+  return new Date(ms).toISOString();
+}
+
+/** Daily rotating visitor hash. The raw client key is never stored. */
+export function hashVisitorKey(visitorKey, { secret = '', activityDate } = {}) {
+  return crypto
+    .createHmac('sha256', String(secret || 'vrtiq-presence'))
+    .update(`${activityDate}|${visitorKey}`)
+    .digest('hex')
+    .slice(0, 40);
+}
+
+/**
+ * Validate and persist one anonymous presence heartbeat. Upserts a single row
+ * per daily visitor hash with the resort, lift, and riding state.
+ */
+export async function recordPresence(db, payload = {}, { secret = '', now = new Date() } = {}) {
+  const nowDate = new Date(now);
+  const visitorKey = typeof payload.visitor_key === 'string' ? payload.visitor_key.trim() : '';
+  if (!VISITOR_KEY_PATTERN.test(visitorKey)) throw badRequest('A valid visitor key is required.');
+
+  const state = String(payload.state || 'browsing').trim().toLowerCase();
+  if (!PRESENCE_STATES.includes(state)) {
+    throw badRequest('state must be one of: browsing, in_resort, in_queue, riding, skiing.');
+  }
+  const rawMode = String(payload.mode || 'browser').trim().toLowerCase();
+  const mode = PRESENCE_MODES.includes(rawMode) ? rawMode : 'browser';
+
+  let lift = null;
+  if (payload.lift_id !== undefined && payload.lift_id !== null && String(payload.lift_id).trim()) {
+    lift = (await get(db, 'SELECT id, resort_id, name, status FROM lifts WHERE id = ?', String(payload.lift_id).trim())) || null;
+    if (!lift) throw badRequest('Unknown lift.');
+  }
+  let resort = null;
+  if (lift) {
+    resort = (await get(db, 'SELECT id, name, timezone FROM resorts WHERE id = ?', lift.resort_id)) || null;
+  } else if (payload.resort_id !== undefined && payload.resort_id !== null && String(payload.resort_id).trim()) {
+    resort = (await get(db, 'SELECT id, name, timezone FROM resorts WHERE id = ?', String(payload.resort_id).trim())) || null;
+    if (!resort) throw badRequest('Unknown resort.');
+  }
+
+  const needsLift = state === 'in_queue' || state === 'riding';
+  if (needsLift && !lift) throw badRequest('lift_id is required when state is in_queue or riding.');
+
+  const storedLiftId = needsLift ? lift.id : null;
+  const timezone = resort?.timezone || 'America/Los_Angeles';
+  const activityDate = localDateFor(timezone, nowDate);
+  const queueEnteredAt = parsePastIso(payload.queue_entered_at, { now: nowDate });
+  const loadedAt = parsePastIso(payload.loaded_at, { now: nowDate });
+
+  let waitSeconds = null;
+  if (state === 'riding') {
+    const rawWait = Number(payload.wait_seconds);
+    const hasWait = payload.wait_seconds !== null && payload.wait_seconds !== undefined && payload.wait_seconds !== ''
+      && Number.isFinite(rawWait) && rawWait >= 0 && rawWait <= 7200;
+    if (hasWait) {
+      waitSeconds = Math.round(rawWait);
+    } else if (queueEnteredAt && loadedAt) {
+      const derived = Math.round((new Date(loadedAt).getTime() - new Date(queueEnteredAt).getTime()) / 1000);
+      if (derived >= 0 && derived <= 7200) waitSeconds = derived;
+    }
+  }
+
+  const visitorHash = hashVisitorKey(visitorKey, { secret, activityDate });
+  const timestamp = nowIso(nowDate);
+  const existing = await get(db, 'SELECT first_seen_at FROM app_presence WHERE visitor_hash = ?', visitorHash);
+  await run(
+    db,
+    `INSERT INTO app_presence
+      (visitor_hash, activity_date, resort_id, lift_id, state, queue_entered_at, loaded_at, wait_seconds, mode, first_seen_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(visitor_hash) DO UPDATE SET
+       activity_date = excluded.activity_date,
+       resort_id = excluded.resort_id,
+       lift_id = excluded.lift_id,
+       state = excluded.state,
+       queue_entered_at = excluded.queue_entered_at,
+       loaded_at = excluded.loaded_at,
+       wait_seconds = excluded.wait_seconds,
+       mode = excluded.mode,
+       updated_at = excluded.updated_at`,
+    visitorHash,
+    activityDate,
+    resort?.id || null,
+    storedLiftId,
+    state,
+    needsLift ? queueEnteredAt : null,
+    state === 'riding' ? loadedAt : null,
+    waitSeconds,
+    mode,
+    existing?.first_seen_at || timestamp,
+    timestamp
+  );
+
+  return {
+    ok: true,
+    state,
+    mode,
+    resort_id: resort?.id || null,
+    lift_id: storedLiftId,
+    wait_seconds: waitSeconds,
+    activity_date: activityDate,
+  };
+}
+
+/**
+ * Save a prediction snapshot when it is new enough to matter: first record,
+ * every few minutes, or when the prediction or data mode changes clearly.
+ */
+export async function recordPredictionSnapshot(db, { lift, state, now = new Date() } = {}) {
+  if (!lift?.id || !lift?.resort_id || !state) return null;
+  const nowDate = new Date(now);
+  const last = await get(db, 'SELECT * FROM wait_predictions WHERE lift_id = ? ORDER BY predicted_at_utc DESC LIMIT 1', lift.id);
+  if (last) {
+    const ageMs = nowDate.getTime() - new Date(last.predicted_at_utc).getTime();
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 60_000) return null;
+    const changed = last.data_mode !== state.data_mode
+      || Math.abs(Number(last.displayed_wait_minutes) - Number(state.displayed_wait_minutes)) >= PREDICTION_SNAPSHOT_CHANGE_MINUTES
+      || Math.abs(Number(last.forecast_wait_minutes) - Number(state.forecast_wait_minutes)) >= PREDICTION_SNAPSHOT_CHANGE_MINUTES;
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < PREDICTION_SNAPSHOT_MINUTES * 60_000 && !changed) return null;
+  }
+  const id = uuid();
+  const timestamp = nowIso(nowDate);
+  await run(
+    db,
+    `INSERT INTO wait_predictions
+      (id, resort_id, lift_id, predicted_at_utc, displayed_wait_minutes, forecast_wait_minutes, predicted_arrival_wait_minutes, data_mode, confidence_score, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    lift.resort_id,
+    lift.id,
+    timestamp,
+    Number(state.displayed_wait_minutes) || 0,
+    Number(state.forecast_wait_minutes ?? state.displayed_wait_minutes) || 0,
+    Number(state.predicted_arrival_wait_minutes ?? state.displayed_wait_minutes) || 0,
+    state.data_mode,
+    Number(state.confidence_score) || 0.4,
+    timestamp
+  );
+  return id;
+}
+
+/**
+ * Check one measured wait against the latest prediction issued before it
+ * (within the evaluation window) and store the result once per observation.
+ */
+export async function evaluateObservationForPrediction(db, { observationId, liftId, resortId, observedAtUtc, waitSeconds, now = new Date() } = {}) {
+  if (!observationId || !liftId || !resortId) return null;
+  const observedMs = new Date(observedAtUtc).getTime();
+  const wait = Number(waitSeconds);
+  if (!Number.isFinite(observedMs) || !Number.isFinite(wait)) return null;
+  const observedIso = new Date(observedMs).toISOString();
+  const cutoffIso = new Date(observedMs - EVALUATION_WINDOW_MINUTES * 60_000).toISOString();
+  const prediction = await get(
+    db,
+    'SELECT * FROM wait_predictions WHERE lift_id = ? AND predicted_at_utc <= ? AND predicted_at_utc >= ? ORDER BY predicted_at_utc DESC LIMIT 1',
+    liftId,
+    observedIso,
+    cutoffIso
+  );
+  if (!prediction) return null;
+  const existing = await get(db, 'SELECT id FROM prediction_evaluations WHERE observation_id = ?', observationId);
+  if (existing) return { id: existing.id, duplicate: true };
+
+  const actualMinutes = wait / 60;
+  const predicted = Number(prediction.displayed_wait_minutes) || 0;
+  const errorMinutes = round1(predicted - actualMinutes);
+  const absErrorMinutes = round1(Math.abs(predicted - actualMinutes));
+  const within3 = absErrorMinutes <= ACCURACY_WITHIN_MINUTES ? 1 : 0;
+  const id = uuid();
+  try {
+    await run(
+      db,
+      `INSERT INTO prediction_evaluations
+        (id, prediction_id, observation_id, resort_id, lift_id, predicted_at_utc, observed_at_utc, predicted_wait_minutes, actual_wait_minutes, error_minutes, abs_error_minutes, within_3_min, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      prediction.id,
+      observationId,
+      resortId,
+      liftId,
+      prediction.predicted_at_utc,
+      observedIso,
+      predicted,
+      round1(actualMinutes),
+      errorMinutes,
+      absErrorMinutes,
+      within3,
+      nowIso(now)
+    );
+  } catch (error) {
+    if (/UNIQUE/i.test(String(error?.message || ''))) return null;
+    throw error;
+  }
+  return {
+    id,
+    predicted_wait_minutes: predicted,
+    actual_wait_minutes: round1(actualMinutes),
+    error_minutes: errorMinutes,
+    abs_error_minutes: absErrorMinutes,
+    within_3_min: Boolean(within3),
+  };
+}
+
+/** Flag huge waits: 45+ minutes, or 30+ minutes and 3x the prediction. */
+export function classifyWaitOutlier({ waitSeconds, expectedMinutes = null } = {}) {
+  const seconds = Number(waitSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const minutes = seconds / 60;
+  if (minutes >= LARGE_OUTLIER_MINUTES) return 'very_long_wait';
+  if (expectedMinutes !== null && expectedMinutes !== undefined) {
+    const expected = Number(expectedMinutes);
+    if (Number.isFinite(expected) && expected > 0) {
+      const threshold = Math.max(ABOVE_PREDICTION_MIN_MINUTES, expected * ABOVE_PREDICTION_FACTOR);
+      if (minutes >= threshold) return 'far_above_prediction';
+    }
+  }
+  return null;
+}
+
+export function outlierFlagLabel(flag) {
+  if (flag === 'very_long_wait') return 'Very long wait';
+  if (flag === 'far_above_prediction') return 'Much longer than predicted';
+  if (flag === 'over_limit') return 'Reported wait over 2 hours';
+  return 'Unusual wait';
+}
+
+export function summarizeAccuracy(evaluations = []) {
+  const count = evaluations.length;
+  if (count === 0) {
+    return { evaluated: 0, avg_error_minutes: null, within_3_min_pct: null, bias_minutes: null };
+  }
+  let absSum = 0;
+  let errorSum = 0;
+  let within = 0;
+  for (const item of evaluations) {
+    const absError = Math.abs(Number(item.abs_error_minutes) || 0);
+    absSum += absError;
+    errorSum += Number(item.error_minutes) || 0;
+    if (absError <= ACCURACY_WITHIN_MINUTES) within += 1;
+  }
+  return {
+    evaluated: count,
+    avg_error_minutes: round1(absSum / count),
+    within_3_min_pct: Math.round((within / count) * 100),
+    bias_minutes: round1(errorSum / count),
+  };
+}
+
+function countBy(items, keyFn) {
+  const counts = {};
+  for (const item of items) {
+    const key = keyFn(item);
+    if (key === null || key === undefined) continue;
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
+}
+
+function groupBy(items, keyFn) {
+  const map = new Map();
+  for (const item of items) {
+    const key = keyFn(item);
+    if (key === null || key === undefined) continue;
+    const list = map.get(key);
+    if (list) list.push(item);
+    else map.set(key, [item]);
+  }
+  return map;
+}
+
+/** Latest prediction at or before iso, within the evaluation window. Expects ascending order. */
+function findPredictionBefore(predictions, isoString, windowMinutes = EVALUATION_WINDOW_MINUTES) {
+  if (!Array.isArray(predictions) || predictions.length === 0) return null;
+  const target = new Date(isoString).getTime();
+  if (!Number.isFinite(target)) return null;
+  const minimum = target - windowMinutes * 60_000;
+  let found = null;
+  for (const prediction of predictions) {
+    const time = new Date(prediction.predicted_at_utc).getTime();
+    if (!Number.isFinite(time)) continue;
+    if (time > target) break;
+    if (time >= minimum) found = prediction;
+  }
+  return found;
+}
+
+function makeWindow(nowDate, timezone) {
+  const todayDate = localDateFor(timezone, nowDate);
+  const dayDates = Array.from({ length: ANALYTICS_WINDOW_DAYS }, (_, index) => addDaysDateString(todayDate, index - (ANALYTICS_WINDOW_DAYS - 1)));
+  return {
+    todayDate,
+    yesterdayDate: addDaysDateString(todayDate, -1),
+    dayDates,
+    dayDateSet: new Set(dayDates),
+    windowStartDate: dayDates[0],
+    windowStartIso: new Date(nowDate.getTime() - (ANALYTICS_WINDOW_DAYS + 1) * 24 * 3600_000).toISOString(),
+    activeCutoffMs: nowDate.getTime() - PRESENCE_ACTIVE_MINUTES * 60_000,
+  };
+}
+
+function serializeWaitOutlier({ obs, expected, flag, liftName }) {
+  const waitSeconds = Number(obs.wait_seconds) || 0;
+  const waitMinutes = round1(waitSeconds / 60);
+  const predicted = expected === null || expected === undefined || !Number.isFinite(Number(expected)) ? null : Number(expected);
+  return {
+    kind: 'wait_report',
+    id: obs.observation_id,
+    lift_id: obs.lift_id,
+    lift_name: liftName || obs.lift_id,
+    observed_at_utc: obs.observed_at_utc,
+    wait_seconds: waitSeconds,
+    wait_minutes: waitMinutes,
+    predicted_wait_minutes: predicted,
+    error_minutes: predicted === null ? null : round1(predicted - waitMinutes),
+    abs_error_minutes: predicted === null ? null : round1(Math.abs(predicted - waitMinutes)),
+    flag,
+    flag_label: outlierFlagLabel(flag),
+  };
+}
+
+async function loadResortRows(db, resortId, window) {
+  const presenceRows = await all(
+    db,
+    'SELECT * FROM app_presence WHERE resort_id = ? AND (activity_date >= ? OR updated_at >= ?)',
+    resortId,
+    window.windowStartDate,
+    new Date(window.activeCutoffMs).toISOString()
+  );
+  const predictionRows = await all(
+    db,
+    'SELECT id, resort_id, lift_id, predicted_at_utc, displayed_wait_minutes, forecast_wait_minutes, predicted_arrival_wait_minutes, data_mode FROM wait_predictions WHERE resort_id = ? AND predicted_at_utc >= ? ORDER BY predicted_at_utc ASC',
+    resortId,
+    window.windowStartIso
+  );
+  const evaluationRows = await all(
+    db,
+    'SELECT * FROM prediction_evaluations WHERE resort_id = ? AND observed_at_utc >= ? ORDER BY observed_at_utc DESC',
+    resortId,
+    window.windowStartIso
+  );
+  const observationRows = await all(
+    db,
+    `SELECT o.observation_id, o.lift_id, o.observed_at_utc, o.wait_seconds, o.source, o.is_offline_backfill
+     FROM anonymized_queue_observations o
+     JOIN lifts l ON l.id = o.lift_id
+     WHERE l.resort_id = ? AND o.observed_at_utc >= ?
+     ORDER BY o.observed_at_utc DESC`,
+    resortId,
+    window.windowStartIso
+  );
+  const rejectedRows = await all(
+    db,
+    `SELECT a.id, a.received_at_utc, a.lift_id, a.wait_seconds
+     FROM telemetry_audit_log a
+     JOIN lifts l ON l.id = a.lift_id
+     WHERE l.resort_id = ? AND a.accepted = 0 AND a.rejection_reason = 'outlier_above_7200s' AND a.received_at_utc >= ?
+     ORDER BY a.received_at_utc DESC`,
+    resortId,
+    window.windowStartIso
+  );
+  return { presenceRows, predictionRows, evaluationRows, observationRows, rejectedRows };
+}
+
+/**
+ * Admin analytics for one resort: app use, prediction volume, accuracy by
+ * lift, live app riders per lift, and flagged large outliers.
+ */
+export async function buildAdminAnalytics(db, { resort, lifts = [], now = new Date() } = {}) {
+  const nowDate = new Date(now);
+  const timezone = resort?.timezone || 'America/Los_Angeles';
+  const window = makeWindow(nowDate, timezone);
+  const liftById = new Map(lifts.map((lift) => [lift.id, lift]));
+  const { presenceRows, predictionRows, evaluationRows, observationRows, rejectedRows } = await loadResortRows(db, resort.id, window);
+
+  const inLocalWindow = (value) => window.dayDateSet.has(localDateFor(timezone, value));
+  const predictionsInWindow = predictionRows.filter((row) => inLocalWindow(row.predicted_at_utc));
+  const evaluationsInWindow = evaluationRows.filter((row) => inLocalWindow(row.observed_at_utc));
+  const observationsInWindow = observationRows.filter((row) => inLocalWindow(row.observed_at_utc));
+  const presenceInWindow = presenceRows.filter((row) => row.activity_date >= window.windowStartDate && row.activity_date <= window.todayDate);
+  const activePresence = presenceRows.filter((row) => row.resort_id === resort.id && new Date(row.updated_at).getTime() >= window.activeCutoffMs);
+
+  const predictionsByLift = groupBy(predictionRows, (row) => row.lift_id);
+  const evaluationsByObservation = new Map(evaluationRows.map((row) => [row.observation_id, row]));
+
+  const outlierItems = [];
+  for (const obs of observationsInWindow) {
+    const evaluation = evaluationsByObservation.get(obs.observation_id) || null;
+    const prediction = evaluation ? null : findPredictionBefore(predictionsByLift.get(obs.lift_id), obs.observed_at_utc);
+    const expected = evaluation ? Number(evaluation.predicted_wait_minutes) : (prediction ? Number(prediction.displayed_wait_minutes) : null);
+    const flag = classifyWaitOutlier({ waitSeconds: obs.wait_seconds, expectedMinutes: expected });
+    if (!flag) continue;
+    outlierItems.push(serializeWaitOutlier({ obs, expected, flag, liftName: liftById.get(obs.lift_id)?.name }));
+  }
+  for (const audit of rejectedRows) {
+    if (!inLocalWindow(audit.received_at_utc)) continue;
+    const rawWait = audit.wait_seconds === null || audit.wait_seconds === undefined ? null : Number(audit.wait_seconds);
+    outlierItems.push({
+      kind: 'rejected_report',
+      id: audit.id,
+      lift_id: audit.lift_id,
+      lift_name: liftById.get(audit.lift_id)?.name || audit.lift_id,
+      observed_at_utc: audit.received_at_utc,
+      wait_seconds: rawWait,
+      wait_minutes: rawWait !== null && Number.isFinite(rawWait) ? round1(rawWait / 60) : null,
+      predicted_wait_minutes: null,
+      error_minutes: null,
+      abs_error_minutes: null,
+      flag: 'over_limit',
+      flag_label: outlierFlagLabel('over_limit'),
+    });
+  }
+  outlierItems.sort((a, b) => new Date(b.observed_at_utc).getTime() - new Date(a.observed_at_utc).getTime());
+
+  const liftStats = lifts.map((lift) => {
+    const liftPredictions = predictionsInWindow.filter((row) => row.lift_id === lift.id);
+    const liftEvaluations = evaluationsInWindow.filter((row) => row.lift_id === lift.id);
+    const liftObservations = observationsInWindow.filter((row) => row.lift_id === lift.id);
+    const liftActive = activePresence.filter((row) => row.lift_id === lift.id && (row.state === 'riding' || row.state === 'in_queue'));
+    const liftOutliers = outlierItems.filter((item) => item.lift_id === lift.id);
+    return {
+      id: lift.id,
+      name: lift.name,
+      status: lift.status,
+      predictions_today: liftPredictions.filter((row) => localDateFor(timezone, row.predicted_at_utc) === window.todayDate).length,
+      predictions_7d: liftPredictions.length,
+      reports_7d: liftObservations.length,
+      accuracy: summarizeAccuracy(liftEvaluations),
+      active_users: {
+        total: liftActive.length,
+        riding: liftActive.filter((row) => row.state === 'riding').length,
+        in_queue: liftActive.filter((row) => row.state === 'in_queue').length,
+      },
+      outliers_7d: liftOutliers.length,
+    };
+  });
+
+  const usersByDate = countBy(presenceInWindow, (row) => row.activity_date);
+  const predictionsByDate = countBy(predictionsInWindow, (row) => localDateFor(timezone, row.predicted_at_utc));
+  const reportsByDate = countBy(observationsInWindow, (row) => localDateFor(timezone, row.observed_at_utc));
+  const days = window.dayDates.map((date) => ({
+    date,
+    label: weekdayLabel(date),
+    users: usersByDate[date] || 0,
+    predictions: predictionsByDate[date] || 0,
+    reports: reportsByDate[date] || 0,
+  }));
+  const accuracy = summarizeAccuracy(evaluationsInWindow);
+
+  return {
+    generated_at: nowIso(nowDate),
+    resort: {
+      id: resort.id,
+      name: resort.name,
+      region: resort.region || '',
+      timezone,
+    },
+    usage: {
+      active_now: activePresence.length,
+      riding_now: activePresence.filter((row) => row.state === 'riding').length,
+      in_queue_now: activePresence.filter((row) => row.state === 'in_queue').length,
+      users_today: usersByDate[window.todayDate] || 0,
+      users_yesterday: usersByDate[window.yesterdayDate] || 0,
+      users_7d: days.reduce((sum, day) => sum + day.users, 0),
+      days,
+    },
+    predictions: {
+      today: predictionsByDate[window.todayDate] || 0,
+      last_7d: days.reduce((sum, day) => sum + day.predictions, 0),
+      ...accuracy,
+    },
+    reports: {
+      today: reportsByDate[window.todayDate] || 0,
+      last_7d: days.reduce((sum, day) => sum + day.reports, 0),
+    },
+    lifts: liftStats,
+    outliers: {
+      count: outlierItems.length,
+      items: outlierItems.slice(0, 12),
+    },
+  };
+}
+
+/**
+ * Detail for one lift: who is on it right now from the app (riding or in
+ * line), how long each waited, accuracy, and recent waits.
+ */
+export async function getLiftActivity(db, { lift, resort, now = new Date() } = {}) {
+  const nowDate = new Date(now);
+  const timezone = resort?.timezone || 'America/Los_Angeles';
+  const window = makeWindow(nowDate, timezone);
+  const liftId = lift.id;
+  const resortId = lift.resort_id;
+  const inLocalWindow = (value) => window.dayDateSet.has(localDateFor(timezone, value));
+
+  const presenceRows = await all(
+    db,
+    "SELECT * FROM app_presence WHERE resort_id = ? AND lift_id = ? AND state IN ('riding', 'in_queue') ORDER BY updated_at DESC",
+    resortId,
+    liftId
+  );
+  const activeRows = presenceRows.filter((row) => new Date(row.updated_at).getTime() >= window.activeCutoffMs);
+
+  const predictionRows = await all(
+    db,
+    'SELECT * FROM wait_predictions WHERE lift_id = ? AND predicted_at_utc >= ? ORDER BY predicted_at_utc ASC',
+    liftId,
+    window.windowStartIso
+  );
+  const evaluationRows = await all(
+    db,
+    'SELECT * FROM prediction_evaluations WHERE lift_id = ? AND observed_at_utc >= ? ORDER BY observed_at_utc DESC',
+    liftId,
+    window.windowStartIso
+  );
+  const observationRows = await all(
+    db,
+    'SELECT observation_id, lift_id, observed_at_utc, wait_seconds, source FROM anonymized_queue_observations WHERE lift_id = ? AND observed_at_utc >= ? ORDER BY observed_at_utc DESC LIMIT 80',
+    liftId,
+    window.windowStartIso
+  );
+  const stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', liftId);
+
+  const observationsInWindow = observationRows.filter((row) => inLocalWindow(row.observed_at_utc));
+  const evaluationsInWindow = evaluationRows.filter((row) => inLocalWindow(row.observed_at_utc));
+  const currentPredicted = stateRow ? Number(stateRow.displayed_wait_minutes) || 0 : null;
+  const evaluationsByObservation = new Map(evaluationRows.map((row) => [row.observation_id, row]));
+
+  const rankState = (state) => (state === 'riding' ? 0 : 1);
+  const sortedActive = [...activeRows].sort((a, b) => rankState(a.state) - rankState(b.state) || new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+  const people = sortedActive.map((row, index) => {
+    let waitMinutes = null;
+    let waitedSoFarMinutes = null;
+    let outlier = null;
+    if (row.state === 'riding') {
+      if (row.wait_seconds !== null && row.wait_seconds !== undefined && Number.isFinite(Number(row.wait_seconds))) {
+        const prediction = findPredictionBefore(predictionRows, row.loaded_at || row.updated_at);
+        const expected = prediction ? Number(prediction.displayed_wait_minutes) : currentPredicted;
+        outlier = classifyWaitOutlier({ waitSeconds: row.wait_seconds, expectedMinutes: expected });
+        waitMinutes = round1(Number(row.wait_seconds) / 60);
+      }
+    } else if (row.state === 'in_queue') {
+      const enteredMs = new Date(row.queue_entered_at || row.first_seen_at || row.updated_at).getTime();
+      const elapsedSeconds = Number.isFinite(enteredMs) ? (nowDate.getTime() - enteredMs) / 1000 : 0;
+      waitedSoFarMinutes = round1(clamp(elapsedSeconds, 0, 7200) / 60);
+    }
+    return {
+      key: `user-${index + 1}`,
+      label: `App user ${index + 1}`,
+      state: row.state,
+      wait_seconds: row.wait_seconds === null || row.wait_seconds === undefined ? null : Number(row.wait_seconds),
+      wait_minutes: waitMinutes,
+      waited_so_far_minutes: waitedSoFarMinutes,
+      queue_entered_at: row.queue_entered_at || null,
+      loaded_at: row.loaded_at || null,
+      updated_at: row.updated_at,
+      outlier: Boolean(outlier),
+      outlier_reason: outlier,
+      outlier_label: outlier ? outlierFlagLabel(outlier) : null,
+    };
+  });
+
+  const recentWaits = observationsInWindow.slice(0, 6).map((obs) => {
+    const evaluation = evaluationsByObservation.get(obs.observation_id) || null;
+    const prediction = evaluation ? null : findPredictionBefore(predictionRows, obs.observed_at_utc);
+    const expectedRaw = evaluation ? Number(evaluation.predicted_wait_minutes) : (prediction ? Number(prediction.displayed_wait_minutes) : null);
+    const expected = expectedRaw !== null && Number.isFinite(expectedRaw) ? expectedRaw : null;
+    const flag = classifyWaitOutlier({ waitSeconds: obs.wait_seconds, expectedMinutes: expected });
+    const waitMinutes = round1(Number(obs.wait_seconds) / 60);
+    return {
+      observation_id: obs.observation_id,
+      observed_at_utc: obs.observed_at_utc,
+      wait_seconds: Number(obs.wait_seconds) || 0,
+      wait_minutes: waitMinutes,
+      predicted_wait_minutes: expected,
+      abs_error_minutes: expected === null ? null : round1(Math.abs(expected - waitMinutes)),
+      outlier: Boolean(flag),
+      outlier_reason: flag,
+      outlier_label: flag ? outlierFlagLabel(flag) : null,
+    };
+  });
+
+  const predictionsInWindow = predictionRows.filter((row) => inLocalWindow(row.predicted_at_utc));
+
+  return {
+    generated_at: nowIso(nowDate),
+    lift: {
+      id: lift.id,
+      name: lift.name,
+      status: lift.status,
+      resort_id: resortId,
+      resort_name: resort?.name || '',
+      displayed_wait_minutes: currentPredicted,
+      forecast_wait_minutes: stateRow ? Number(stateRow.forecast_wait_minutes) || 0 : null,
+      predicted_arrival_wait_minutes: stateRow ? Number(stateRow.predicted_arrival_wait_minutes) || 0 : null,
+      data_mode: stateRow?.data_mode || null,
+      updated_at: stateRow?.updated_at || null,
+    },
+    current_users: {
+      total: people.length,
+      riding: people.filter((person) => person.state === 'riding').length,
+      in_queue: people.filter((person) => person.state === 'in_queue').length,
+      people,
+    },
+    accuracy: {
+      predictions_today: predictionsInWindow.filter((row) => localDateFor(timezone, row.predicted_at_utc) === window.todayDate).length,
+      predictions_7d: predictionsInWindow.length,
+      reports_7d: observationsInWindow.length,
+      ...summarizeAccuracy(evaluationsInWindow),
+    },
+    recent_waits: recentWaits,
+  };
+}

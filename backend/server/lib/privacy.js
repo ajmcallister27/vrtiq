@@ -116,7 +116,7 @@ export function zeroPiiIngestMiddleware(req, res, next) {
  * hold personal data (always empty for the anonymized telemetry tables).
  */
 export async function persistedPiiColumnsCheck(db) {
-  const tables = ['anonymized_queue_observations', 'downhill_arrivals', 'telemetry_audit_log', 'routing_recommendations'];
+  const tables = ['anonymized_queue_observations', 'downhill_arrivals', 'telemetry_audit_log', 'routing_recommendations', 'app_presence', 'wait_predictions', 'prediction_evaluations'];
   const forbidden = new Set([
     'user_id', 'userid', 'device_id', 'deviceid', 'ip', 'ip_address', 'ipaddress',
     'lat', 'lng', 'latitude', 'longitude', 'altitude', 'raw_gps', 'rawgps', 'email',

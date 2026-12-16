@@ -78,6 +78,7 @@ export const api = {
   resorts: () => request('/resorts', { auth: false }),
   board: (resortIds) => request('/board', { query: { resorts: resortIds?.join(',') }, auth: false }),
   trackingZones: () => request('/tracking/zones', { auth: false }),
+  presence: (payload) => request('/app/presence', { method: 'POST', body: payload, auth: false, timeoutMs: 6000 }),
   observations: {
     batch: (observations) => request('/observations/batch', { method: 'POST', body: { observations }, auth: false, timeoutMs: 12000 }),
   },
@@ -88,6 +89,8 @@ export const api = {
     resorts: () => request('/admin/resorts'),
     resort: (id) => request(`/admin/resorts/${id}`),
     snowInsight: (resortId) => request('/admin/insights/snow', { query: resortId ? { resort_id: resortId } : undefined }),
+    analytics: (resortId) => request('/admin/analytics', { query: resortId ? { resort_id: resortId } : undefined }),
+    liftActivity: (liftId) => request(`/admin/lifts/${liftId}/activity`),
     refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId } }),
     setLiftStatus: (liftId, payload) => request(`/admin/lifts/${liftId}/status`, { method: 'POST', body: payload }),
   },

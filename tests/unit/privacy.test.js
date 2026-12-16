@@ -99,9 +99,10 @@ describe('privacy audit at the persistence layer', () => {
     const db = await openDatabase({ filename: ':memory:' });
     const now = new Date();
     await seedDatabase(db, { now });
+    const observedAt = new Date(now.getTime() - 60_000).toISOString();
     const result = await processObservationBatch(db, [{
       lift_id: 'armstrong-express',
-      observed_at_utc: new Date(now.getTime() - 60_000).toISOString(),
+      observed_at_utc: observedAt,
       wait_seconds: 420,
       source: 'passive_geofence',
       user_id: 'user-secret-123',
@@ -122,7 +123,7 @@ describe('privacy audit at the persistence layer', () => {
     }
     expect(await persistedPiiColumnsCheck(db)).toEqual([]);
 
-    const stored = all(db, 'SELECT * FROM anonymized_queue_observations WHERE wait_seconds = 420');
+    const stored = all(db, 'SELECT * FROM anonymized_queue_observations WHERE wait_seconds = 420 AND observed_at_utc = ?', observedAt);
     expect(stored).toHaveLength(1);
     const storedJson = JSON.stringify(stored[0]);
     for (const secret of ['user-secret-123', 'device-secret-456', '198.51.100.77', '47.4417', '-121.426', 'trail-secret']) {
