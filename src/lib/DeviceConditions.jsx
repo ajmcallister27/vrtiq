@@ -11,6 +11,16 @@ import {
   writeSimulatedOffline,
 } from './deviceState';
 import { enqueuePendingObservation, getPendingObservations, removePendingObservations } from './offlineStore';
+import {
+  isEnglishVoice,
+  loadSpeechVoices,
+  pickVoice,
+  readVoicePreference,
+  sortVoicesForPicker,
+  speechSupported,
+  voiceKey,
+  writeVoicePreference,
+} from './voice';
 
 const DeviceConditionsContext = createContext(null);
 const OBSERVATION_BATCH_LIMIT = 500;
@@ -22,6 +32,10 @@ export function DeviceConditionsProvider({ children }) {
   const [actualBattery, setActualBattery] = useState(null);
   const [audioEnabled, setAudioEnabledState] = useState(readAudioEnabled);
   const [pendingCount, setPendingCount] = useState(0);
+  const [speechAvailable] = useState(() => speechSupported());
+  const [voices, setVoices] = useState(() => loadSpeechVoices());
+  const [voiceLoadDone, setVoiceLoadDone] = useState(() => voices.length > 0);
+  const [voicePreference, setVoicePreferenceState] = useState(() => readVoicePreference());
   const flushingRef = useRef(null);
 
   const batteryLevel = simulatedBattery ?? actualBattery ?? 92;
@@ -133,21 +147,81 @@ export function DeviceConditionsProvider({ children }) {
     setAudioEnabledState(Boolean(value));
   }, []);
 
+  // Load device voices. Chrome fills the list asynchronously, so listen for
+  // voiceschanged and also poll briefly for browsers that do not fire it.
+  useEffect(() => {
+    if (!speechAvailable || typeof window === 'undefined') return undefined;
+    let cancelled = false;
+    const synth = window.speechSynthesis;
+    const refresh = () => {
+      if (cancelled) return;
+      const next = loadSpeechVoices();
+      if (next.length > 0) {
+        setVoices(next);
+        setVoiceLoadDone(true);
+      }
+    };
+    refresh();
+    const handleVoicesChanged = () => refresh();
+    try { synth.addEventListener?.('voiceschanged', handleVoicesChanged); } catch { /* ignore */ }
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      refresh();
+      if (tries >= 12) {
+        setVoiceLoadDone(true);
+        clearInterval(timer);
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      try { synth.removeEventListener?.('voiceschanged', handleVoicesChanged); } catch { /* ignore */ }
+    };
+  }, [speechAvailable]);
+
+  const pickerVoices = useMemo(() => {
+    const sorted = sortVoicesForPicker(voices);
+    const english = sorted.filter(isEnglishVoice);
+    return english.length > 0 ? english : sorted;
+  }, [voices]);
+  const selectedVoice = useMemo(() => pickVoice(pickerVoices, voicePreference), [pickerVoices, voicePreference]);
+  const selectedVoiceKey = voiceKey(selectedVoice);
+
+  const setSelectedVoice = useCallback((key) => {
+    const found = pickerVoices.find((voice) => voiceKey(voice) === key) || pickerVoices.find((voice) => voice.name === key);
+    if (!found) return;
+    writeVoicePreference(found);
+    setVoicePreferenceState({ uri: voiceKey(found), name: found.name, lang: found.lang || '' });
+  }, [pickerVoices]);
+
   const speak = useCallback((text, { force = false } = {}) => {
+    if (!text) return false;
     if (!force && (!audioEnabled || batterySaver)) return false;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    if (!speechAvailable || typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
     try {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.02;
+      const utterance = new window.SpeechSynthesisUtterance(text);
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        utterance.lang = selectedVoice.lang || 'en-US';
+      } else {
+        utterance.lang = 'en-US';
+      }
+      utterance.rate = 1.0;
       utterance.pitch = 1;
-      utterance.lang = 'en-US';
+      utterance.volume = 1;
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
       return true;
     } catch {
       return false;
     }
-  }, [audioEnabled, batterySaver]);
+  }, [audioEnabled, batterySaver, selectedVoice, speechAvailable]);
+
+  const stopSpeaking = useCallback(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }, []);
 
   // Real battery API (Chrome/Android). Falls back to 92% when unavailable.
   useEffect(() => {
@@ -219,10 +293,18 @@ export function DeviceConditionsProvider({ children }) {
     flushPendingObservations,
     submitObservation,
     speak,
+    stopSpeaking,
+    speechAvailable,
+    voiceLoadDone,
+    voices: pickerVoices,
+    selectedVoice,
+    selectedVoiceKey,
+    setSelectedVoice,
   }), [
     simulatedOffline, setSimulatedOffline, browserOnline, isOffline, simulatedBattery, setSimulatedBattery,
     actualBattery, batteryLevel, batterySaver, audioEnabled, setAudioEnabled, audioAllowed, pendingCount,
-    refreshPending, flushPendingObservations, submitObservation, speak,
+    refreshPending, flushPendingObservations, submitObservation, speak, stopSpeaking, speechAvailable,
+    voiceLoadDone, pickerVoices, selectedVoice, selectedVoiceKey, setSelectedVoice,
   ]);
 
   return <DeviceConditionsContext.Provider value={value}>{children}</DeviceConditionsContext.Provider>;

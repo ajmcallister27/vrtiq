@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mountain, Plus, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mountain, Pencil, Plus, RefreshCw,
   ShieldCheck, Snowflake, ThermometerSnowflake, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -10,6 +10,8 @@ import { AuthGate } from '@/components/AuthGate';
 import SnowInsightChart from '@/components/SnowInsightChart';
 import UsageTrendChart from '@/components/UsageTrendChart';
 import LiftActivityPanel from '@/components/LiftActivityPanel';
+import ResortEditorForm from '@/components/ResortEditorForm';
+import LiftEditorForm from '@/components/LiftEditorForm';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
 
@@ -75,22 +77,42 @@ function AdminHomeContent() {
   const [liftForm, setLiftForm] = useState({ name: '', lift_type: '', status: 'closed' });
   const [savingLift, setSavingLift] = useState(false);
   const [liftFormError, setLiftFormError] = useState(null);
+  const [editingResort, setEditingResort] = useState(false);
+  const [savingResortEdit, setSavingResortEdit] = useState(false);
+  const [deletingResort, setDeletingResort] = useState(false);
+  const [resortEditError, setResortEditError] = useState(null);
+  const [editingLiftId, setEditingLiftId] = useState(null);
+  const [savingLiftEdit, setSavingLiftEdit] = useState(false);
+  const [deletingLiftId, setDeletingLiftId] = useState(null);
+  const [liftEditError, setLiftEditError] = useState(null);
 
   const load = useCallback(async (resortId, { silent = false } = {}) => {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const data = await api.admin.snowInsight(resortId || undefined);
-      setInsight(data.insight);
-      setResorts(data.resorts || []);
-      setSelectedResortId(data.insight.resort.id);
-      if (!silent) setAnalytics(null);
-      const [analyticsResult, detailResult] = await Promise.allSettled([
-        api.admin.analytics(data.insight.resort.id),
-        api.admin.resort(data.insight.resort.id),
+      const list = await api.admin.resorts();
+      const resortList = list.resorts || [];
+      setResorts(resortList);
+      if (resortList.length === 0) {
+        setSelectedResortId('');
+        setInsight(null);
+        setAnalytics(null);
+        setDetail(null);
+        return;
+      }
+      const targetId = resortId && resortList.some((resort) => resort.id === resortId)
+        ? resortId
+        : resortList[0].id;
+      const [insightResult, analyticsResult, detailResult] = await Promise.allSettled([
+        api.admin.snowInsight(targetId),
+        api.admin.analytics(targetId),
+        api.admin.resort(targetId),
       ]);
-      if (analyticsResult.status === 'fulfilled') setAnalytics(analyticsResult.value);
+      if (insightResult.status === 'rejected') throw insightResult.reason;
       if (detailResult.status === 'rejected') throw detailResult.reason;
+      setSelectedResortId(insightResult.value.insight.resort.id);
+      setInsight(insightResult.value.insight);
+      setAnalytics(analyticsResult.status === 'fulfilled' ? analyticsResult.value : null);
       setDetail(detailResult.value);
     } catch (loadError) {
       setError(loadError?.message || 'Could not load the admin page.');
@@ -121,15 +143,16 @@ function AdminHomeContent() {
     if (next) loadLiftActivity(liftId);
   }, [expandedLiftId, loadLiftActivity]);
 
-  // Keep live lift status, motion, and the open lift's riders fresh.
+  // Keep live lift status, motion, and the open lift's riders fresh. Pause the
+  // refresh while an edit form is open so unsaved fields keep their focus.
   useEffect(() => {
-    if (!insight || !selectedResortId) return undefined;
+    if (!insight || !selectedResortId || editingResort || editingLiftId) return undefined;
     const timer = setInterval(() => {
       load(selectedResortId, { silent: true });
       if (expandedLiftId) loadLiftActivity(expandedLiftId);
     }, 20_000);
     return () => clearInterval(timer);
-  }, [insight, selectedResortId, expandedLiftId, load, loadLiftActivity]);
+  }, [insight, selectedResortId, expandedLiftId, editingResort, editingLiftId, load, loadLiftActivity]);
 
   const openLiftFromOutlier = (liftId) => {
     if (expandedLiftId !== liftId) {
@@ -148,6 +171,10 @@ function AdminHomeContent() {
     setSelectedResortId(nextId);
     setNotice(null);
     setExpandedLiftId(null);
+    setEditingResort(false);
+    setResortEditError(null);
+    setEditingLiftId(null);
+    setLiftEditError(null);
     setLiftActivity({});
     setActivityError(null);
     load(nextId);
@@ -200,7 +227,9 @@ function AdminHomeContent() {
       const liftCount = Array.isArray(data.lifts) ? data.lifts.length : 0;
       setResortForm({ name: '', location: '', coordinates: '' });
       setAddResortOpen(false);
-      setNotice(`Added ${data.resort.name} with ${liftCount === 1 ? 'a first lift' : `${liftCount} lifts`} and starter wait curves.`);
+      setEditingResort(false);
+      setEditingLiftId(null);
+      setNotice(`Added ${data.resort.name} with ${liftCount === 1 ? 'a first lift' : `${liftCount} lifts`} and starter wait curves. Snow data loads in the background.`);
       await load(addedId);
     } catch (addError) {
       setResortFormError(addError?.message || 'Could not add the mountain.');
@@ -230,6 +259,74 @@ function AdminHomeContent() {
       setLiftFormError(addError?.message || 'Could not add the lift.');
     } finally {
       setSavingLift(false);
+    }
+  };
+
+  const handleSaveResort = async (payload) => {
+    if (!selectedResortId) return;
+    setSavingResortEdit(true);
+    setResortEditError(null);
+    try {
+      await api.admin.updateResort(selectedResortId, payload);
+      setEditingResort(false);
+      setNotice('Mountain details saved.');
+      await load(selectedResortId, { silent: true });
+    } catch (saveError) {
+      setResortEditError(saveError?.message || 'Could not save the mountain.');
+    } finally {
+      setSavingResortEdit(false);
+    }
+  };
+
+  const handleDeleteResort = async () => {
+    if (!selectedResortId) return;
+    const current = detail?.resort;
+    setDeletingResort(true);
+    setResortEditError(null);
+    try {
+      await api.admin.deleteResort(selectedResortId);
+      setEditingResort(false);
+      setEditingLiftId(null);
+      setExpandedLiftId(null);
+      const remaining = resorts.filter((resort) => resort.id !== selectedResortId);
+      await load(remaining[0]?.id);
+      setNotice(current ? `Deleted ${current.name}.` : 'Mountain deleted.');
+    } catch (deleteError) {
+      setResortEditError(deleteError?.message || 'Could not delete the mountain.');
+    } finally {
+      setDeletingResort(false);
+    }
+  };
+
+  const handleSaveLift = async (liftId, payload) => {
+    setSavingLiftEdit(true);
+    setLiftEditError(null);
+    try {
+      const updated = await api.admin.updateLift(liftId, payload);
+      setEditingLiftId(null);
+      setNotice(`Saved ${updated.name}.`);
+      await load(selectedResortId, { silent: true });
+    } catch (saveError) {
+      setLiftEditError(saveError?.message || 'Could not save the lift.');
+    } finally {
+      setSavingLiftEdit(false);
+    }
+  };
+
+  const handleDeleteLift = async (liftId) => {
+    const lift = (detail?.lifts || []).find((item) => item.id === liftId);
+    setDeletingLiftId(liftId);
+    setLiftEditError(null);
+    try {
+      await api.admin.deleteLift(liftId);
+      setEditingLiftId(null);
+      if (expandedLiftId === liftId) setExpandedLiftId(null);
+      setNotice(lift ? `Deleted ${lift.name}.` : 'Lift deleted.');
+      await load(selectedResortId, { silent: true });
+    } catch (deleteError) {
+      setLiftEditError(deleteError?.message || 'Could not delete the lift.');
+    } finally {
+      setDeletingLiftId(null);
     }
   };
 
@@ -314,6 +411,23 @@ function AdminHomeContent() {
           ) : insight ? (
             <span className="chip" data-testid="admin-resort-name">{insight.resort.name}</span>
           ) : null}
+          {insight && (
+            <button
+              type="button"
+              data-testid="admin-edit-resort-toggle"
+              aria-expanded={editingResort}
+              onClick={() => {
+                setEditingResort((open) => !open);
+                setResortEditError(null);
+                setEditingLiftId(null);
+                setLiftEditError(null);
+              }}
+              className={`!min-h-[40px] !px-3.5 !py-2 ${editingResort ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              <Pencil className="h-4 w-4" />
+              Edit mountain
+            </button>
+          )}
           {user.role === 'super_admin' && (
             <button
               type="button"
@@ -390,9 +504,37 @@ function AdminHomeContent() {
         </form>
       )}
 
+      {editingResort && insight && detail && (
+        <ResortEditorForm
+          key={detail.resort.id}
+          resort={detail.resort}
+          lifts={detail.lifts || []}
+          canDelete={user.role === 'super_admin'}
+          saving={savingResortEdit}
+          deleting={deletingResort}
+          error={resortEditError}
+          onSave={handleSaveResort}
+          onCancel={() => { setEditingResort(false); setResortEditError(null); }}
+          onDelete={handleDeleteResort}
+        />
+      )}
+
       {error && (
         <div role="alert" className="mt-4 rounded-2xl border border-red-200 bg-peakfill px-4 py-3 text-sm font-medium text-peaktext">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div data-testid="admin-notice" role="status" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-100 bg-skyfill/60 px-4 py-3 text-sm font-medium text-ink">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-full px-2.5 py-1 text-xs font-bold text-skytext transition hover:bg-white/70"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -670,12 +812,6 @@ function AdminHomeContent() {
               )}
             </div>
 
-            {notice && (
-              <div data-testid="admin-snow-notice" className="mt-3 rounded-xl border border-line bg-canvas px-3 py-2 text-xs font-medium text-muted">
-                {notice}
-              </div>
-            )}
-
             {forecast.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3" data-testid="admin-snow-forecast">
                 {forecast.map((day) => (
@@ -804,6 +940,18 @@ function AdminHomeContent() {
                 const liveUsers = analyticsLiftById.get(lift.id)?.active_users?.total || 0;
                 return (
                   <article key={lift.id} data-testid={`admin-lift-${lift.id}`} className="rounded-2xl border border-line bg-canvas/40 p-3.5">
+                    {editingLiftId === lift.id ? (
+                      <LiftEditorForm
+                        lift={lift}
+                        perimeter={detail?.resort?.perimeter_polygon}
+                        saving={savingLiftEdit}
+                        deleting={deletingLiftId === lift.id}
+                        error={liftEditError}
+                        onSave={(payload) => handleSaveLift(lift.id, payload)}
+                        onCancel={() => { setEditingLiftId(null); setLiftEditError(null); }}
+                        onDelete={() => handleDeleteLift(lift.id)}
+                      />
+                    ) : (
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -829,32 +977,54 @@ function AdminHomeContent() {
                           {liftSnowImpactText(lift)} · {snowBasisText(lift.state?.forecast)} · {lift.active_runs_count} of {lift.total_runs_count} runs open
                         </p>
                       </div>
-                      <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Set status for ${lift.name}`}>
-                        {STATUS_OPTIONS.map((option) => {
-                          const active = declaredStatus === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              data-testid={`lift-status-${lift.id}-${option.value}`}
-                              aria-pressed={active}
-                              disabled={busy}
-                              onClick={() => handleSetStatus(lift, option.value)}
-                              className={`rounded-full px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                                active ? 'bg-ink text-white' : 'border border-line bg-white text-muted hover:text-ink'
-                              }`}
-                            >
-                              {option.label}
-                            </button>
-                          );
-                        })}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Set status for ${lift.name}`}>
+                          {STATUS_OPTIONS.map((option) => {
+                            const active = declaredStatus === option.value;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                data-testid={`lift-status-${lift.id}-${option.value}`}
+                                aria-pressed={active}
+                                disabled={busy}
+                                onClick={() => handleSetStatus(lift, option.value)}
+                                className={`rounded-full px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                                  active ? 'bg-ink text-white' : 'border border-line bg-white text-muted hover:text-ink'
+                                }`}
+                              >
+                                {option.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`admin-edit-lift-${lift.id}`}
+                          aria-label={`Edit ${lift.name}`}
+                          onClick={() => { setEditingLiftId(lift.id); setLiftEditError(null); setEditingResort(false); setResortEditError(null); }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition hover:bg-canvas"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
                       </div>
                     </div>
+                    )}
                   </article>
                 );
               })}
             </div>
           </section>
+        </div>
+      ) : !error ? (
+        <div data-testid="admin-empty" className="card mt-5 p-8 text-center">
+          <p className="font-display text-lg font-bold text-ink">No mountains yet</p>
+          <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-muted">
+            {user.role === 'super_admin'
+              ? 'Use Add mountain above to add your first mountain. We find the place and add a first lift for you.'
+              : 'No mountain is assigned to this account yet. Ask a super admin to assign one.'}
+          </p>
         </div>
       ) : null}
     </div>

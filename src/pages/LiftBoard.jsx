@@ -15,6 +15,7 @@ import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, for
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
+import VoicePanel from '@/components/VoicePanel';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
 const SELECTED_KEY = 'vrtiq_selected_resorts';
@@ -107,6 +108,7 @@ export default function LiftBoard() {
   const [pinnedAlerts, setPinnedAlerts] = useState([]);
   const [onboarding, setOnboardingState] = useState(getOnboardingMode);
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showVoicePanel, setShowVoicePanel] = useState(false);
 
   // Persist resort selection and keep it in the URL.
   useEffect(() => {
@@ -511,25 +513,47 @@ export default function LiftBoard() {
                     ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  data-testid="audio-toggle"
-                  aria-pressed={audioEnabled}
-                  onClick={() => setAudioEnabled(!audioEnabled)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
-                    audioAllowed ? 'border-line bg-white text-ink hover:bg-canvas' : 'border-amber-200 bg-modfill text-modtext'
-                  }`}
-                >
-                  {audioEnabled && !batterySaver ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                  {batterySaver ? 'Voice paused' : audioEnabled ? 'Voice cues on' : 'Voice cues off'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="audio-toggle"
+                    aria-pressed={audioEnabled}
+                    onClick={() => setAudioEnabled(!audioEnabled)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                      audioAllowed ? 'border-line bg-white text-ink hover:bg-canvas' : 'border-amber-200 bg-modfill text-modtext'
+                    }`}
+                  >
+                    {audioEnabled && !batterySaver ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                    {batterySaver ? 'Voice paused' : audioEnabled ? 'Voice cues on' : 'Voice cues off'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="voice-settings-toggle"
+                    aria-label="Choose voice and test voice cues"
+                    aria-expanded={showVoicePanel}
+                    title="Voice settings"
+                    onClick={() => setShowVoicePanel((open) => !open)}
+                    className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                      showVoicePanel ? 'border-ink bg-ink text-white' : 'border-line bg-white text-muted hover:text-ink'
+                    }`}
+                  >
+                    <Settings2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-3 rounded-2xl border border-line bg-canvas/70 p-3.5">
+              {showVoicePanel && (
+                <VoicePanel
+                  primary={recommendation?.primary || null}
+                  onClose={() => setShowVoicePanel(false)}
+                />
+              )}
+
+              <div className="mt-3 rounded-2xl border border-line bg-canvas/70 p-4">
                 {recommendationLoading ? (
                   <span className="inline-flex items-center gap-2 text-sm font-medium text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Finding the best lift…</span>
                 ) : recommendationError ? (
-                  <span className="text-sm font-medium text-muted">{recommendationError}</span>
+                  <span className="text-sm font-medium leading-relaxed text-muted">{recommendationError}</span>
                 ) : recommendation?.primary ? (
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink text-white">
@@ -549,9 +573,9 @@ export default function LiftBoard() {
                     </div>
                   </div>
                 ) : recommendation ? (
-                  <span className="text-sm font-medium text-muted">{recommendation.message}</span>
+                  <p className="py-0.5 text-sm font-medium leading-relaxed text-muted">{recommendation.message}</p>
                 ) : (
-                  <span className="text-sm font-medium text-muted">Choose a mountain to get a suggestion.</span>
+                  <p className="py-0.5 text-sm font-medium leading-relaxed text-muted">Choose a mountain to get a suggestion.</p>
                 )}
               </div>
             </section>
@@ -562,25 +586,29 @@ export default function LiftBoard() {
                 <p className="mt-1 text-sm text-muted">Use the search box above to add a mountain.</p>
               </div>
             ) : (
-              boardResorts.map((resort) => (
+              boardResorts.map((resort) => {
+                const hasOpenLifts = Number(resort.summary.open_lifts_count) > 0;
+                return (
                 <section key={resort.id} data-testid={`resort-section-${resort.id}`} className="mb-8" aria-label={`${resort.name} lifts`}>
                   <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                         <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">{resort.name}</h2>
                         {resortAverageWaitText(resort.summary) ? (
                           <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(resort.summary.avg_wait_minutes)}`}>
                             {resortAverageWaitText(resort.summary)}
                           </span>
                         ) : (
-                          <span data-testid={`resort-avg-wait-${resort.id}`} className="rounded-full bg-canvas px-2.5 py-1 text-xs font-bold text-muted ring-1 ring-line">
+                          <span data-testid={`resort-avg-wait-${resort.id}`} className="rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-muted">
                             No open lifts
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{resort.region}</span>
-                        <span>{resort.summary.open_lifts_count} of {resort.summary.total_lifts_count} lifts open</span>
+                        {hasOpenLifts && (
+                          <span>{resort.summary.open_lifts_count} of {resort.summary.total_lifts_count} lifts open</span>
+                        )}
                         <span>{resort.local_hour}:00 local time</span>
                       </div>
                     </div>
@@ -601,7 +629,8 @@ export default function LiftBoard() {
                     ))}
                   </div>
                 </section>
-              ))
+                );
+              })
             )}
           </>
         )}

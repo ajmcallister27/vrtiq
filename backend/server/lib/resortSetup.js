@@ -16,6 +16,16 @@ export const GEOCODING_API_BASE_URL = 'https://geocoding-api.open-meteo.com/v1/s
 const DEFAULT_PERIMETER_RADIUS_KM = 1.1;
 const METERS_PER_FOOT = 0.3048;
 
+// Creation returns as soon as the mountain, lift, and curves exist. Live snow
+// loads in the background so a slow weather service never delays the reply.
+const pendingSetupTasks = new Set();
+
+export async function waitForResortSetupTasks() {
+  while (pendingSetupTasks.size > 0) {
+    await Promise.allSettled([...pendingSetupTasks]);
+  }
+}
+
 // Heavy automation defaults for a new lift. Only a name is required.
 export const AUTO_LIFT_DEFAULTS = Object.freeze({
   high_speed_quad: { capacity: 2400, rideMinutes: 6, verticalFeet: 1400, runs: 4 },
@@ -133,7 +143,7 @@ function parseCoordinateInput(body) {
 }
 
 /** Look up a place name with Open-Meteo's free geocoding API. */
-export async function geocodePlace(query, { fetchImpl = null, timeoutMs = 9000 } = {}) {
+export async function geocodePlace(query, { fetchImpl = null, timeoutMs = 6000 } = {}) {
   const text = String(query || '').trim();
   if (!text) throw httpError(400, 'Enter a location or coordinates for the mountain.');
   const fetchFn = fetchImpl || globalThis.fetch;
@@ -290,16 +300,15 @@ export async function autoCreateResort(db, body = {}, { fetchImpl = null, snowFe
     status: body.starter_lift_status || 'closed',
   }, { now });
 
-  let snowUpdated = false;
-  let snowError = null;
-  if (process.env.SNOW_API_DISABLED !== 'true') {
-    try {
-      const result = await refreshResortSnow(db, resort, { fetchImpl: snowFetch || globalThis.fetch, force: true, now });
-      snowUpdated = Boolean(result.updated);
-      if (result.error) snowError = result.error;
-    } catch (error) {
-      snowError = error?.message || 'Snow service unavailable.';
-    }
+  let snowRefresh = 'disabled';
+  const snowAllowed = process.env.SNOW_API_DISABLED !== 'true'
+    && (snowFetch || process.env.NODE_ENV !== 'test');
+  if (snowAllowed) {
+    snowRefresh = 'started';
+    const task = refreshResortSnow(db, resort, { fetchImpl: snowFetch || globalThis.fetch, force: true, now })
+      .catch((error) => ({ updated: false, error: error?.message || 'Snow service unavailable.' }))
+      .finally(() => { pendingSetupTasks.delete(task); });
+    pendingSetupTasks.add(task);
   }
   const detail = await getAdminResortDetail(db, resort.id);
   return {
@@ -308,8 +317,7 @@ export async function autoCreateResort(db, body = {}, { fetchImpl = null, snowFe
       geocoded: Boolean(place.geocoded),
       latitude: coordinates.latitude,
       longitude: coordinates.longitude,
-      snow_updated: snowUpdated,
-      snow_error: snowError,
+      snow_refresh: snowRefresh,
       starter_lift_id: starterLift?.id || null,
       generated_at: nowIso(now),
     },

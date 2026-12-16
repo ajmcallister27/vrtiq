@@ -312,6 +312,7 @@ test('admin: footer link, login required, no public demo credentials, snow graph
 });
 
 test('admin: operator account sees only its assigned mountain', async ({ page }) => {
+  await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
   await page.goto('/admin');
   await expect(page.getByTestId('login-form')).toBeVisible();
   await signIn(page, 'operator@alpental.com', 'alpental-demo-2026');
@@ -321,6 +322,14 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
   await expect(page.getByTestId('admin-lift-dodge-ridge')).toHaveCount(0);
   await expect(page.getByTestId('analytics-lift-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('analytics-lift-dodge-ridge')).toHaveCount(0);
+  // Operators can edit their mountain and lifts, but cannot delete the mountain.
+  await expect(page.getByTestId('admin-edit-lift-armstrong-express')).toBeVisible();
+  await page.getByTestId('admin-edit-resort-toggle').click();
+  await expect(page.getByTestId('admin-resort-editor')).toBeVisible();
+  await expect(page.getByTestId('resort-map')).toBeVisible();
+  await expect(page.getByTestId('admin-resort-delete')).toHaveCount(0);
+  await page.getByTestId('admin-resort-cancel').click();
+  await expect(page.getByTestId('admin-resort-editor')).toHaveCount(0);
 });
 
 test('admin: add a mountain and a lift with automation', async ({ page }) => {
@@ -395,12 +404,195 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-activity-people-armstrong-express')).toContainText('Riding now');
-  // Both add forms fit on a phone screen without sideways scrolling.
+  // Both add forms and the map editor fit on a phone screen without sideways scrolling.
+  await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
   await page.getByTestId('admin-add-resort-toggle').click();
   await expect(page.getByTestId('admin-add-resort-form')).toBeVisible();
   await page.getByTestId('admin-add-lift-toggle').click();
   await expect(page.getByTestId('admin-add-lift-form')).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  let overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.getByTestId('admin-edit-resort-toggle').click();
+  await expect(page.getByTestId('resort-map')).toBeVisible();
+  await expect(page.getByTestId('resort-map-vertex-perimeter-0')).toBeVisible();
+  overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
   await context.close();
+});
+
+test('voice settings: realistic voice choice, saved choice, and voice cue tests', async ({ page }) => {
+  await page.addInitScript(() => {
+    const voices = [
+      { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak-en', default: true, localService: true },
+      { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', voiceURI: 'aria-natural', default: false, localService: false },
+      { name: 'Samantha', lang: 'en-US', voiceURI: 'samantha', default: false, localService: true },
+      { name: 'Google Deutsch', lang: 'de-DE', voiceURI: 'google-de', default: false, localService: false },
+    ];
+    const spoken = [];
+    window.__spoken = spoken;
+    const mockSynth = {
+      getVoices: () => voices,
+      speak: (utterance) => { spoken.push({ text: utterance.text, voice: utterance.voice?.voiceURI || '' }); },
+      cancel: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    class MockUtterance {
+      constructor(text) {
+        this.text = text;
+        this.voice = null;
+        this.lang = '';
+        this.rate = 1;
+        this.pitch = 1;
+        this.volume = 1;
+      }
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: mockSynth, configurable: true });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: MockUtterance, configurable: true, writable: true });
+  });
+
+  await page.goto('/');
+  await page.getByTestId('onboarding-fallback').click();
+  await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues on');
+  await page.getByTestId('voice-settings-toggle').click();
+  await expect(page.getByTestId('voice-panel')).toBeVisible();
+  const voiceSelect = page.getByTestId('voice-select');
+  await expect(voiceSelect).toBeVisible();
+  // English voices only, with the natural voice first and selected by default.
+  await expect(voiceSelect.locator('option')).toHaveCount(3);
+  await expect(voiceSelect).toHaveValue('aria-natural');
+  await expect(page.getByTestId('voice-quality-hint')).toContainText('natural voice');
+  await expect(page.getByTestId('voice-cue-preview')).toContainText('next for a');
+
+  // Test the real next-lift cue with the selected natural voice.
+  await page.getByTestId('voice-test-next').click();
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue');
+  let spoken = await page.evaluate(() => window.__spoken);
+  expect(spoken).toHaveLength(1);
+  expect(spoken[0].text).toContain('next for a');
+  expect(spoken[0].voice).toBe('aria-natural');
+
+  // Pick another voice, test the no-open-lift cue, and check that choice is saved.
+  await voiceSelect.selectOption('samantha');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_uri'))).toBe('samantha');
+  await page.getByTestId('voice-test-no-lift').click();
+  spoken = await page.evaluate(() => window.__spoken);
+  expect(spoken[spoken.length - 1].text).toContain('No open lift meets your goal right now.');
+  expect(spoken[spoken.length - 1].voice).toBe('samantha');
+  await page.getByTestId('voice-stop').click();
+  await expect(page.getByTestId('voice-test-status')).toContainText('Voice stopped');
+
+  // A robotic-sounding voice can be chosen, and the choice survives a reload.
+  await voiceSelect.selectOption('espeak-en');
+  await expect(page.getByTestId('voice-quality-hint')).toContainText('Tip:');
+  await page.reload();
+  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await page.getByTestId('voice-settings-toggle').click();
+  await expect(page.getByTestId('voice-select')).toHaveValue('espeak-en');
+  await page.getByTestId('voice-panel-close').click();
+  await expect(page.getByTestId('voice-panel')).toHaveCount(0);
+});
+
+test('admin: edit and delete resorts and lifts, including geofences on the map', async ({ page }) => {
+  await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
+  await page.goto('/admin');
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
+  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+
+  // Add a disposable mountain (with coordinates, so no place lookup is needed).
+  await page.getByTestId('admin-add-resort-toggle').click();
+  await page.getByTestId('admin-add-resort-name').fill('Map Edit Peak');
+  await page.getByTestId('admin-add-resort-coordinates').fill('47.75, -121.35');
+  await page.getByTestId('admin-add-resort-submit').click();
+  await expect(page.getByTestId('admin-resort-select')).toHaveValue('map-edit-peak');
+  await expect(page.getByTestId('admin-lifts')).toContainText('Map Edit Peak Express');
+  await expect(page.getByTestId('admin-notice')).toContainText('Snow data loads in the background');
+
+  const token = await page.evaluate(() => localStorage.getItem('vrtiq_token'));
+  const detailBefore = await (await page.request.get('/api/v1/admin/resorts/map-edit-peak', {
+    headers: { Authorization: `Bearer ${token}` },
+  })).json();
+  const starterLift = detailBefore.lifts[0];
+
+  // Edit the mountain fields and add a point to the mountain area on the map.
+  await page.getByTestId('admin-edit-resort-toggle').click();
+  await expect(page.getByTestId('admin-resort-editor')).toBeVisible();
+  await expect(page.getByTestId('resort-map')).toBeVisible();
+  await expect(page.getByTestId('resort-map-vertex-perimeter-0')).toBeVisible();
+  await page.getByTestId('resort-map-add-perimeter-0').click();
+  await expect(page.locator('[data-testid^="resort-map-vertex-perimeter-"]')).toHaveCount(9);
+  await page.getByTestId('admin-resort-edit-region').fill('Map Test Range, WA');
+  await page.getByTestId('admin-resort-edit-base').fill('3500');
+  const resortSavePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/resorts/map-edit-peak') && response.request().method() === 'PUT');
+  await page.getByTestId('admin-resort-save').click();
+  const resortSave = await resortSavePromise;
+  expect(resortSave.status()).toBe(200);
+  const resortSaved = await resortSave.json();
+  expect(resortSaved.resort.region).toBe('Map Test Range, WA');
+  expect(resortSaved.resort.base_elevation_ft).toBe(3500);
+  expect(resortSaved.resort.perimeter_polygon.coordinates[0]).toHaveLength(10);
+  await expect(page.getByTestId('admin-resort-editor')).toHaveCount(0);
+  await expect(page.getByTestId('admin-notice')).toContainText('Mountain details saved');
+
+  // Edit the lift fields, add a queue-zone point, and drag a chair-load point on the map.
+  await page.getByTestId(`admin-edit-lift-${starterLift.id}`).click();
+  await expect(page.getByTestId('admin-lift-editor')).toBeVisible();
+  await expect(page.getByTestId('lift-map')).toBeVisible();
+  await expect(page.getByTestId('lift-map-vertex-queue_entry_geofence-0')).toBeVisible();
+  await page.getByTestId('lift-map-add-queue_entry_geofence-0').click();
+  await expect(page.locator('[data-testid^="lift-map-vertex-queue_entry_geofence-"]')).toHaveCount(5);
+  await page.getByTestId('lift-map-tab-chair_load_geofence').click();
+  const chairVertex = page.getByTestId('lift-map-vertex-chair_load_geofence-0');
+  await expect(chairVertex).toBeVisible();
+  const vertexBox = await chairVertex.boundingBox();
+  await page.mouse.move(vertexBox.x + vertexBox.width / 2, vertexBox.y + vertexBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(vertexBox.x + vertexBox.width / 2 + 14, vertexBox.y + vertexBox.height / 2 + 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('lift-map')).toContainText('Point 1:');
+  await page.getByTestId('admin-lift-edit-name').fill('Map Edit Express');
+  await page.getByTestId('admin-lift-edit-capacity').fill('2100');
+  await page.getByTestId('admin-lift-edit-status').selectOption('open');
+  await page.getByTestId('admin-lift-edit-terrain-blue').check();
+  const liftSavePromise = page.waitForResponse((response) => response.url().includes(`/api/v1/admin/lifts/${starterLift.id}`) && response.request().method() === 'PUT');
+  await page.getByTestId('admin-lift-save').click();
+  const liftSave = await liftSavePromise;
+  expect(liftSave.status()).toBe(200);
+  const liftSaved = await liftSave.json();
+  expect(liftSaved).toMatchObject({
+    name: 'Map Edit Express', uphill_capacity_per_hour: 2100, status: 'open', active_runs_count: 4,
+  });
+  expect(liftSaved.terrain_difficulty).toContain('blue');
+  expect(liftSaved.queue_entry_geofence.coordinates[0]).toHaveLength(6);
+  expect(JSON.stringify(liftSaved.chair_load_geofence)).not.toBe(JSON.stringify(starterLift.chair_load_geofence));
+  await expect(page.getByTestId('admin-lift-editor')).toHaveCount(0);
+  await expect(page.getByTestId('admin-notice')).toContainText('Saved Map Edit Express');
+  await expect(page.getByTestId('admin-lifts')).toContainText('1 of 1 lifts open');
+
+  // Delete the lift, with confirmation.
+  await page.getByTestId(`admin-edit-lift-${starterLift.id}`).click();
+  await page.getByTestId('admin-lift-delete').click();
+  await expect(page.getByTestId('admin-lift-delete-confirm')).toBeVisible();
+  const liftDeletePromise = page.waitForResponse((response) => response.url().includes(`/api/v1/admin/lifts/${starterLift.id}`) && response.request().method() === 'DELETE');
+  await page.getByTestId('admin-confirm-delete-lift').click();
+  expect((await liftDeletePromise).status()).toBe(200);
+  await expect(page.getByTestId(`admin-lift-${starterLift.id}`)).toHaveCount(0);
+  await expect(page.getByTestId('admin-lifts')).not.toContainText('Map Edit Express');
+  await expect(page.getByTestId('admin-lifts')).toContainText('0 of 0 lifts open');
+  await expect(page.getByTestId('admin-notice')).toContainText('Deleted Map Edit Express');
+
+  // Delete the mountain, with confirmation.
+  await page.getByTestId('admin-edit-resort-toggle').click();
+  await expect(page.getByTestId('admin-resort-editor')).toBeVisible();
+  await page.getByTestId('admin-resort-delete').click();
+  await expect(page.getByTestId('admin-resort-delete-confirm')).toBeVisible();
+  const resortDeletePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/resorts/map-edit-peak') && response.request().method() === 'DELETE');
+  await page.getByTestId('admin-confirm-delete-resort').click();
+  expect((await resortDeletePromise).status()).toBe(200);
+  await expect(page.getByTestId('admin-resort-editor')).toHaveCount(0);
+  await expect(page.getByTestId('admin-resort-select').locator('option[value="map-edit-peak"]')).toHaveCount(0);
+  await expect(page.getByTestId('admin-notice')).toContainText('Deleted Map Edit Peak');
+  await expect(page.getByTestId('admin-lifts')).not.toContainText('Map Edit Peak Express');
 });

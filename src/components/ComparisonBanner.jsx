@@ -52,29 +52,39 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
               <div className="mt-4 grid grid-cols-3 gap-2">
                 <div className="rounded-xl border border-line bg-white/80 p-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Avg wait</div>
-                  <div
-                    data-testid={`avg-wait-${resort.id}`}
-                    className={`mt-1.5 inline-flex rounded-full px-2.5 py-1 font-bold tabular-nums ${
-                      hasAverage ? `text-sm ${waitBadgeClass(summary.avg_wait_minutes)}` : 'text-xs bg-canvas text-muted ring-1 ring-line'
-                    }`}
-                  >
-                    {hasAverage ? `${summary.avg_wait_minutes} min` : 'No open lifts'}
+                  <div className="mt-1.5 flex min-h-[28px] items-center">
+                    {hasAverage ? (
+                      <span
+                        data-testid={`avg-wait-${resort.id}`}
+                        className={`inline-flex rounded-full px-2.5 py-1 text-sm font-bold tabular-nums ${waitBadgeClass(summary.avg_wait_minutes)}`}
+                      >
+                        {summary.avg_wait_minutes} min
+                      </span>
+                    ) : (
+                      <span data-testid={`avg-wait-${resort.id}`} className="text-[11px] font-semibold leading-snug text-muted sm:text-xs">
+                        No open lifts
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="rounded-xl border border-line bg-white/80 p-2.5">
                   <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
                     <DoorOpen className="h-3 w-3" /> Open lifts
                   </div>
-                  <div data-testid={`open-lifts-${resort.id}`} className="mt-2 text-sm font-bold tabular-nums text-ink">
-                    {summary.open_lifts_count} <span className="font-medium text-muted">/ {summary.total_lifts_count}</span>
+                  <div className="mt-1.5 flex min-h-[28px] items-center">
+                    <div data-testid={`open-lifts-${resort.id}`} className="text-sm font-bold tabular-nums text-ink">
+                      {summary.open_lifts_count} <span className="font-medium text-muted">/ {summary.total_lifts_count}</span>
+                    </div>
                   </div>
                 </div>
                 <div className="rounded-xl border border-line bg-white/80 p-2.5">
                   <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
                     <CloudSnow className="h-3 w-3" /> New snow
                   </div>
-                  <div data-testid={`new-snow-${resort.id}`} className="mt-2 text-sm font-bold tabular-nums text-ink">
-                    {Number(summary.new_snow_24h_inches || 0)}<span className="font-medium text-muted"> in</span>
+                  <div className="mt-1.5 flex min-h-[28px] items-center">
+                    <div data-testid={`new-snow-${resort.id}`} className="text-sm font-bold tabular-nums text-ink">
+                      {Number(summary.new_snow_24h_inches || 0)}<span className="font-medium text-muted"> in</span>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -1,0 +1,154 @@
+import React, { useState } from 'react';
+import { Play, Square, Volume2, X } from 'lucide-react';
+import { useDeviceConditions } from '@/lib/DeviceConditions';
+import { isNaturalVoice, voiceKey, voiceOptionLabel } from '@/lib/voice';
+
+function nextLiftCue(primary) {
+  if (!primary) return 'You reached the top. No open lift meets your goal right now.';
+  const wait = Number(primary.predicted_arrival_wait_minutes);
+  const waitText = Number.isFinite(wait) ? `${Math.round(wait)}-minute wait` : 'short wait';
+  return `You reached the top. Take ${primary.lift_name} next for a ${waitText}.`;
+}
+
+const NO_OPEN_CUE = 'You reached the top. No open lift meets your goal right now.';
+
+export default function VoicePanel({ primary = null, onClose }) {
+  const {
+    audioEnabled,
+    batterySaver,
+    voices,
+    selectedVoice,
+    selectedVoiceKey,
+    setSelectedVoice,
+    speak,
+    stopSpeaking,
+    speechAvailable,
+    voiceLoadDone,
+  } = useDeviceConditions();
+  const [status, setStatus] = useState(null);
+
+  const cue = nextLiftCue(primary);
+  const natural = isNaturalVoice(selectedVoice);
+
+  const play = (text, label) => {
+    stopSpeaking();
+    const ok = speak(text, { force: true });
+    setStatus(ok ? `Playing the ${label}.` : 'This browser could not play the voice. Try Chrome, Edge, or Safari.');
+  };
+
+  const handleStop = () => {
+    stopSpeaking();
+    setStatus('Voice stopped.');
+  };
+
+  return (
+    <div data-testid="voice-panel" className="mt-3 rounded-2xl border border-line bg-canvas/70 p-3.5 sm:p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Volume2 className="h-4 w-4" /></span>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-ink">Voice cues</div>
+            <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
+              When you get off a lift, vrtIQ reads the next best lift aloud. Choose a voice here and test the cues. Tests play even when voice cues are off.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="voice-panel-close"
+          onClick={onClose}
+          aria-label="Close voice settings"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-white text-muted transition hover:text-ink"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {!speechAvailable ? (
+        <p data-testid="voice-unsupported" className="mt-3 rounded-xl border border-line bg-white px-3 py-2.5 text-xs font-medium text-muted">
+          This browser cannot speak text. Try Chrome, Edge, or Safari on your phone or computer.
+        </p>
+      ) : (
+        <>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <label className="min-w-0 text-xs font-bold text-ink">
+              Voice
+              <select
+                data-testid="voice-select"
+                value={selectedVoiceKey}
+                onChange={(event) => { setSelectedVoice(event.target.value); setStatus(null); }}
+                disabled={voices.length === 0}
+                className="field mt-1"
+              >
+                {voices.length === 0 ? (
+                  <option value="">{voiceLoadDone ? 'No voices found. Default voice will be used.' : 'Loading device voices…'}</option>
+                ) : voices.map((voice) => {
+                  const key = voiceKey(voice);
+                  return (
+                    <option key={key} value={key}>{voiceOptionLabel(voice)}</option>
+                  );
+                })}
+              </select>
+            </label>
+            <button
+              type="button"
+              data-testid="voice-test-next"
+              onClick={() => play(cue, 'next-lift cue')}
+              className="btn-primary !min-h-[44px] !px-4 !py-2"
+            >
+              <Play className="h-4 w-4" />
+              Test next lift
+            </button>
+          </div>
+
+          <p data-testid="voice-quality-hint" className="mt-2 text-[11px] leading-relaxed text-muted">
+            {voices.length === 0
+              ? (voiceLoadDone
+                ? 'This browser has no extra voices. Test cues use the default device voice.'
+                : 'Your device is still loading its voices. The default device voice will be used for now.')
+              : natural && selectedVoice
+                ? `${selectedVoice.name} is a natural voice. It should sound realistic.`
+                : 'Tip: voices marked natural, neural, or enhanced sound the most realistic. Natural voices are listed first.'}
+          </p>
+
+          <div className="mt-3 rounded-xl border border-line bg-white px-3 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-muted">Next-lift cue</div>
+            <p data-testid="voice-cue-preview" className="mt-1 text-xs font-medium leading-relaxed text-ink">“{cue}”</p>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="voice-test-no-lift"
+              onClick={() => play(NO_OPEN_CUE, 'no-open-lift cue')}
+              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Test no open lifts
+            </button>
+            <button
+              type="button"
+              data-testid="voice-stop"
+              onClick={handleStop}
+              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+            >
+              <Square className="h-3.5 w-3.5" />
+              Stop
+            </button>
+            {(!audioEnabled || batterySaver) && (
+              <span className="text-[11px] font-medium text-muted">
+                {batterySaver ? 'Voice cues are paused by battery saver.' : 'Voice cues are off. Turn them on to hear cues on the mountain.'}
+              </span>
+            )}
+          </div>
+
+          {status && (
+            <p data-testid="voice-test-status" aria-live="polite" className="mt-2 text-[11px] font-semibold text-skytext">
+              {status}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

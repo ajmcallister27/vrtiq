@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { get, run } from '../../backend/server/lib/db.js';
 import { recalculateResortWaitStates } from '../../backend/server/lib/forecast.js';
+import { waitForResortSetupTasks } from '../../backend/server/lib/resortSetup.js';
 import { getLocalParts, uuid } from '../../backend/server/lib/util.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs, makeGeocodeFetch, makeSnowApiFetch, square } from './helpers.js';
@@ -297,13 +298,20 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect(badStatus.status).toBe(400);
     await request(app).post('/api/v1/admin/lifts/test-ridge-express/status').set(auth(superToken)).send({ status: 'open', active_runs_count: 4 });
 
-    // Lift edit.
+    // Lift edit, including a moved map zone.
+    const movedQueueZone = square(-120.5008, 47.4952);
     const edited = await request(app)
       .put('/api/v1/admin/lifts/test-ridge-express')
       .set(auth(superToken))
-      .send({ snowboard_friendly: false, traverse_warning: 'New flat exit', uphill_capacity_per_hour: 2000 });
+      .send({
+        snowboard_friendly: false,
+        traverse_warning: 'New flat exit',
+        uphill_capacity_per_hour: 2000,
+        queue_entry_geofence: movedQueueZone,
+      });
     expect(edited.status).toBe(200);
     expect(edited.body).toMatchObject({ snowboard_friendly: false, traverse_warning: 'New flat exit', uphill_capacity_per_hour: 2000 });
+    expect(edited.body.queue_entry_geofence).toEqual(movedQueueZone);
 
     // Lift creation requires all three geofences.
     const missingZones = await request(app)
@@ -399,6 +407,23 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
       .send({ perimeter_polygon: square(-120.7, 47.6, 0.001, 0.001) });
     expect(shrink.status).toBe(400);
     expect(shrink.body.error).toMatch(/inside the resort perimeter/i);
+
+    // Resort edits and a widened map area save normally.
+    const widened = await request(app)
+      .put('/api/v1/admin/resorts/test-ridge')
+      .set(auth(superToken))
+      .send({
+        region: 'New Range, WA',
+        pass_tier: 'mega_pass',
+        base_elevation_ft: 4200,
+        summit_elevation_ft: 6100,
+        perimeter_polygon: square(-120.5, 47.5, 0.02, 0.02),
+      });
+    expect(widened.status).toBe(200);
+    expect(widened.body.resort).toMatchObject({
+      region: 'New Range, WA', pass_tier: 'mega_pass', base_elevation_ft: 4200, summit_elevation_ft: 6100,
+    });
+    expect(widened.body.resort.perimeter_polygon.coordinates[0]).toHaveLength(5);
   });
 
   it('adds a mountain from a name and place with automation, and adds lifts from a name', async () => {
@@ -427,8 +452,11 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
       expect(starter[key].type).toBe('Polygon');
     }
     expect(starter.state.forecast.snow_basis).toBe('none');
-    expect(detail.snow.source).toBe('open-meteo');
-    expect(detail.setup).toMatchObject({ geocoded: true, snow_updated: true, latitude: 46.9282, longitude: -121.5045 });
+    expect(detail.setup).toMatchObject({ geocoded: true, snow_refresh: 'started', latitude: 46.9282, longitude: -121.5045 });
+    await waitForResortSetupTasks();
+    const detailAfterSnow = await request(app).get('/api/v1/admin/resorts/crystal-ridge').set(auth(superToken));
+    expect(detailAfterSnow.body.snow.source).toBe('open-meteo');
+    expect(detailAfterSnow.body.snow.new_snow_24h_inches).toBe(1);
 
     // The new mountain is on the board. Its lift is closed, so there is no
     // average wait (not 0 minutes) and it is not a best pick.
@@ -448,6 +476,16 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect(geocodeFetch.calls.length).toBe(callsBeforeCoords);
     expect(withCoords.body.setup.geocoded).toBe(false);
     expect(withCoords.body.setup.latitude).toBeCloseTo(47.1, 4);
+    expect(withCoords.body.setup.snow_refresh).toBe('started');
+    await waitForResortSetupTasks();
+
+    // A super admin can delete a mountain. Its lifts leave the admin list and the board.
+    const deletedResort = await request(app).delete('/api/v1/admin/resorts/second-hill').set(auth(superToken));
+    expect(deletedResort.status).toBe(200);
+    expect((await request(app).get('/api/v1/admin/resorts/second-hill').set(auth(superToken))).status).toBe(404);
+    const boardAfterDelete = await request(app).get('/api/v1/board').query({ resorts: 'second-hill' });
+    expect(boardAfterDelete.body.resorts).toHaveLength(0);
+    expect((await request(app).delete('/api/v1/admin/resorts/second-hill').set(auth(operatorToken))).status).toBe(403);
 
     // Failed lookups and bad coordinates give clear errors.
     const missingPlace = await request(app).post('/api/v1/admin/resorts/quick-add').set(auth(superToken)).send({ name: 'Nowhere Peak', location: 'Nowhere Land' });
@@ -478,6 +516,39 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     const openBoard = await request(app).get('/api/v1/board').query({ resorts: 'crystal-ridge' });
     expect(openBoard.body.resorts[0].summary.open_lifts_count).toBe(1);
     expect(typeof openBoard.body.resorts[0].summary.avg_wait_minutes).toBe('number');
+  });
+
+  it('returns a new mountain quickly without waiting for a slow snow service', async () => {
+    let releaseSnow;
+    const gate = new Promise((resolve) => { releaseSnow = resolve; });
+    const slowSnowFetch = async () => {
+      await gate;
+      throw new Error('weather service is slow');
+    };
+    const local = await createFixture({ snowFetch: slowSnowFetch, geocodeFetch: makeGeocodeFetch() });
+    try {
+      const token = await loginAs(local.app, SEED_ACCOUNTS.superAdmin);
+      const startedAt = Date.now();
+      const response = await request(local.app)
+        .post('/api/v1/admin/resorts/quick-add')
+        .set(auth(token))
+        .send({ name: 'Fast Peak', location: 'Crystal Mountain, WA' });
+      const elapsedMs = Date.now() - startedAt;
+      expect(response.status).toBe(201);
+      expect(elapsedMs).toBeLessThan(1500);
+      expect(response.body.lifts).toHaveLength(1);
+      expect(response.body.setup.snow_refresh).toBe('started');
+      expect(response.body.snow.source).not.toBe('open-meteo');
+      releaseSnow();
+      await waitForResortSetupTasks();
+      const after = await request(local.app).get('/api/v1/admin/resorts/fast-peak').set(auth(token));
+      expect(after.status).toBe(200);
+      expect(after.body.lifts).toHaveLength(1);
+    } finally {
+      releaseSnow();
+      await waitForResortSetupTasks();
+      await local.close();
+    }
   });
 
   it('measures the snow effect on forecasts and insights from real rider wait reports', async () => {

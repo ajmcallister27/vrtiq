@@ -1,0 +1,435 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Crosshair, Minus, Plus, Trash2 } from 'lucide-react';
+import {
+  TILE_SIZE,
+  clamp,
+  fitViewToPoints,
+  midpoint,
+  polygonVertices,
+  project,
+  unproject,
+  verticesToPolygon,
+} from '@/lib/mapGeometry';
+
+const DEFAULT_VIEW = { center: { lng: -121.42, lat: 47.44 }, zoom: 14 };
+
+/**
+ * Lightweight OpenStreetMap tile map with editable GeoJSON polygons.
+ *
+ * - Drag a vertex dot to move it.
+ * - Tap the + dot on an edge to add a point there.
+ * - Select a point and use "Remove point" (or Backspace/Delete) to delete it.
+ * - Drag the map to move around; use the zoom and fit buttons.
+ *
+ * `layers` is a list of { key, label, color, value, editable, dashed }.
+ * Only the layer whose key matches `activeKey` shows editing handles.
+ */
+export default function GeofenceMapEditor({
+  layers = [],
+  activeKey,
+  onChange,
+  fitKey = '',
+  fitActiveOnly = false,
+  testId = 'geofence-map',
+  legend = [],
+  heightClass = 'h-[300px] sm:h-[380px]',
+}) {
+  const containerRef = useRef(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [view, setView] = useState(DEFAULT_VIEW);
+  const [selectedIndex, setSelectedIndex] = useState(null);
+  const [tileError, setTileError] = useState(false);
+  const panRef = useRef(null);
+  const vertexDragRef = useRef(null);
+  const initializedRef = useRef(false);
+  const fitKeyRef = useRef(null);
+
+  const editableLayers = layers.filter((layer) => layer && layer.value && layer.editable !== false);
+  const activeLayer = editableLayers.find((layer) => layer.key === activeKey) || editableLayers[0] || null;
+  const activePoints = useMemo(() => polygonVertices(activeLayer?.value), [activeLayer]);
+
+  const allPoints = useMemo(() => {
+    const points = [];
+    for (const layer of layers) {
+      if (!layer?.value) continue;
+      for (const point of polygonVertices(layer.value)) points.push(point);
+    }
+    return points;
+  }, [layers]);
+
+  // Track the rendered map size so tiles and handles fill it cleanly.
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return undefined;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize((previous) => (
+          Math.abs(previous.width - rect.width) < 1 && Math.abs(previous.height - rect.height) < 1
+            ? previous
+            : { width: rect.width, height: rect.height }
+        ));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  const pointsForFit = fitActiveOnly && activeLayer
+    ? polygonVertices(activeLayer.value)
+    : allPoints;
+
+  // Fit once when the map opens and again when the edited target changes.
+  useEffect(() => {
+    if (size.width <= 0 || size.height <= 0) return;
+    if (initializedRef.current && fitKeyRef.current === fitKey) return;
+    initializedRef.current = true;
+    fitKeyRef.current = fitKey;
+    setView(fitViewToPoints(pointsForFit, size.width, size.height, { padding: 30 }));
+    setSelectedIndex(null);
+    // Shape points are intentionally omitted: vertex drags must not refit the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size.width, size.height, fitKey]);
+
+  useEffect(() => {
+    setSelectedIndex(null);
+  }, [activeKey]);
+
+  const origin = useMemo(() => {
+    const centerPx = project(view.center.lng, view.center.lat, view.zoom);
+    return { x: centerPx.x - size.width / 2, y: centerPx.y - size.height / 2 };
+  }, [view.center.lng, view.center.lat, view.zoom, size.width, size.height]);
+
+  const toScreen = useCallback((lng, lat) => {
+    const point = project(lng, lat, view.zoom);
+    return { x: point.x - origin.x, y: point.y - origin.y };
+  }, [origin, view.zoom]);
+
+  const fromScreen = useCallback((x, y) => unproject(origin.x + x, origin.y + y, view.zoom), [origin, view.zoom]);
+
+  const tiles = useMemo(() => {
+    const zoom = view.zoom;
+    const count = 2 ** zoom;
+    const minX = Math.max(0, Math.floor(origin.x / TILE_SIZE));
+    const maxX = Math.min(count - 1, Math.floor((origin.x + size.width) / TILE_SIZE));
+    const minY = Math.max(0, Math.floor(origin.y / TILE_SIZE));
+    const maxY = Math.min(count - 1, Math.floor((origin.y + size.height) / TILE_SIZE));
+    const list = [];
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        list.push({
+          key: `${zoom}/${x}/${y}`,
+          url: `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`,
+          left: x * TILE_SIZE - origin.x,
+          top: y * TILE_SIZE - origin.y,
+        });
+      }
+    }
+    return list.slice(0, 60);
+  }, [origin, size.width, size.height, view.zoom]);
+
+  const zoomBy = (delta) => {
+    setView((previous) => {
+      const zoom = clamp(previous.zoom + delta, 3, 18);
+      return zoom === previous.zoom ? previous : { ...previous, zoom };
+    });
+  };
+
+  const fitMap = () => {
+    const points = fitActiveOnly && activeLayer ? polygonVertices(activeLayer.value) : allPoints;
+    setView(fitViewToPoints(points, size.width, size.height, { padding: 30 }));
+    setSelectedIndex(null);
+  };
+
+  const handlePanStart = (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startOriginX: origin.x,
+      startOriginY: origin.y,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  };
+
+  const handlePanMove = (event) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    const dx = event.clientX - pan.startX;
+    const dy = event.clientY - pan.startY;
+    const center = unproject(
+      pan.startOriginX + size.width / 2 + dx,
+      pan.startOriginY + size.height / 2 + dy,
+      view.zoom
+    );
+    setView((previous) => ({ ...previous, center: { lng: center.lng, lat: center.lat } }));
+  };
+
+  const handlePanEnd = (event) => {
+    if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
+  };
+
+  const updateActivePoints = (nextPoints) => {
+    if (!activeLayer) return;
+    onChange?.(activeLayer.key, verticesToPolygon(nextPoints));
+  };
+
+  const handleVertexPointerDown = (event, index) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    setSelectedIndex(index);
+    vertexDragRef.current = { pointerId: event.pointerId, index, key: activeLayer?.key };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  };
+
+  const handleVertexPointerMove = (event) => {
+    const drag = vertexDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.key !== activeLayer?.key) return;
+    event.stopPropagation();
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const next = fromScreen(event.clientX - rect.left, event.clientY - rect.top);
+    const points = polygonVertices(activeLayer.value);
+    if (drag.index >= points.length) return;
+    points[drag.index] = [clamp(next.lng, -180, 180), next.lat];
+    updateActivePoints(points);
+  };
+
+  const handleVertexPointerUp = (event) => {
+    if (vertexDragRef.current?.pointerId === event.pointerId) vertexDragRef.current = null;
+    try { event.currentTarget.releasePointerCapture?.(event.pointerId); } catch { /* ignore */ }
+  };
+
+  const insertVertex = (layerKey, edgeIndex) => {
+    const layer = editableLayers.find((item) => item.key === layerKey);
+    const points = polygonVertices(layer?.value);
+    if (!layer || points.length < 2) return;
+    const next = [...points];
+    const from = points[edgeIndex];
+    const to = points[(edgeIndex + 1) % points.length];
+    next.splice(edgeIndex + 1, 0, midpoint(from, to));
+    onChange?.(layerKey, verticesToPolygon(next));
+    setSelectedIndex(edgeIndex + 1);
+  };
+
+  const removeSelectedVertex = () => {
+    if (!activeLayer || selectedIndex === null) return;
+    const points = polygonVertices(activeLayer.value);
+    if (points.length <= 3) return;
+    points.splice(selectedIndex, 1);
+    updateActivePoints(points);
+    setSelectedIndex(null);
+  };
+
+  const pathFor = (points) => points
+    .map((point, index) => {
+      const screen = toScreen(point[0], point[1]);
+      return `${index === 0 ? 'M' : 'L'}${screen.x.toFixed(1)} ${screen.y.toFixed(1)}`;
+    })
+    .join(' ') + ' Z';
+
+  const selectedPoint = activeLayer && selectedIndex !== null ? activePoints[selectedIndex] : null;
+  const canRemove = Boolean(activeLayer && selectedIndex !== null && activePoints.length > 3);
+
+  return (
+    <div data-testid={testId}>
+      <div
+        ref={containerRef}
+        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-line bg-slate-200 ${heightClass}`}
+        onPointerDown={handlePanStart}
+        onPointerMove={handlePanMove}
+        onPointerUp={handlePanEnd}
+        onPointerCancel={handlePanEnd}
+      >
+        {/* Map tiles */}
+        <div className="pointer-events-none absolute inset-0">
+          {tiles.map((tile) => (
+            <img
+              key={tile.key}
+              src={tile.url}
+              alt=""
+              draggable={false}
+              onError={() => setTileError(true)}
+              className="absolute h-64 w-64 max-w-none select-none"
+              style={{ left: `${tile.left}px`, top: `${tile.top}px` }}
+            />
+          ))}
+        </div>
+        {tileError && (
+          <div className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-lg bg-white/90 px-2 py-1 text-[10px] font-medium text-muted shadow-sm">
+            Map images did not load. You can still move the points.
+          </div>
+        )}
+
+        {/* Legend */}
+        {legend.length > 0 && (
+          <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[70%] flex-wrap gap-1">
+            {legend.map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-white/95 px-2 py-1 text-[10px] font-semibold text-ink shadow-sm"
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+                {item.label}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Zoom and fit controls */}
+        <div
+          className="absolute right-2 top-2 z-10 flex flex-col overflow-hidden rounded-xl border border-line bg-white/95 shadow-sm"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            data-testid={`${testId}-zoom-in`}
+            aria-label="Zoom in"
+            onClick={() => zoomBy(1)}
+            className="flex h-9 w-9 items-center justify-center text-ink transition hover:bg-canvas"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            data-testid={`${testId}-zoom-out`}
+            aria-label="Zoom out"
+            onClick={() => zoomBy(-1)}
+            className="flex h-9 w-9 items-center justify-center border-t border-line text-ink transition hover:bg-canvas"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            data-testid={`${testId}-fit`}
+            aria-label="Fit shapes in view"
+            onClick={fitMap}
+            className="flex h-9 w-9 items-center justify-center border-t border-line text-ink transition hover:bg-canvas"
+          >
+            <Crosshair className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Shapes */}
+        <svg className="absolute inset-0 h-full w-full" aria-label="Editable map shapes">
+          {layers.map((layer) => {
+            if (!layer?.value) return null;
+            const points = polygonVertices(layer.value);
+            if (points.length < 2) return null;
+            const isActive = Boolean(activeLayer && layer.key === activeLayer.key);
+            const color = layer.color || '#0EA5E9';
+            return (
+              <g key={layer.key} data-layer={layer.key} data-active={isActive ? 'true' : 'false'}>
+                <path
+                  d={pathFor(points)}
+                  fill={color}
+                  fillOpacity={isActive ? 0.2 : (layer.fillOpacity ?? 0.08)}
+                  stroke={color}
+                  strokeWidth={isActive ? 2.5 : 1.6}
+                  strokeDasharray={layer.dashed ? '6 4' : undefined}
+                  strokeLinejoin="round"
+                  pointerEvents="none"
+                />
+                {isActive && points.length >= 3 && points.map((point, index) => {
+                  const next = points[(index + 1) % points.length];
+                  const a = toScreen(point[0], point[1]);
+                  const b = toScreen(next[0], next[1]);
+                  const mx = (a.x + b.x) / 2;
+                  const my = (a.y + b.y) / 2;
+                  return (
+                    <g
+                      key={`edge-${index}`}
+                      data-testid={`${testId}-add-${layer.key}-${index}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Add a point on line ${index + 1} of ${layer.label || layer.key}`}
+                      className="cursor-copy"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        insertVertex(layer.key, index);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          insertVertex(layer.key, index);
+                        }
+                      }}
+                    >
+                      <circle cx={mx} cy={my} r="8" fill="#ffffff" stroke={color} strokeWidth="1.5" opacity="0.95" />
+                      <path
+                        d={`M ${mx - 3} ${my} H ${mx + 3} M ${mx} ${my - 3} V ${my + 3}`}
+                        stroke={color}
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        pointerEvents="none"
+                      />
+                    </g>
+                  );
+                })}
+                {isActive && points.map((point, index) => {
+                  const screen = toScreen(point[0], point[1]);
+                  const selected = selectedIndex === index;
+                  return (
+                    <circle
+                      key={`vertex-${index}`}
+                      data-testid={`${testId}-vertex-${layer.key}-${index}`}
+                      cx={screen.x}
+                      cy={screen.y}
+                      r={selected ? 10.5 : 9}
+                      fill={selected ? color : '#ffffff'}
+                      stroke={selected ? '#ffffff' : color}
+                      strokeWidth={selected ? 3 : 2.5}
+                      className="cursor-grab active:cursor-grabbing"
+                      onPointerDown={(event) => handleVertexPointerDown(event, index)}
+                      onPointerMove={handleVertexPointerMove}
+                      onPointerUp={handleVertexPointerUp}
+                      onPointerCancel={handleVertexPointerUp}
+                    />
+                  );
+                })}
+              </g>
+            );
+          })}
+        </svg>
+
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noreferrer"
+          className="absolute bottom-1 right-2 z-10 text-[10px] font-medium text-slate-600/90 underline decoration-slate-400/60"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          © OpenStreetMap
+        </a>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-muted">
+          {selectedPoint
+            ? `Point ${selectedIndex + 1}: ${selectedPoint[1].toFixed(5)}, ${selectedPoint[0].toFixed(5)}`
+            : `Drag a dot to move it. Tap + on a line to add a point. ${activePoints.length} points.`}
+        </span>
+        <button
+          type="button"
+          data-testid={`${testId}-remove-point`}
+          onClick={removeSelectedVertex}
+          disabled={!canRemove}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Remove point
+        </button>
+      </div>
+    </div>
+  );
+}

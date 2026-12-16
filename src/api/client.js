@@ -91,10 +91,14 @@ export const api = {
     snowInsight: (resortId) => request('/admin/insights/snow', { query: resortId ? { resort_id: resortId } : undefined }),
     analytics: (resortId) => request('/admin/analytics', { query: resortId ? { resort_id: resortId } : undefined }),
     liftActivity: (liftId) => request(`/admin/lifts/${liftId}/activity`),
-    refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId } }),
+    refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId }, timeoutMs: 30000 }),
     setLiftStatus: (liftId, payload) => request(`/admin/lifts/${liftId}/status`, { method: 'POST', body: payload }),
-    quickAddResort: (payload) => request('/admin/resorts/quick-add', { method: 'POST', body: payload, timeoutMs: 20000 }),
+    quickAddResort: (payload) => request('/admin/resorts/quick-add', { method: 'POST', body: payload, timeoutMs: 35000 }),
     quickAddLift: (resortId, payload) => request(`/admin/resorts/${resortId}/lifts/quick-add`, { method: 'POST', body: payload }),
+    updateResort: (resortId, payload) => request(`/admin/resorts/${resortId}`, { method: 'PUT', body: payload }),
+    deleteResort: (resortId) => request(`/admin/resorts/${resortId}`, { method: 'DELETE' }),
+    updateLift: (liftId, payload) => request(`/admin/lifts/${liftId}`, { method: 'PUT', body: payload }),
+    deleteLift: (liftId) => request(`/admin/lifts/${liftId}`, { method: 'DELETE' }),
   },
 };
 
