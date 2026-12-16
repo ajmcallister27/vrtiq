@@ -1,13 +1,20 @@
 {
-  "name": "vrtiq-render-compat",
+  "name": "vrtiq-backend",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Compatibility entry point for the existing Render service root directory. Runs the root vrtIQ server.",
+  "description": "vrtIQ API server for the Render web service.",
   "scripts": {
-    "generate": "node scripts/prepare.js",
-    "build": "node scripts/prepare.js",
-    "start": "node scripts/start.js"
+    "generate": "node -e \"console.log('No code generation step is required.')\"",
+    "build": "node -e \"console.log('Backend build is not required.')\"",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "express-async-errors": "^3.1.1",
+    "helmet": "^8.1.0"
   },
   "engines": {
     "node": ">=24.0.0 <25.0.0"

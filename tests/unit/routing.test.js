@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignRiders, computeEffectiveWait, mulberry32, rankCandidates,
-} from '../../server/lib/routing.js';
+} from '../../backend/server/lib/routing.js';
 
 const lift = (id, overrides = {}) => ({
   lift_id: id,

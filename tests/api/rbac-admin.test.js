@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { SEED_ACCOUNTS } from '../../server/seed.js';
+import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs, square } from './helpers.js';
 
 function fullCurves(baseline) {

@@ -16,7 +16,7 @@ vrtIQ is a free, pass-agnostic lift-wait intelligence app for skiers and snowboa
 ## Stack
 
 - React 18, Vite, Tailwind CSS, React Router, Leaflet, Recharts, and `qrcode`.
-- Node.js 22.5+ with the built-in `node:sqlite` driver and Express.
+- Node.js 24 with Express and the built-in `node:sqlite` driver in `backend/`.
 - SQLite database with SQL migrations and an idempotent seed.
 - PWA manifest and service worker from `vite-plugin-pwa`.
 - Capacitor 8 shells in `android/` and `ios/` use `@capacitor-community/background-geolocation` for native background checkpoints.
@@ -129,10 +129,8 @@ Native builds were not compiled in this environment. The browser PWA checks loca
 The production setup keeps the existing services:
 
 - **Frontend:** GitHub Pages at `https://vrtiq.com`, deployed by `.github/workflows/gh-pages.yml` on every push to `master`. The workflow builds with the `VITE_API_BASE_URL` repository secret (`https://vrtiq.onrender.com/api/v1`).
-- **API:** Render web service `vrtiq` at `https://vrtiq.onrender.com`, auto-deployed from `master`. `render.yaml` defines the root build (`npm ci && npm run build`, `npm start`) and expects these secrets in the Render dashboard: `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN`.
-- **Database:** the existing Turso database. When both Turso variables are set, the server connects through `@libsql/client`, applies `server/migrations/*.sql` in order, seeds idempotently, and stores all new tables beside the legacy Prisma tables. Without Turso variables, it falls back to the local SQLite file at `DATABASE_PATH`.
-
-The `backend/` folder is a small compatibility entry point for the existing Render service root directory. It installs the root production dependencies and runs `server/index.js` from the repository root, so the old Render build command (`npm ci ; npm run generate`) and start command (`npm start`) keep working until the service uses the root `render.yaml` settings.
+- **API:** Render web service `vrtiq` at `https://vrtiq.onrender.com`, auto-deployed from `master`. The API source lives in `backend/`, which is the service's root directory. `render.yaml` matches the existing Render settings: build `npm ci && npm run generate` and start `npm start`. Pushes that change `backend/` auto-deploy to Render. The service expects these secrets in the Render dashboard: `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN`.
+- **Database:** the existing Turso database. When both Turso variables are set, the server connects through `@libsql/client`, applies `backend/server/migrations/*.sql` in order, seeds idempotently, and stores all new tables beside the legacy Prisma tables. Without Turso variables, it falls back to the local SQLite file at `DATABASE_PATH`.
 
 Post-deploy checks:
 
@@ -142,4 +140,4 @@ curl -f https://vrtiq.onrender.com/api/v1/resorts
 curl -f https://vrtiq.com/manifest.webmanifest
 ```
 
-Confirm `https://vrtiq.com` loads the board, admin login works, and B2B analytics load from the Render API.
+Confirm `https://vrtiq.com` loads the board, admin login works, and B2B analytics load from the Render API. `/health/ready` includes `database.engine` (`libsql` for Turso, `sqlite` for the local fallback) and `database.persistent` so you can confirm the production database target without exposing credentials.

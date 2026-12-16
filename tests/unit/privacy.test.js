@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   SAFE_OBSERVATION_FIELDS, SENSITIVE_FIELD_EXAMPLES, persistedPiiColumnsCheck, sanitizeObservation,
-} from '../../server/lib/privacy.js';
-import { openDatabase } from '../../server/lib/db.js';
-import { seedDatabase } from '../../server/seed.js';
-import { processObservationBatch } from '../../server/lib/ingest.js';
-import { all } from '../../server/lib/db.js';
+} from '../../backend/server/lib/privacy.js';
+import { openDatabase } from '../../backend/server/lib/db.js';
+import { seedDatabase } from '../../backend/server/seed.js';
+import { processObservationBatch } from '../../backend/server/lib/ingest.js';
+import { all } from '../../backend/server/lib/db.js';
 
 describe('zero-PII observation sanitizer', () => {
   const raw = {

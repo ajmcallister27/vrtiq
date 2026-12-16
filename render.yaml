@@ -2,9 +2,10 @@ services:
   - type: web
     name: vrtiq
     runtime: node
+    rootDir: backend
     plan: starter
     autoDeploy: true
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run generate
     startCommand: npm start
     healthCheckPath: /health/ready
     envVars:

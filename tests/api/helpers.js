@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
-import { openDatabase } from '../../server/lib/db.js';
-import { seedDatabase, SEED_ACCOUNTS } from '../../server/seed.js';
-import { createApp } from '../../server/app.js';
+import { openDatabase } from '../../backend/server/lib/db.js';
+import { seedDatabase, SEED_ACCOUNTS } from '../../backend/server/seed.js';
+import { createApp } from '../../backend/server/app.js';
 
 export async function createFixture({ now = new Date() } = {}) {
   let db;

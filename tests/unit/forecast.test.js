@@ -3,7 +3,7 @@ import {
   MAX_SURGE_MINUTES, OVERFLOW_WEIGHT, POWDER_DEMAND_BOOST, STALENESS_MINUTES,
   calculateWaitState, computePredictiveBase, computeSurgeMinutes, effectiveDemandMultiplier, selectBaselineWait,
   selectPowderMultiplier, timeDecayedWeightedMedian,
-} from '../../server/lib/forecast.js';
+} from '../../backend/server/lib/forecast.js';
 
 const NOW = new Date('2026-01-17T18:00:00.000Z');
 

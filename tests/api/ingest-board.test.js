@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { all, get } from '../../server/lib/db.js';
-import { SEED_ACCOUNTS } from '../../server/seed.js';
+import { all, get } from '../../backend/server/lib/db.js';
+import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs } from './helpers.js';
 
 describe('consumer board, widget, seed tokens, and zero-PII ingest', () => {

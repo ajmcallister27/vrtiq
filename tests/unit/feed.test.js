@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertFeedUrlAllowed, fetchAndParseStatusFeed, isPrivateAddress, validateFeedUrl } from '../../server/lib/feed.js';
+import { assertFeedUrlAllowed, fetchAndParseStatusFeed, isPrivateAddress, validateFeedUrl } from '../../backend/server/lib/feed.js';
 
 describe('status feed URL safety', () => {
   it('detects private, loopback, link-local, and mapped addresses', () => {
