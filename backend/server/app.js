@@ -15,10 +15,14 @@ import { createAdminRouter } from './routes/admin.js';
 import { get } from './lib/db.js';
 import { createContactService, DEFAULT_CONTACT_EMAIL_TO, DEFAULT_CONTACT_EMAIL_FROM } from './lib/contact.js';
 
+const SITE_ORIGIN = 'https://vrtiq.com';
+const PUBLIC_SITE_PATHS = /^\/(?:docs(?:\/.*)?|blog(?:\/.*)?|privacy\.html|contact\.html|robots\.txt|sitemap\.xml|feed\.xml|llms\.txt|llms-full\.txt|openapi\.json|assets\/og-default\.jpg|assets\/blog\/.+|404\.html)$/;
+
 export function createApp({
   db,
   jwtSecret,
   serveStatic = true,
+  distDir = null,
   snowFetch = null,
   geocodeFetch = null,
   contactFetch = null,
@@ -132,12 +136,20 @@ export function createApp({
   });
 
   if (serveStatic) {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    const indexFile = path.join(distDir, 'index.html');
+    const staticDir = distDir || path.resolve(process.cwd(), 'dist');
+    const indexFile = path.join(staticDir, 'index.html');
     if (fs.existsSync(indexFile)) {
-      app.use(express.static(distDir, { index: false, maxAge: '1h' }));
-      app.get('*', (req, res, next) => {
-        if (req.method !== 'GET') return next();
+      // Public docs, blog, and crawler files live on the canonical GitHub Pages site.
+      app.get(PUBLIC_SITE_PATHS, (req, res) => {
+        res.redirect(301, `${SITE_ORIGIN}${req.originalUrl}`);
+      });
+      app.use(express.static(staticDir, { index: false, maxAge: '1h' }));
+      app.get('*', (req, res) => {
+        const host = String(req.hostname || '').toLowerCase();
+        if (host === 'onrender.com' || host.endsWith('.onrender.com')) {
+          const isPrivate = /^\/(?:admin|login)(?:\/|$)/.test(req.path);
+          res.set('X-Robots-Tag', isPrivate ? 'noindex, nofollow' : 'noindex, follow');
+        }
         res.sendFile(indexFile);
       });
     } else {
