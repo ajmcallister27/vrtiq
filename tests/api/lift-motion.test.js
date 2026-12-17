@@ -3,17 +3,19 @@ import request from 'supertest';
 import { all, get } from '../../backend/server/lib/db.js';
 import { updateLiftOperatingState } from '../../backend/server/lib/liftStatus.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs } from './helpers.js';
+import { auth, createFixture, loginAs, getAppToken, appAccess } from './helpers.js';
 
 describe('phone motion decides lift status', () => {
   let fixture;
   let { db, app } = {};
+  let appToken;
   let superToken;
 
   beforeAll(async () => {
     fixture = await createFixture();
     db = fixture.db;
     app = fixture.app;
+    appToken = await getAppToken(app);
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
   });
 
@@ -21,7 +23,7 @@ describe('phone motion decides lift status', () => {
     await fixture.close();
   });
 
-  const presence = (body) => request(app).post('/api/v1/app/presence').send({
+  const presence = (body) => request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
     visitor_key: 'motion-rider-0001',
     resort_id: 'alpental',
     mode: 'location',
@@ -30,7 +32,7 @@ describe('phone motion decides lift status', () => {
 
   const getLift = (id) => get(db, 'SELECT * FROM lifts WHERE id = ?', id);
   const getBoardLift = async (resortId, liftId) => {
-    const board = await request(app).get('/api/v1/board').query({ resorts: resortId });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: resortId });
     expect(board.status).toBe(200);
     return board.body.resorts[0].lifts.find((lift) => lift.id === liftId);
   };

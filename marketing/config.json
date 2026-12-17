@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "timezone": "America/Los_Angeles",
+  "siteUrl": "https://vrtiq.com",
+  "startDate": "2026-12-18",
+  "season": {
+    "start": "2026-11-15",
+    "end": "2027-05-15",
+    "note": "Daily posts pause outside these dates. Update both dates before the next ski season."
+  },
+  "graphApiVersion": "v27.0",
+  "focus": {
+    "label": "Alpental + Summit at Snoqualmie-West",
+    "resorts": [
+      {
+        "id": "alpental",
+        "name": "Alpental",
+        "shortName": "Alpental",
+        "tagline": "Both launch mountains, one free board."
+      },
+      {
+        "id": "snoqualmie-west",
+        "name": "Summit at Snoqualmie-West",
+        "shortName": "Summit at Snoqualmie · West",
+        "tagline": "Both launch mountains, one free board."
+      }
+    ]
+  },
+  "liveApi": {
+    "baseUrl": "https://vrtiq.onrender.com/api/v1",
+    "timeoutMs": 8000
+  },
+  "hashtags": {
+    "facebook": [
+      "#Alpental",
+      "#SnoqualmiePass",
+      "#SummitAtSnoqualmie",
+      "#PNWSkiing"
+    ],
+    "instagram": [
+      "#alpental",
+      "#snoqualmiepass",
+      "#summitatsnoqualmie",
+      "#snoqualmiewest",
+      "#pnwskiing",
+      "#pnwsnowboarding",
+      "#seattleskiing",
+      "#washingtonskiing",
+      "#snowday",
+      "#skithepnw",
+      "#liftlines",
+      "#vrtiq"
+    ]
+  },
+  "posts": [
+    {
+      "id": "alpental-armstrong",
+      "resortId": "alpental",
+      "tone": "night",
+      "image": "alpental-armstrong.jpg",
+      "imageAlt": "vrtIQ graphic asking if Armstrong Express is the move today at Alpental",
+      "kicker": "LIFT SPOTLIGHT",
+      "headline": "Is Armstrong the move today?",
+      "subline": "Check the wait at the bottom, then the wait when you arrive. They are not the same number.",
+      "tip": "Before you commit to the base line, look at Chair 2 and Sessel. A shorter reachable chair can beat a long wait on the main quad.",
+      "caption": "Armstrong Express is the workhorse at Alpental, but the shortest line is not always the fastest lap. Check the wait now, the arrival forecast, and the reachable chairs next to it before you commit to the base line."
+    },
+    {
+      "id": "alpental-before-you-park",
+      "resortId": "alpental",
+      "tone": "ice",
+      "image": "alpental-before-you-park.jpg",
+      "imageAlt": "vrtIQ morning checklist graphic for checking the Alpental board before parking",
+      "kicker": "MORNING ROUTINE",
+      "headline": "Before you park at Alpental",
+      "subline": "Thirty seconds with the live board can save a long first lap.",
+      "tip": "Check open chairs, snow, and wind first. Then pick your goal: balanced, most vert, blue runs, or shortest lines.",
+      "caption": "Pull up the board before you leave the lot. Check which Alpental chairs are open, what new snow landed, and whether wind is holding anything. Then pick the goal that fits the day."
+    },
+    {
+      "id": "alpental-wait-vs-arrival",
+      "resortId": "alpental",
+      "tone": "dawn",
+      "image": "alpental-wait-vs-arrival.jpg",
+      "imageAlt": "vrtIQ graphic explaining the difference between a wait now and an arrival forecast at Alpental",
+      "kicker": "HOW TO READ IT",
+      "headline": "Wait now vs. wait when you arrive",
+      "subline": "On a busy morning, the line at the bottom is already changing while you ride up.",
+      "tip": "Use the arrival forecast for the chair at the top of your run. Measured waits come from rider reports; forecasts are labeled estimates.",
+      "caption": "A 12-minute wait at the bottom can be a 4-minute wait by the time you unload at the top. vrtIQ shows the wait now and the arrival forecast side by side, and labels which number is measured and which is a forecast."
+    },
+    {
+      "id": "alpental-international",
+      "resortId": "alpental",
+      "tone": "forest",
+      "image": "alpental-international.jpg",
+      "imageAlt": "vrtIQ local knowledge graphic about the International chair and flat cat-track exit at Alpental",
+      "kicker": "LOCAL KNOWLEDGE",
+      "headline": "International: steep run, flat exit",
+      "subline": "Plan for the cat-track, not just the chair.",
+      "tip": "Snowboarders may need to skate or unstrap at the bottom. vrtIQ shows that note on the lift card so your next move is clear.",
+      "caption": "International serves some of the steepest terrain at Alpental, then ends in a long flat cat-track. The app puts exit notes like this on the lift card, so snowboarders know what is waiting before they drop in."
+    },
+    {
+      "id": "alpental-recheck",
+      "resortId": "alpental",
+      "tone": "dawn",
+      "image": "alpental-recheck.jpg",
+      "imageAlt": "vrtIQ graphic about rechecking the next reachable chair at the top of Alpental",
+      "kicker": "NEXT LIFT",
+      "headline": "Recheck at the top",
+      "subline": "The best next chair is one you can actually reach.",
+      "tip": "vrtIQ routes through open connections. If a lift is closed or a traverse is blocked, it will not send you toward it.",
+      "caption": "Lift lines move in waves. Before you ski back into the same base, check the next reachable chair. vrtIQ only suggests lifts you can reach through open connections, so you do not skate toward a dead end."
+    },
+    {
+      "id": "west-dodge-ridge",
+      "resortId": "snoqualmie-west",
+      "tone": "dawn",
+      "image": "west-dodge-ridge.jpg",
+      "imageAlt": "vrtIQ graphic about Dodge Ridge at Summit at Snoqualmie West",
+      "kicker": "WEST FIRST",
+      "headline": "Dodge Ridge at first lift",
+      "subline": "A fast lap and a clean way to read the morning crowd at West.",
+      "tip": "Compare the wait now with the arrival forecast before you leave the lot. If Dodge Ridge is stacking up, check Julie's and Wildside.",
+      "caption": "Dodge Ridge is a quick read on the morning at Summit at Snoqualmie-West. Check the wait and the arrival forecast before you park. If the line is growing, look at Julie's and Wildside before you lock in a base."
+    },
+    {
+      "id": "west-wildside-central",
+      "resortId": "snoqualmie-west",
+      "tone": "night",
+      "image": "west-wildside-central.jpg",
+      "imageAlt": "vrtIQ graphic about the Wildside to Central crossover connection at Summit at Snoqualmie West",
+      "kicker": "CONNECTIONS",
+      "headline": "Wildside to Central, only when it's open",
+      "subline": "The app will not send you across a closed crossover.",
+      "tip": "Next-lift suggestions follow open connections. If the Wildside crossover is closed, routing stays inside West.",
+      "caption": "From Wildside you can reach Central when the crossover is open, and vrtIQ knows the difference. Next-lift suggestions only use open connections. If the crossover is closed, the app keeps you inside West instead of sending you toward a traverse that is not running."
+    },
+    {
+      "id": "west-julies",
+      "resortId": "snoqualmie-west",
+      "tone": "ice",
+      "image": "west-julies.jpg",
+      "imageAlt": "vrtIQ graphic comparing Julie's and Pacific Crest at Summit at Snoqualmie West",
+      "kicker": "LIFT SPOTLIGHT",
+      "headline": "Julie's or Pacific Crest?",
+      "subline": "Look at wait plus ride time, not wait alone.",
+      "tip": "A longer chair can still be the faster route. Set the goal that fits your day and let the board compare reachable chairs.",
+      "caption": "Do not compare wait minutes alone. Add ride time and pick the next reachable chair that fits your goal. Julie's and Pacific Crest serve different parts of West, so the faster route changes with the crowd."
+    },
+    {
+      "id": "west-after-lunch",
+      "resortId": "snoqualmie-west",
+      "tone": "forest",
+      "image": "west-after-lunch.jpg",
+      "imageAlt": "vrtIQ graphic about the early afternoon crowd reset at Summit at Snoqualmie West",
+      "kicker": "TIMING",
+      "headline": "The 1 p.m. reset at West",
+      "subline": "Morning riders leave. Lines move in waves.",
+      "tip": "Recheck the board after lunch. A line that took 20 minutes at 10 a.m. can disappear by early afternoon.",
+      "caption": "At West, the morning rush is not the whole story. Lines move in waves, and a chair that was backed up at 10 a.m. can be wide open after lunch. Recheck the live board before you assume the worst."
+    },
+    {
+      "id": "west-little-thunder",
+      "resortId": "snoqualmie-west",
+      "tone": "ice",
+      "image": "west-little-thunder.jpg",
+      "imageAlt": "vrtIQ graphic about Little Thunder and easier laps at Summit at Snoqualmie West",
+      "kicker": "EASY START",
+      "headline": "Little Thunder, big confidence",
+      "subline": "A short surface lift near the base at West.",
+      "tip": "Take the warm-up lap first. Then check which longer chair is shortest before you head up the hill.",
+      "caption": "New to West or warming up? Little Thunder is a short surface lift near the base. Use it to find your feet, then check the board for the shortest reachable chair before you head higher."
+    },
+    {
+      "id": "both-compare",
+      "resortId": "both",
+      "tone": "dawn",
+      "image": "both-compare.jpg",
+      "imageAlt": "vrtIQ graphic comparing the live boards for Alpental and Summit at Snoqualmie West",
+      "kicker": "ALPENTAL OR WEST?",
+      "headline": "Two boards. One decision.",
+      "subline": "Both launch mountains live in the same free app.",
+      "tip": "Compare average waits, open lifts, and new snow side by side. Then open the mountain that fits your pass and your drive.",
+      "caption": "Alpental or Summit at Snoqualmie-West? Both boards are in vrtIQ. Compare open lifts, average waits, and new snow before you pick where to park. Then follow the mountain that fits your pass and your drive."
+    },
+    {
+      "id": "both-snow",
+      "resortId": "both",
+      "tone": "ice",
+      "image": "both-snow.jpg",
+      "imageAlt": "vrtIQ snow day graphic for Alpental and Summit at Snoqualmie West",
+      "kicker": "SNOW DAYS",
+      "headline": "New snow? Expect a line.",
+      "subline": "Fresh snow brings a crowd. Wind can put exposed chairs on hold.",
+      "tip": "Check lift status before you leave. vrtIQ never shows a closed lift as a zero-minute wait.",
+      "caption": "A powder day changes the math. More riders show up, and wind can put exposed chairs on hold. Check lift status and new snow before you leave the house. A closed lift is never shown as a zero-minute wait in vrtIQ."
+    },
+    {
+      "id": "both-no-account",
+      "resortId": "both",
+      "tone": "night",
+      "image": "both-no-account.jpg",
+      "imageAlt": "vrtIQ graphic saying live waits with no sign-up and no ads for Alpental and Summit at Snoqualmie West",
+      "kicker": "FREE · NO ACCOUNT",
+      "headline": "Live waits. No sign-up. No ads.",
+      "subline": "A pass-agnostic lift board for Alpental and Summit at Snoqualmie-West.",
+      "tip": "Open vrtiq.com/app in your browser or install it on your phone. Your last saved board works offline.",
+      "caption": "No account. No ads. No pass required. vrtIQ shows live lift waits, forecasts, snow, and the best reachable next lift for Alpental and Summit at Snoqualmie-West. Open vrtiq.com/app in your browser or install it on your phone."
+    },
+    {
+      "id": "both-how-it-works",
+      "resortId": "both",
+      "tone": "forest",
+      "image": "both-how-it-works.jpg",
+      "imageAlt": "vrtIQ graphic explaining measured waits, labeled forecasts, and next-lift routing",
+      "kicker": "HOW IT WORKS",
+      "headline": "Less waiting. More laps.",
+      "subline": "Measured waits when riders report. Forecasts when they do not. Labels on every number.",
+      "tip": "Open the board before you drive up. Check once more at the top of the chair. Follow resort signs and patrol directions.",
+      "caption": "vrtIQ is an independent guide for Alpental and Summit at Snoqualmie-West. Wait numbers come from rider reports when available, forecasts are labeled as forecasts, and every lift stays honest when it is closed. Always follow resort signs and patrol directions."
+    }
+  ]
+}

@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+# Social posting tokens and per-run outbox stay local
+.env.social
+.social-outbox/
 
 # Dependencies
 node_modules

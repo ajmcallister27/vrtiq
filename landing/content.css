@@ -866,6 +866,19 @@ h3:hover .heading-anchor,
   color: #3f4e64;
 }
 
+/* Local guide pages ------------------------------------------------------ */
+
+.local-guide-body {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 12px 0 72px;
+}
+
+.local-guide-cta {
+  margin-top: 32px;
+  text-align: left;
+}
+
 /* 5. 404 page ------------------------------------------------------------ */
 
 .error-page {

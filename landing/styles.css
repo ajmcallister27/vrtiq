@@ -701,6 +701,17 @@ button:focus-visible {
   line-height: 1.5;
 }
 
+.live-guides {
+  margin-top: 6px;
+}
+
+.live-guides a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .live-message {
   grid-column: 1 / -1;
   display: flex;

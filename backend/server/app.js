@@ -16,7 +16,10 @@ import { get } from './lib/db.js';
 import { createContactService, DEFAULT_CONTACT_EMAIL_TO, DEFAULT_CONTACT_EMAIL_FROM } from './lib/contact.js';
 
 const SITE_ORIGIN = 'https://vrtiq.com';
-const PUBLIC_SITE_PATHS = /^\/(?:docs(?:\/.*)?|blog(?:\/.*)?|privacy\.html|contact\.html|robots\.txt|sitemap\.xml|feed\.xml|llms\.txt|llms-full\.txt|openapi\.json|assets\/og-default\.jpg|assets\/blog\/.+|404\.html)$/;
+// Public content that lives on the canonical GitHub Pages site stays redirected.
+const PUBLIC_SITE_PATHS = /^\/(?:blog(?:\/.*)?|privacy\.html|contact\.html|robots\.txt|sitemap\.xml|feed\.xml|alpental-lift-wait-times\.html|summit-at-snoqualmie-lift-wait-times\.html|assets\/og-default\.jpg|assets\/blog\/.+|404\.html)$/;
+// Retired public docs and API descriptions must not fall through to the app shell.
+const RETIRED_PRIVATE_PATHS = /^\/(?:docs(?:\/.*)?|openapi\.json|llms\.txt|llms-full\.txt)$/;
 
 export function createApp({
   db,
@@ -125,6 +128,12 @@ export function createApp({
     }
   });
 
+  // APIs are private infrastructure: never index or cache them.
+  app.use('/api', (req, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
+
   app.use(attachUser(db));
 
   app.use('/api/v1/auth', createAuthRouter(db));
@@ -133,6 +142,16 @@ export function createApp({
 
   app.use('/api', (req, res) => {
     res.status(404).json({ error: 'API route not found.' });
+  });
+
+  // Retired public docs and specs return a plain noindex 404 on every host.
+  app.use((req, res, next) => {
+    if (RETIRED_PRIVATE_PATHS.test(req.path)) {
+      res.set('X-Robots-Tag', 'noindex, nofollow');
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    next();
   });
 
   if (serveStatic) {

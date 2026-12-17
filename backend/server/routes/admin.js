@@ -1,5 +1,8 @@
-// Staff-only API routes for resorts, lifts, status, snow, analytics, contact, connections, and users.
+// Staff-only API routes for resorts, lifts, status, snow, analytics, contact, connections, users, API keys, and internal docs.
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
@@ -32,6 +35,9 @@ import { createConnection, deleteConnection, getConnection, listConnections, upd
 import { assertResortAccess, requireAuth, requireCapability, requireRoles } from '../middleware.js';
 import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
+import { API_KEY_SCOPES, API_PLANS, createApiClient, listApiClients, revokeApiClient } from '../lib/apiKeys.js';
+
+const PRIVATE_DOCS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../private/docs.json');
 
 function toBool(value) {
   return value === true || value === 1 || value === 'true' || value === '1';
@@ -395,6 +401,52 @@ export function createAdminRouter(db) {
       const updated = await get(db, 'SELECT * FROM contact_messages WHERE id = ?', existing.id);
       const unread = await get(db, 'SELECT COUNT(*) AS count FROM contact_messages WHERE is_read = 0');
       res.json({ message: serializeContactMessage(updated), unread_count: Number(unread?.count) || 0 });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ---- Internal docs and API clients (super admin only) ----
+  router.get('/docs', requireSuperAdmin, (req, res, next) => {
+    try {
+      if (!fs.existsSync(PRIVATE_DOCS_FILE)) {
+        return res.status(503).json({ error: 'Internal docs are not built yet. Run npm run build:content.' });
+      }
+      res.set('Cache-Control', 'no-store');
+      return res.json(JSON.parse(fs.readFileSync(PRIVATE_DOCS_FILE, 'utf8')));
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.get('/api-keys', requireSuperAdmin, async (req, res, next) => {
+    try {
+      res.json({
+        clients: await listApiClients(db),
+        scopes: API_KEY_SCOPES,
+        plans: API_PLANS,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/api-keys', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const { client, api_key } = await createApiClient(db, req.body || {});
+      res.status(201).json({
+        client,
+        api_key,
+        notice: 'Copy this API key now. It is stored only as a hash and cannot be shown again.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/api-keys/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      res.json({ ok: true, client: await revokeApiClient(db, req.params.id) });
     } catch (error) {
       next(error);
     }

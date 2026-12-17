@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, BookOpen, Check, ChevronDown, CloudSnow, Copy, KeyRound, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
   Save, ShieldCheck, Snowflake, ThermometerSnowflake, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -495,6 +495,225 @@ function AdminUsersSection({ onNotice }) {
   );
 }
 
+function AdminApiKeysSection({ onNotice }) {
+  const [clients, setClients] = useState([]);
+  const [plans, setPlans] = useState(['partner', 'internal', 'paid']);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [form, setForm] = useState({ name: '', plan: 'partner', scope: 'read', rate: '60', expires: '' });
+  const [creating, setCreating] = useState(false);
+  const [createdKey, setCreatedKey] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [revokingId, setRevokingId] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.admin.apiKeys();
+      setClients(Array.isArray(data.clients) ? data.clients : []);
+      if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
+    } catch (loadError) {
+      setError(loadError?.message || 'Could not load API clients.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleCreate = async (event) => {
+    event.preventDefault();
+    setError(null);
+    setCopied(false);
+    if (form.name.trim().length < 2) return setError('Enter a client name with at least 2 characters.');
+    setCreating(true);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        plan: form.plan,
+        scopes: [form.scope],
+        rate_limit_per_minute: Number(form.rate) || 60,
+      };
+      if (form.expires.trim()) payload.expires_in_days = Number(form.expires);
+      const data = await api.admin.createApiKey(payload);
+      setCreatedKey(data.api_key);
+      setClients((previous) => [data.client, ...previous]);
+      setForm((previous) => ({ ...previous, name: '', expires: '' }));
+      onNotice?.(`Created API key for ${data.client.name}. Copy it now; it will not be shown again.`);
+    } catch (createError) {
+      setError(createError?.message || 'Could not create the API key.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(createdKey);
+      setCopied(true);
+    } catch {
+      setError('Copy failed. Select the key and copy it by hand.');
+    }
+  };
+
+  const handleRevoke = async (client) => {
+    setRevokingId(client.id);
+    setError(null);
+    try {
+      const data = await api.admin.revokeApiKey(client.id);
+      setClients((previous) => previous.map((item) => (item.id === client.id ? data.client : item)));
+      onNotice?.(`Revoked API key ${client.key_prefix}…`);
+    } catch (revokeError) {
+      setError(revokeError?.message || 'Could not revoke the API key.');
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  return (
+    <section className="card mt-4 p-4 sm:p-5" data-testid="admin-api-keys-section">
+      <div className="flex items-start gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-onink"><KeyRound className="h-4 w-4" /></span>
+        <div>
+          <h2 className="font-display text-base font-bold text-ink">API access for approved clients</h2>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+            API data is closed to the public. Issue a key for a partner, resort, or future paid plan. Scopes control read and telemetry access. Keys are stored only as a hash and can be revoked at any time.
+          </p>
+        </div>
+      </div>
+
+      {createdKey && (
+        <div data-testid="admin-api-key-created" className="mt-4 rounded-2xl border border-skyborder bg-skyfill/50 p-3.5">
+          <div className="text-xs font-bold text-ink">New API key — copy it now</div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface px-2.5 py-2 text-[11px] text-ink">{createdKey}</code>
+            <button type="button" onClick={handleCopy} className="btn-secondary !min-h-[36px] !px-3 !py-1.5 !text-xs">
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied' : 'Copy key'}
+            </button>
+          </div>
+          <p className="mt-2 text-[11px] font-medium text-muted">This key will not be shown again. Store it in your secret manager, not in code.</p>
+        </div>
+      )}
+
+      <form onSubmit={handleCreate} data-testid="admin-api-key-form" className="mt-4 rounded-2xl border border-line bg-canvas/60 p-3.5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="text-xs font-bold text-ink lg:col-span-2">
+            Client name
+            <input data-testid="admin-api-key-name" value={form.name} onChange={(event) => setForm((p) => ({ ...p, name: event.target.value }))} placeholder="e.g. Resort partner" className="field mt-1" required />
+          </label>
+          <label className="text-xs font-bold text-ink">
+            Plan
+            <select data-testid="admin-api-key-plan" value={form.plan} onChange={(event) => setForm((p) => ({ ...p, plan: event.target.value }))} className="field mt-1">
+              {plans.map((plan) => <option key={plan} value={plan}>{plan}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-bold text-ink">
+            Scope
+            <select data-testid="admin-api-key-scope" value={form.scope} onChange={(event) => setForm((p) => ({ ...p, scope: event.target.value }))} className="field mt-1">
+              <option value="read">read — board and routing</option>
+              <option value="ingest">ingest — wait and presence reports</option>
+            </select>
+          </label>
+          <label className="text-xs font-bold text-ink">
+            Requests / min
+            <input data-testid="admin-api-key-rate" type="number" min="1" max="600" value={form.rate} onChange={(event) => setForm((p) => ({ ...p, rate: event.target.value }))} className="field mt-1" />
+          </label>
+          <label className="text-xs font-bold text-ink">
+            Expires in days <span className="font-medium text-muted">(optional)</span>
+            <input data-testid="admin-api-key-expires" type="number" min="1" max="3650" value={form.expires} onChange={(event) => setForm((p) => ({ ...p, expires: event.target.value }))} placeholder="Never" className="field mt-1" />
+          </label>
+        </div>
+        {error && <p role="alert" className="mt-2 rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-semibold text-peaktext">{error}</p>}
+        <div className="mt-3">
+          <button type="submit" data-testid="admin-api-key-submit" disabled={creating} className="btn-primary !min-h-[40px] !px-4 !py-2">
+            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            {creating ? 'Creating…' : 'Create API key'}
+          </button>
+        </div>
+      </form>
+
+      {loading && clients.length === 0 ? (
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Loading API clients…</div>
+      ) : clients.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">No API clients yet. Public API access is blocked by default.</p>
+      ) : (
+        <ul className="mt-3 space-y-2" data-testid="admin-api-key-list">
+          {clients.map((client) => (
+            <li key={client.id} data-testid={`admin-api-key-row-${client.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-canvas/40 px-3.5 py-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-sm font-bold text-ink">{client.name}</span>
+                  <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-bold text-muted ring-1 ring-line">{client.plan}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${client.is_active ? 'bg-walkon text-walkontext' : 'bg-peakfill text-peaktext'}`}>{client.is_active ? 'Active' : 'Revoked'}</span>
+                </div>
+                <p className="mt-1 text-[11px] font-medium text-muted">
+                  {client.key_prefix}… · scopes: {client.scopes.join(', ')} · {client.rate_limit_per_minute}/min
+                  {client.expires_at ? ` · expires ${client.expires_at.slice(0, 10)}` : ' · no expiry'}
+                  {client.last_used_at ? ` · last used ${client.last_used_at.slice(0, 16).replace('T', ' ')} UTC` : ' · not used yet'}
+                </p>
+              </div>
+              {client.is_active && (
+                <button type="button" data-testid={`admin-api-key-revoke-${client.id}`} onClick={() => handleRevoke(client)} disabled={revokingId === client.id} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-peaktext transition hover:bg-peakfill disabled:opacity-50">
+                  {revokingId === client.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AdminDocsSection() {
+  const [docs, setDocs] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await api.admin.docs();
+        if (active) setDocs(data);
+      } catch (loadError) {
+        if (active) setError(loadError?.message || 'Could not load internal docs.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <section className="card mt-5 p-4 sm:p-5" data-testid="admin-docs-section">
+      {loading ? (
+        <div className="flex items-center gap-2 text-xs font-medium text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Loading internal docs…</div>
+      ) : error ? (
+        <p role="alert" className="rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-semibold text-peaktext">{error}</p>
+      ) : docs ? (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-skyfill px-2.5 py-1 text-[10px] font-bold text-skytext"><ShieldCheck className="h-3.5 w-3.5" /> Super-admin only · not public</span>
+              <p className="mt-2 text-xs font-medium text-muted">Updated {docs.updated} · {docs.markdown.split(/\s+/).length.toLocaleString()} words</p>
+            </div>
+          </div>
+          <article data-testid="admin-docs-content" className="admin-docs mt-4" dangerouslySetInnerHTML={{ __html: docs.html }} />
+          <details data-testid="admin-openapi" className="mt-5 rounded-2xl border border-line bg-canvas/50 p-3.5">
+            <summary className="cursor-pointer text-sm font-bold text-ink">OpenAPI 3.1 spec (private)</summary>
+            <p className="mt-2 text-xs text-muted">Use this for approved API clients. Do not publish it or commit issued keys.</p>
+            <pre className="mt-3 max-h-[420px] overflow-auto rounded-xl border border-line bg-surface p-3 text-[11px] leading-relaxed text-ink">{JSON.stringify(docs.openapi, null, 2)}</pre>
+          </details>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 const ADMIN_PAGE_META = {
   mountains: {
     title: 'Mountains & lifts',
@@ -510,7 +729,11 @@ const ADMIN_PAGE_META = {
   },
   accounts: {
     title: 'Admin accounts',
-    subtitle: 'Create admin accounts and choose what each one can do.',
+    subtitle: 'Create admin accounts, choose what each one can do, and issue API keys.',
+  },
+  docs: {
+    title: 'Docs & API',
+    subtitle: 'Internal guide for super admins and approved API clients. This page is not public.',
   },
 };
 
@@ -524,9 +747,11 @@ function AdminHomeContent() {
       ? 'contact'
       : cleanPath.endsWith('/accounts')
         ? 'accounts'
-        : cleanPath === '/admin'
-          ? 'mountains'
-          : 'notFound';
+        : cleanPath.endsWith('/docs')
+          ? 'docs'
+          : cleanPath === '/admin'
+            ? 'mountains'
+            : 'notFound';
   const [resorts, setResorts] = useState([]);
   const [selectedResortId, setSelectedResortId] = useState('');
   const [insight, setInsight] = useState(null);
@@ -917,7 +1142,7 @@ function AdminHomeContent() {
   const outlierItems = Array.isArray(outlierInfo.items) ? outlierInfo.items : [];
   const outlierCount = Number(outlierInfo.count) || 0;
 
-  if (activePage === 'notFound' || ((activePage === 'contact' || activePage === 'accounts') && !isSuperAdmin)) {
+  if (activePage === 'notFound' || ((activePage === 'contact' || activePage === 'accounts' || activePage === 'docs') && !isSuperAdmin)) {
     return <Navigate to="/admin" replace />;
   }
 
@@ -928,6 +1153,7 @@ function AdminHomeContent() {
     ...(isSuperAdmin ? [
       { key: 'contact', to: '/admin/contact', label: 'Contact messages', icon: Mail, testId: 'admin-nav-contact' },
       { key: 'accounts', to: '/admin/accounts', label: 'Admin accounts', icon: Users, testId: 'admin-nav-accounts' },
+      { key: 'docs', to: '/admin/docs', label: 'Docs & API', icon: BookOpen, testId: 'admin-nav-docs' },
     ] : []),
   ];
 
@@ -1130,6 +1356,13 @@ function AdminHomeContent() {
       {activePage === 'accounts' && isSuperAdmin && (
         <div data-testid="admin-accounts-page" className="mt-5">
           <AdminUsersSection onNotice={setNotice} />
+          <AdminApiKeysSection onNotice={setNotice} />
+        </div>
+      )}
+
+      {activePage === 'docs' && isSuperAdmin && (
+        <div data-testid="admin-docs-page">
+          <AdminDocsSection />
         </div>
       )}
 

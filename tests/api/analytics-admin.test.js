@@ -3,11 +3,12 @@ import request from 'supertest';
 import { all, get, run } from '../../backend/server/lib/db.js';
 import { persistedPiiColumnsCheck } from '../../backend/server/lib/privacy.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs } from './helpers.js';
+import { auth, createFixture, loginAs, getAppToken, appAccess } from './helpers.js';
 
 describe('admin analytics: app use, prediction accuracy, live lift riders, outliers', () => {
   let fixture;
   let { db, app } = {};
+  let appToken;
   let superToken;
   let operatorToken;
 
@@ -15,6 +16,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     fixture = await createFixture();
     db = fixture.db;
     app = fixture.app;
+    appToken = await getAppToken(app);
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
     operatorToken = await loginAs(app, SEED_ACCOUNTS.alpentalOperator);
   });
@@ -84,7 +86,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     // Real heartbeats create app-use counts and live riders.
     const browserKey = 'test-visitor-key-0001';
     const riderKey = 'test-visitor-key-0002';
-    const browse = await request(app).post('/api/v1/app/presence').send({
+    const browse = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: browserKey, resort_id: 'snoqualmie-west', state: 'browsing', mode: 'fallback',
     });
     expect(browse.status).toBe(200);
@@ -101,7 +103,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     }
 
     // Same visitor heartbeat again does not count twice.
-    await request(app).post('/api/v1/app/presence').send({
+    await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: browserKey, resort_id: 'snoqualmie-west', state: 'browsing', mode: 'fallback',
     });
     const afterRepeat = (await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken))).body;
@@ -112,7 +114,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     const now = Date.now();
     const queueAt = new Date(now - 7 * 60_000).toISOString();
     const loadAt = new Date(now - 30_000).toISOString();
-    const inQueue = await request(app).post('/api/v1/app/presence').send({
+    const inQueue = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: riderKey, resort_id: 'snoqualmie-west', lift_id: 'dodge-ridge',
       state: 'in_queue', queue_entered_at: queueAt, mode: 'location',
     });
@@ -127,7 +129,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(inLine.waited_so_far_minutes).toBeGreaterThan(5);
     expect(activity.body.current_users.in_queue).toBe(1);
 
-    const riding = await request(app).post('/api/v1/app/presence').send({
+    const riding = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: riderKey, resort_id: 'snoqualmie-west', lift_id: 'dodge-ridge', state: 'riding',
       queue_entered_at: queueAt, loaded_at: loadAt, wait_seconds: 450, mode: 'location',
     });
@@ -143,12 +145,12 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(activity.body.current_users.riding).toBe(1);
 
     // Validation.
-    expect((await request(app).post('/api/v1/app/presence').send({ state: 'browsing' })).status).toBe(400);
-    expect((await request(app).post('/api/v1/app/presence').send({ visitor_key: 'short', state: 'browsing' })).status).toBe(400);
-    expect((await request(app).post('/api/v1/app/presence').send({ visitor_key: riderKey, state: 'dancing', resort_id: 'snoqualmie-west' })).status).toBe(400);
-    expect((await request(app).post('/api/v1/app/presence').send({ visitor_key: riderKey, state: 'riding' })).status).toBe(400);
-    expect((await request(app).post('/api/v1/app/presence').send({ visitor_key: riderKey, state: 'riding', lift_id: 'no-such-lift' })).status).toBe(400);
-    expect((await request(app).post('/api/v1/app/presence').send({ visitor_key: riderKey, state: 'browsing', resort_id: 'no-such-resort' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ state: 'browsing' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: 'short', state: 'browsing' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: riderKey, state: 'dancing', resort_id: 'snoqualmie-west' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: riderKey, state: 'riding' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: riderKey, state: 'riding', lift_id: 'no-such-lift' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: riderKey, state: 'browsing', resort_id: 'no-such-resort' })).status).toBe(400);
 
     // Privacy: only an opaque daily hash is stored, never the raw key.
     const rows = await all(db, 'SELECT * FROM app_presence');
@@ -175,7 +177,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     );
 
     const observedAt = new Date(now - 4 * 60_000).toISOString();
-    const report = await request(app).post('/api/v1/observations/batch').send({
+    const report = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({
       observations: [
         { lift_id: 'dodge-ridge', observed_at_utc: observedAt, wait_seconds: 660, source: 'passive_geofence' },
         { lift_id: 'dodge-ridge', observed_at_utc: new Date(now - 3 * 60_000).toISOString(), wait_seconds: 3000, source: 'passive_geofence' },
@@ -256,7 +258,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
 
     // Phone motion: a stopped chair puts an open lift on hold and creates no new prediction.
     await run(db, 'UPDATE wait_predictions SET predicted_at_utc = ? WHERE lift_id = ?', new Date(Date.now() - 10 * 60_000).toISOString(), liftId);
-    const stopped = await request(app).post('/api/v1/app/presence').send({
+    const stopped = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: 'prediction-rider-0001', resort_id: 'alpental', lift_id: liftId, state: 'riding',
       mode: 'location', motion_state: 'stopped', motion_source: 'barometer', motion_seconds: 60,
     });
@@ -266,7 +268,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
 
     // A moving chair opens the lift again, so predictions start again.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const moving = await request(app).post('/api/v1/app/presence').send({
+    const moving = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
       visitor_key: 'prediction-rider-0001', resort_id: 'alpental', lift_id: liftId, state: 'riding',
       mode: 'location', motion_state: 'moving', motion_source: 'barometer', motion_seconds: 5,
     });

@@ -1,11 +1,11 @@
-// App footer links, including the site docs and blog links.
+// App footer links, including the public blog link.
 
 import React from 'react';
 import { Link } from 'react-router-dom';
 
-// In-app routes use React Router so navigation stays instant. Docs and the
-// blog live on the main vrtiq.com site, so they use full links that also work
-// in the native apps and on the Render-hosted copy of the app.
+// In-app routes use React Router so navigation stays instant. The blog lives
+// on the main vrtiq.com site, so it uses a full link that also works in the
+// native apps and on the Render-hosted copy of the app.
 const APP_LINKS = [
   { to: '/', label: 'At a glance' },
   { to: '/lifts', label: 'Lift times' },
@@ -14,7 +14,6 @@ const APP_LINKS = [
 ];
 
 const SITE_LINKS = [
-  { href: 'https://vrtiq.com/docs/', label: 'Docs', testId: 'footer-docs-link' },
   { href: 'https://vrtiq.com/blog/', label: 'Blog', testId: 'footer-blog-link' },
 ];
 

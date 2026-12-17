@@ -39,16 +39,14 @@ describe('Express static app serving', () => {
     expect(asset.text).toContain('console.log("app")');
   });
 
-  it('redirects public docs, blog, and crawler files to vrtiq.com', async () => {
+  it('redirects public blog, local guides, and crawler files to vrtiq.com', async () => {
     for (const [from, to] of [
       ['/robots.txt', 'https://vrtiq.com/robots.txt'],
       ['/sitemap.xml', 'https://vrtiq.com/sitemap.xml'],
-      ['/llms.txt', 'https://vrtiq.com/llms.txt'],
-      ['/openapi.json', 'https://vrtiq.com/openapi.json'],
+      ['/feed.xml', 'https://vrtiq.com/feed.xml'],
       ['/privacy.html', 'https://vrtiq.com/privacy.html'],
       ['/contact.html', 'https://vrtiq.com/contact.html'],
-      ['/docs/', 'https://vrtiq.com/docs/'],
-      ['/docs/index.md', 'https://vrtiq.com/docs/index.md'],
+      ['/alpental-lift-wait-times.html', 'https://vrtiq.com/alpental-lift-wait-times.html'],
       ['/blog/?ref=app', 'https://vrtiq.com/blog/?ref=app'],
       ['/blog/reading-a-wait-board/', 'https://vrtiq.com/blog/reading-a-wait-board/'],
       ['/assets/og-default.jpg', 'https://vrtiq.com/assets/og-default.jpg'],
@@ -56,6 +54,16 @@ describe('Express static app serving', () => {
       const response = await request(fixture.app).get(from).redirects(0);
       expect(response.status, from).toBe(301);
       expect(response.headers.location, from).toBe(to);
+    }
+  });
+
+  it('retires public docs and API description files with a noindex 404', async () => {
+    for (const path of ['/docs', '/docs/', '/docs/index.md', '/openapi.json', '/llms.txt', '/llms-full.txt']) {
+      const response = await request(fixture.app).get(path).redirects(0);
+      expect(response.status, path).toBe(404);
+      expect(response.headers.location, path).toBeUndefined();
+      expect(response.headers['x-robots-tag'], path).toBe('noindex, nofollow');
+      expect(response.body, path).toEqual({ error: 'Not found.' });
     }
   });
 
@@ -79,6 +87,7 @@ describe('Express static app serving', () => {
     const response = await request(fixture.app).get('/api/v1/not-a-route');
     expect(response.status).toBe(404);
     expect(response.headers['content-type']).toMatch(/application\/json/);
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(response.body).toEqual({ error: 'API route not found.' });
   });
 });

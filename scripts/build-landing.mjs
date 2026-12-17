@@ -1,8 +1,9 @@
 // Builds the static content, the React app for https://vrtiq.com/app/, and
 // copies the app into landing/app. GitHub Pages then publishes:
 //   /            landing page (landing/index.html)
-//   /blog/, /docs/, feeds, sitemap, robots, llms files, 404.html
+//   /blog/, local guide pages, feeds, sitemap, robots, 404.html
 //   /app/        the built React app with route copies for hard refreshes
+// Internal docs, OpenAPI, and API client keys are never copied to landing/.
 //
 // Run with: npm run build:landing
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ const targetDir = path.join(root, 'landing', 'app');
 const appOrigin = 'https://vrtiq.com';
 
 // ---------------------------------------------------------------------------
-// 1. Static content: docs, blog, sitemap, robots, RSS, llms files, 404
+// 1. Static content: blog, local guides, private docs, sitemap, robots, RSS, 404
 // ---------------------------------------------------------------------------
 
 const contentScript = path.join(root, 'scripts', 'build-content.mjs');
@@ -101,7 +102,13 @@ const routeSeo = {
   },
   'admin/accounts': {
     title: 'Admin accounts — vrtIQ mountain staff',
-    description: 'Staff account management for super admins.',
+    description: 'Staff account and API client management for super admins.',
+    robots: NOINDEX_NOFOLLOW,
+    canonical: null,
+  },
+  'admin/docs': {
+    title: 'Docs & API — vrtIQ mountain staff',
+    description: 'Internal documentation and API details for super admins.',
     robots: NOINDEX_NOFOLLOW,
     canonical: null,
   },

@@ -5,7 +5,7 @@ import { recalculateResortWaitStates } from '../../backend/server/lib/forecast.j
 import { waitForResortSetupTasks } from '../../backend/server/lib/resortSetup.js';
 import { getLocalParts, uuid } from '../../backend/server/lib/util.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs, makeGeocodeFetch, makeSnowApiFetch, square } from './helpers.js';
+import { auth, createFixture, loginAs, makeGeocodeFetch, makeSnowApiFetch, square, getAppToken, appAccess } from './helpers.js';
 
 function fullCurves(baseline) {
   const rows = [];
@@ -56,6 +56,7 @@ function testBundle() {
 describe('admin access, snow insights, resort lifecycle, and lift status', () => {
   let fixture;
   let { db, app } = {};
+  let appToken;
   let superToken;
   let operatorToken;
   let failSnow = false;
@@ -66,6 +67,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     fixture = await createFixture({ snowFetch: makeSnowApiFetch({ fail: () => failSnow }), geocodeFetch });
     db = fixture.db;
     app = fixture.app;
+    appToken = await getAppToken(app);
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
     operatorToken = await loginAs(app, SEED_ACCOUNTS.alpentalOperator);
   });
@@ -167,7 +169,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect(refreshed.body.insight.current.scenario_key).toBe('light');
     expect(refreshed.body.insight.snow.source).toBe('open-meteo');
 
-    const board = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'alpental' });
     expect(board.status).toBe(200);
     const alpen = board.body.resorts[0];
     expect(alpen.snow.source).toBe('open-meteo');
@@ -221,7 +223,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     const emptyBundle = await request(app).post('/api/v1/admin/resorts/bulk-import').set(auth(superToken)).send({ resort: { name: 'No Lifts' }, lifts: [] });
     expect(emptyBundle.status).toBe(400);
 
-    const board = await request(app).get('/api/v1/board').query({ resorts: 'test-ridge' });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'test-ridge' });
     expect(board.status).toBe(200);
     expect(board.body.resorts[0]).toMatchObject({ id: 'test-ridge', name: 'Test Ridge' });
     expect(board.body.resorts[0].lifts).toHaveLength(2);
@@ -461,7 +463,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
 
     // The new mountain is on the board. Its lift is closed, so there is no
     // average wait (not 0 minutes) and it is not a best pick.
-    const board = await request(app).get('/api/v1/board').query({ resorts: 'crystal-ridge' });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'crystal-ridge' });
     expect(board.status).toBe(200);
     expect(board.body.resorts[0].summary).toMatchObject({
       open_lifts_count: 0, total_lifts_count: 1, avg_wait_minutes: null, avg_predicted_wait_minutes: null,
@@ -484,7 +486,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     const deletedResort = await request(app).delete('/api/v1/admin/resorts/second-hill').set(auth(superToken));
     expect(deletedResort.status).toBe(200);
     expect((await request(app).get('/api/v1/admin/resorts/second-hill').set(auth(superToken))).status).toBe(404);
-    const boardAfterDelete = await request(app).get('/api/v1/board').query({ resorts: 'second-hill' });
+    const boardAfterDelete = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'second-hill' });
     expect(boardAfterDelete.body.resorts).toHaveLength(0);
     expect((await request(app).delete('/api/v1/admin/resorts/second-hill').set(auth(operatorToken))).status).toBe(403);
 
@@ -514,7 +516,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: 'Magic Carpet' })).status).toBe(409);
 
     // With one open lift the board now shows an average wait again.
-    const openBoard = await request(app).get('/api/v1/board').query({ resorts: 'crystal-ridge' });
+    const openBoard = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'crystal-ridge' });
     expect(openBoard.body.resorts[0].summary.open_lifts_count).toBe(1);
     expect(typeof openBoard.body.resorts[0].summary.avg_wait_minutes).toBe('number');
   });
@@ -597,7 +599,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     const baseWait = Number(state.forecast_without_snow_minutes);
     expect(impact).toBe(Math.round(baseWait * 0.5));
 
-    const board = await request(app).get('/api/v1/board').query({ resorts: 'alpental' });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'alpental' });
     const bernard = board.body.resorts[0].lifts.find((lift) => lift.id === 'st-bernard');
     expect(bernard.state.forecast).toMatchObject({ snow_basis: 'measured', snow_samples: 6, snow_multiplier: 1.5 });
     expect(bernard.state.forecast.snow_impact_minutes).toBeGreaterThan(0);

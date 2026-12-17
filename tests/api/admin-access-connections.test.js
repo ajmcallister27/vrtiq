@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { run } from '../../backend/server/lib/db.js';
-import { auth, createFixture, loginAs, makeSnowApiFetch } from './helpers.js';
+import { auth, createFixture, loginAs, makeSnowApiFetch, getAppToken, appAccess } from './helpers.js';
 
 describe('admin access levels and next-lift connections', () => {
   let fixture;
   let { db, app } = {};
+  let appToken;
   let superToken;
   let superUser;
 
@@ -14,6 +15,7 @@ describe('admin access levels and next-lift connections', () => {
     fixture = await createFixture({ snowFetch: makeSnowApiFetch() });
     db = fixture.db;
     app = fixture.app;
+    appToken = await getAppToken(app);
     superToken = await loginAs(app, SEED_ACCOUNTS.superAdmin);
     const me = await request(app).get('/api/v1/auth/me').set(auth(superToken));
     superUser = me.body.user;
@@ -146,7 +148,7 @@ describe('admin access levels and next-lift connections', () => {
   });
 
   it('only suggests lifts reachable from the lift just ridden and lets admins change that', async () => {
-    const before = await request(app).post('/api/v1/routing/recommend').send({
+    const before = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true,
     });
     expect(before.status).toBe(200);
@@ -162,7 +164,7 @@ describe('admin access levels and next-lift connections', () => {
     const closed = await request(app).put('/api/v1/admin/connections/wildside-triple-60').set(auth(superToken)).send({ status: 'closed' });
     expect(closed.status).toBe(200);
     expect(closed.body.connection.status).toBe('closed');
-    const afterClose = await request(app).post('/api/v1/routing/recommend').send({
+    const afterClose = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true,
     });
     expect(afterClose.status).toBe(200);
@@ -174,7 +176,7 @@ describe('admin access levels and next-lift connections', () => {
     // Reopen the crossover and switch Wildside to custom: only the open connection is reachable.
     expect((await request(app).put('/api/v1/admin/connections/wildside-triple-60').set(auth(superToken)).send({ status: 'open' })).status).toBe(200);
     expect((await request(app).put('/api/v1/admin/lifts/wildside').set(auth(superToken)).send({ next_lift_mode: 'custom' })).status).toBe(200);
-    const custom = await request(app).post('/api/v1/routing/recommend').send({
+    const custom = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true,
     });
     expect(custom.status).toBe(200);
@@ -182,7 +184,7 @@ describe('admin access levels and next-lift connections', () => {
     expect(custom.body.from_lift.next_lift_mode).toBe('custom');
 
     // With the crossover open, a rider on Triple 60 can reach West lifts but not Alpental.
-    const fromCentral = await request(app).post('/api/v1/routing/recommend').send({
+    const fromCentral = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'triple-60', goal: 'balanced', count: 1, preview: true,
     });
     expect(fromCentral.status).toBe(200);
@@ -191,8 +193,8 @@ describe('admin access levels and next-lift connections', () => {
     expect(centralAccessible).toEqual(expect.arrayContaining(['triple-60', 'central-express', 'silver-fir']));
 
     // Unknown starting lifts are rejected.
-    expect((await request(app).post('/api/v1/routing/recommend').send({ from_lift_id: 'missing-lift' })).status).toBe(404);
-    expect((await request(app).post('/api/v1/routing/recommend').send({ from_lift_id: 'wildside', goal: 'not-a-goal' })).status).toBe(400);
+    expect((await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ from_lift_id: 'missing-lift' })).status).toBe(404);
+    expect((await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ from_lift_id: 'wildside', goal: 'not-a-goal' })).status).toBe(400);
 
     // Restore defaults for later checks.
     await request(app).put('/api/v1/admin/lifts/wildside').set(auth(superToken)).send({ next_lift_mode: 'auto' });
@@ -205,7 +207,7 @@ describe('admin access levels and next-lift connections', () => {
     });
     expect(created.status).toBe(201);
     await request(app).put('/api/v1/admin/lifts/armstrong-express').set(auth(managerToken)).send({ next_lift_mode: 'custom' });
-    const recommendation = await request(app).post('/api/v1/routing/recommend').send({
+    const recommendation = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'armstrong-express', goal: 'balanced', count: 1, preview: true,
     });
     expect(recommendation.status).toBe(200);
@@ -252,7 +254,7 @@ describe('admin access levels and next-lift connections', () => {
     await setWait('triple-60', 12);
     await setWait('pacific-crest', 14);
     await setWait('central-express', 15);
-    const routed = await request(app).post('/api/v1/routing/recommend').send({
+    const routed = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'shortest_lines', count: 1, preview: true,
     });
     expect(routed.status).toBe(200);
@@ -276,7 +278,7 @@ describe('admin access levels and next-lift connections', () => {
     await setWait('dodge-ridge', 1);
     await setWait('julies', 8);
     await setWait('triple-60', 12);
-    const directRouted = await request(app).post('/api/v1/routing/recommend').send({
+    const directRouted = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'shortest_lines', count: 1, preview: true,
     });
     expect(directRouted.status).toBe(200);

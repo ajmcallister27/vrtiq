@@ -2,16 +2,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { all, get, run } from '../../backend/server/lib/db.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
-import { auth, createFixture, loginAs } from './helpers.js';
+import { auth, createFixture, loginAs, getAppToken, appAccess } from './helpers.js';
 
 describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   let fixture;
   let { db, app } = {};
+  let appToken;
 
   beforeAll(async () => {
     fixture = await createFixture();
     db = fixture.db;
     app = fixture.app;
+    appToken = await getAppToken(app);
   });
 
   afterAll(async () => {
@@ -19,7 +21,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   });
 
   it('serves both seeded resorts on the lift board with wait states, snow data, and snow effects on every lift', async () => {
-    const response = await request(app).get('/api/v1/board').query({ resorts: 'alpental,snoqualmie-west' });
+    const response = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'alpental,snoqualmie-west' });
     expect(response.status).toBe(200);
     const { body } = response;
     expect(body.resorts.map((r) => r.id)).toEqual(['alpental', 'snoqualmie-west']);
@@ -74,11 +76,11 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   });
 
   it('lists resorts and serves a lightweight widget summary', async () => {
-    const list = await request(app).get('/api/v1/resorts');
+    const list = await request(app).get('/api/v1/resorts').set(appAccess(appToken));
     expect(list.status).toBe(200);
     expect(list.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-central', 'snoqualmie-west']);
 
-    const widget = await request(app).get('/api/v1/widget/summary').query({ resorts: 'alpental' });
+    const widget = await request(app).get('/api/v1/widget/summary').set(appAccess(appToken)).query({ resorts: 'alpental' });
     expect(widget.status).toBe(200);
     expect(widget.body.resorts).toHaveLength(1);
     const summary = widget.body.resorts[0];
@@ -100,7 +102,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   });
 
   it('serves all geofences for the passive tracking engine', async () => {
-    const response = await request(app).get('/api/v1/tracking/zones');
+    const response = await request(app).get('/api/v1/tracking/zones').set(appAccess(appToken));
     expect(response.status).toBe(200);
     expect(response.body.resorts).toHaveLength(3);
     expect(response.body.lifts).toHaveLength(13);
@@ -160,7 +162,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
       },
     ];
 
-    const response = await request(app).post('/api/v1/observations/batch').send({ observations });
+    const response = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({ observations });
     expect(response.status).toBe(200);
     const summary = response.body;
     expect(summary.received).toBe(8);
@@ -213,7 +215,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     expect(state.last_live_reading_at).toBeTruthy();
 
     // Rejects empty/invalid batch bodies.
-    const empty = await request(app).post('/api/v1/observations/batch').send({ observations: [] });
+    const empty = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({ observations: [] });
     expect(empty.status).toBe(400);
   });
 
@@ -243,7 +245,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   });
 
   it('records routing recommendations and splits 100 concurrent balanced riders across lifts', async () => {
-    const response = await request(app).post('/api/v1/routing/recommend').send({ resort_id: 'alpental', goal: 'balanced', count: 100 });
+    const response = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ resort_id: 'alpental', goal: 'balanced', count: 100 });
     expect(response.status).toBe(200);
     const body = response.body;
     expect(body.count).toBe(100);
@@ -263,7 +265,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     expect(stored.reduce((sum, row) => sum + row.rider_count, 0)).toBeGreaterThanOrEqual(100);
 
     const storedCountBefore = stored.length;
-    const preview = await request(app).post('/api/v1/routing/recommend').send({ resort_id: 'alpental', goal: 'balanced', count: 100, preview: true });
+    const preview = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ resort_id: 'alpental', goal: 'balanced', count: 100, preview: true });
     expect(preview.status).toBe(200);
     expect(preview.body.preview).toBe(true);
     expect(preview.body.persisted).toBe(false);
@@ -271,9 +273,9 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     const storedAfterPreview = await all(db, "SELECT * FROM routing_recommendations WHERE resort_id = 'alpental'");
     expect(storedAfterPreview.length).toBe(storedCountBefore);
 
-    const invalidGoal = await request(app).post('/api/v1/routing/recommend').send({ resort_id: 'alpental', goal: 'lazy', count: 1 });
+    const invalidGoal = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ resort_id: 'alpental', goal: 'lazy', count: 1 });
     expect(invalidGoal.status).toBe(400);
-    const missingResort = await request(app).post('/api/v1/routing/recommend').send({ resort_id: 'nowhere', goal: 'balanced' });
+    const missingResort = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({ resort_id: 'nowhere', goal: 'balanced' });
     expect(missingResort.status).toBe(404);
   });
 
@@ -294,7 +296,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
         source: 'passive_geofence',
       },
     ];
-    const response = await request(app).post('/api/v1/observations/batch').send({ observations });
+    const response = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({ observations });
     expect(response.status).toBe(200);
     expect(response.body.accepted).toBe(0);
     expect(response.body.rejected).toBe(2);
@@ -323,10 +325,10 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
       is_offline_backfill: true,
       client_observation_id: 'offline-test-0001',
     };
-    const first = await request(app).post('/api/v1/observations/batch').send({ observations: [observation] });
+    const first = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({ observations: [observation] });
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({ accepted: 1, queue_observations_accepted: 1, duplicates_skipped: 0 });
-    const second = await request(app).post('/api/v1/observations/batch').send({ observations: [observation] });
+    const second = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({ observations: [observation] });
     expect(second.status).toBe(200);
     expect(second.body).toMatchObject({ accepted: 1, queue_observations_accepted: 0, duplicates_skipped: 1 });
     expect(second.body.accepted_indexes).toEqual([0]);
@@ -334,7 +336,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].wait_seconds).toBe(345);
 
-    const invalidId = await request(app).post('/api/v1/observations/batch').send({
+    const invalidId = await request(app).post('/api/v1/observations/batch').set(appAccess(appToken)).send({
       observations: [{ ...observation, client_observation_id: 'x' }],
     });
     expect(invalidId.status).toBe(200);
@@ -343,7 +345,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
 
   it('returns no average wait when every lift at a resort is closed or on hold', async () => {
     await run(db, "UPDATE lifts SET status = 'closed', declared_status = 'closed', active_runs_count = 0 WHERE resort_id = 'snoqualmie-west'");
-    const board = await request(app).get('/api/v1/board').query({ resorts: 'snoqualmie-west,alpental' });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'snoqualmie-west,alpental' });
     expect(board.status).toBe(200);
     const west = board.body.resorts.find((resort) => resort.id === 'snoqualmie-west');
     const alpen = board.body.resorts.find((resort) => resort.id === 'alpental');
@@ -355,7 +357,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     expect(typeof alpen.summary.avg_wait_minutes).toBe('number');
     expect(board.body.best_pick_resort_id).toBe('alpental');
 
-    const widget = await request(app).get('/api/v1/widget/summary').query({ resorts: 'snoqualmie-west' });
+    const widget = await request(app).get('/api/v1/widget/summary').set(appAccess(appToken)).query({ resorts: 'snoqualmie-west' });
     expect(widget.status).toBe(200);
     expect(widget.body.resorts[0].avg_wait_minutes).toBeNull();
     expect(widget.body.resorts[0].open_lifts_count).toBe(0);

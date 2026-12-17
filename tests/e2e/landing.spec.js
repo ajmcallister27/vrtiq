@@ -103,8 +103,15 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   let summaryCalls = 0;
+  let sessionCalls = 0;
+  const summaryTokens = [];
+  await page.route('**/api/v1/app/session', async (route) => {
+    sessionCalls += 1;
+    await route.fulfill({ json: { token: 'landing-app-token', expires_in: 1800 } });
+  });
   await page.route('**/api/v1/widget/summary', async (route) => {
     summaryCalls += 1;
+    summaryTokens.push(route.request().headers()['x-vrtiq-app-token']);
     await route.fulfill({ json: SUMMARY });
   });
 
@@ -161,8 +168,12 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   await expect(cards.nth(1)).toContainText('1.5 in');
   await expect(page.getByTestId('landing-live-updated')).toContainText('Live · updated');
   expect(summaryCalls).toBe(1);
+  expect(sessionCalls).toBe(1);
+  expect(summaryTokens[0]).toBe('landing-app-token');
   await page.getByTestId('landing-live-refresh').click();
   await expect.poll(() => summaryCalls).toBe(2);
+  expect(sessionCalls).toBe(1);
+  expect(summaryTokens[1]).toBe('landing-app-token');
 
   // No uncaught script errors; the landing page does not register a service worker.
   expect(pageErrors).toEqual([]);
@@ -204,6 +215,7 @@ test('landing device lab runs the real app in iPhone and Android phone frames', 
   await page.route('**/api/v1/**', async (route) => {
     const url = route.request().url();
     apiRequests.push(url);
+    if (url.includes('/app/session')) return route.fulfill({ json: { token: 'device-app-token', expires_in: 1800 } });
     if (url.includes('/routing/recommend')) return route.fulfill({ json: recommendation });
     if (url.includes('/board')) return route.fulfill({ json: board });
     if (url.includes('/resorts')) return route.fulfill({ json: { resorts: [] } });
@@ -280,6 +292,7 @@ test('landing page fits phones and recovers when live data fails', async ({ brow
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   let fail = true;
+  await page.route('**/api/v1/app/session', (route) => route.fulfill({ json: { token: 'retry-app-token', expires_in: 1800 } }));
   await page.route('**/api/v1/widget/summary', async (route) => {
     if (fail) await route.abort();
     else await route.fulfill({ json: SUMMARY });
@@ -311,11 +324,13 @@ test('/app/ serves the built app, keeps its worker and offline cache, and old pa
   });
   await page.route('https://vrtiq.onrender.com/api/v1/**', async (route) => {
     const url = route.request().url();
+    if (url.includes('/app/session')) return route.fulfill({ json: { token: 'app-shell-token', expires_in: 1800 } });
     if (url.includes('/auth/me')) return route.fulfill({ status: 401, json: { error: 'Not signed in.' } });
     if (url.includes('/board') || url.includes('/resorts')) return route.fulfill({ json: { resorts: [], generated_at: new Date().toISOString() } });
     if (url.includes('/tracking/zones')) return route.fulfill({ json: { resorts: [], lifts: [] } });
     return route.fulfill({ json: {} });
   });
+  await page.route('**/api/v1/app/session', (route) => route.fulfill({ json: { token: 'landing-shell-token', expires_in: 1800 } }));
   await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: SUMMARY }));
 
   await page.goto(`${baseUrl}/app/`);

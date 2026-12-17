@@ -1,58 +1,136 @@
 # vrtIQ robots.txt
-# Public pages, field notes, docs, and the public API are open to crawlers.
-# Staff and sign-in screens are closed to indexing in each page head as well.
+# Landing page, local guides, and Field notes are open to crawlers.
+# APIs, internal docs, and staff screens are closed to access and indexing.
 
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
 Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
-# AI search and assistant crawlers are welcome on public content.
+# AI search and assistant crawlers are welcome on public content only.
 User-agent: GPTBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: ChatGPT-User
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: ClaudeBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: Claude-SearchBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: PerplexityBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: Google-Extended
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: Applebot-Extended
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 User-agent: CCBot
 Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /openapi.json
+Disallow: /llms.txt
+Disallow: /llms-full.txt
 Disallow: /app/admin
 Disallow: /app/login
+Disallow: /app/glance
+Disallow: /admin
+Disallow: /login
 
 Sitemap: https://vrtiq.com/sitemap.xml
-# Guide for AI tools: https://vrtiq.com/llms.txt

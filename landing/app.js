@@ -25,6 +25,8 @@
   var meta = document.querySelector('meta[name="vrtiq-api-base"]');
   var apiBase = String((meta && meta.content) || 'https://vrtiq.onrender.com/api/v1').replace(/\/+$/, '');
   var REFRESH_MS = 60 * 1000;
+  var appToken = null;
+  var appTokenExpiresAt = 0;
   var loading = false;
   var timer = null;
 
@@ -68,6 +70,39 @@
       refreshButton.disabled = isLoading;
       refreshButton.classList.toggle('is-spinning', isLoading);
     }
+  }
+
+  // The API is closed to direct public calls. The landing page exchanges its
+  // first-party origin for a short-lived token, cached in memory only.
+  async function getAppToken(force, signal) {
+    if (!force && appToken && Date.now() < appTokenExpiresAt - 60000) return appToken;
+    var response = await fetch(apiBase + '/app/session', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      signal: signal,
+    });
+    if (!response.ok) throw new Error('Session returned ' + response.status);
+    var data = await response.json();
+    if (!data || !data.token) throw new Error('Session token missing');
+    appToken = data.token;
+    appTokenExpiresAt = Date.now() + (Number(data.expires_in) || 1800) * 1000;
+    return appToken;
+  }
+
+  async function fetchSummary(forceToken, signal) {
+    var token = await getAppToken(forceToken, signal);
+    var response = await fetch(apiBase + '/widget/summary', {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'X-Vrtiq-App-Token': token },
+      cache: 'no-store',
+      signal: signal,
+    });
+    if (response.status === 401 && !forceToken) {
+      appToken = null;
+      return fetchSummary(true, signal);
+    }
+    if (!response.ok) throw new Error('Live board returned ' + response.status);
+    return response.json();
   }
 
   function resortCard(resort, bestPickId) {
@@ -137,14 +172,7 @@
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, 9000);
     try {
-      var response = await fetch(apiBase + '/widget/summary', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error('Live board returned ' + response.status);
-      var payload = await response.json();
+      var payload = await fetchSummary(false, controller.signal);
       renderResorts(payload);
       grid.setAttribute('data-state', 'ready');
       setUpdated('Live · updated ' + timeLabel(payload && payload.generated_at));

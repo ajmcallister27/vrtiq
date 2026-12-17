@@ -5,7 +5,9 @@ vrtIQ has three deployable parts. They share one API contract and one visual bra
 ```text
 GitHub Pages (https://vrtiq.com)
   /                 landing/index.html   static landing page
-  /blog/, /docs/    generated from content/*.md
+  /blog/            generated from content/blog/*.md
+  local guides      /alpental-lift-wait-times.html, /summit-at-snoqualmie-lift-wait-times.html
+  /social/          daily post images
   /app/             React app built with base /app/
 
 Render (https://vrtiq.onrender.com)
@@ -21,7 +23,7 @@ Native shells (Capacitor)
 
 `landing/` is plain HTML, CSS, and a few small scripts. There is no framework and no root service worker. `landing/registerSW.js` removes an old worker left by earlier versions and preserves the app worker and voice cache under `/app/`.
 
-`scripts/build-content.mjs` reads Markdown from `content/` and writes static HTML. It also updates the blog teaser between `<!-- journal:start -->` and `<!-- journal:end -->` in `landing/index.html`. Never edit generated pages under `landing/blog/`, `landing/docs/`, `landing/404.html`, `landing/sitemap.xml`, `landing/robots.txt`, `landing/feed.xml`, `landing/llms.txt`, `landing/llms-full.txt`, or `landing/openapi.json` by hand. Edit `content/` or the generator and run `npm run build:content`.
+`scripts/build-content.mjs` reads Markdown from `content/blog/`, the local guide table, and `content/docs.md`, then writes static blog and guide pages plus `backend/private/docs.json`. It also updates the blog teaser between `<!-- journal:start -->` and `<!-- journal:end -->` in `landing/index.html`. Never edit generated pages under `landing/blog/`, `landing/alpental-lift-wait-times.html`, `landing/summit-at-snoqualmie-lift-wait-times.html`, `backend/private/docs.json`, `landing/404.html`, `landing/sitemap.xml`, `landing/robots.txt`, or `landing/feed.xml` by hand. Edit `content/`, the guide table, or the generator and run `npm run build:content`. Public `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` are retired and return a noindex 404.
 
 `scripts/build-landing.mjs` first runs the content build, then builds the React app with `VITE_APP_BASE=/app/`, copies it to `landing/app/`, and writes route copies such as `landing/app/lifts/index.html`. Each route copy has its own title, description, robots rule, and canonical URL. The build uses `VITE_API_BASE_URL=https://vrtiq.onrender.com/api/v1` by default.
 
@@ -69,6 +71,20 @@ Use `startVisibleTimer` for repeating work. It stops the interval while the page
 
 `src/lib/neuralVoice.js` talks to `src/lib/kokoroWorker.js`, which runs Kokoro-82M through ONNX Runtime WASM. Model files live under `public/voice/`. The worker chunk is excluded from the PWA precache and cached on first use. The main app still works if voices are unavailable, because device speech is the fallback.
 
+## API access control
+
+Data and ingest routes are closed to anonymous callers. Three credentials open them:
+
+1. **First-party app session:** the rider app (`src/api/client.js`) and landing page (`landing/app.js`) call `POST /api/v1/app/session`. The server checks the `Origin` header against the first-party allowlist (`*.vrtiq.com`, `vrtiq.onrender.com`, Capacitor local origins, localhost/127.0.0.1), rate limits by IP, and returns a 30-minute JWT with audience `vrtiq-app` (`VRTIQ_APP_TOKEN_TTL_SECONDS` changes the lifetime). Clients send it as `X-Vrtiq-App-Token` and retry once after a 401 `app_token_invalid`. The browser caches it in sessionStorage; the landing page keeps it in memory.
+2. **Issued API key:** a super admin creates a client on `/admin/accounts` (`POST /api/v1/admin/api-keys`). The raw key (`vrtiq_live_<48 hex>`) is shown once; only its SHA-256 hash is stored in `api_clients`. Each client has a plan, `read` and/or `ingest` scope, per-minute limit, optional expiry, and revoke state. Clients send `X-API-Key`.
+3. **Staff bearer token:** signed-in staff may call data and ingest routes with their normal `Authorization: Bearer` token.
+
+`backend/server/lib/apiAccess.js` holds the gate, Origin allowlist, and in-memory rate limiter. `lib/apiKeys.js` holds key creation, lookup, and revoke. A token without the right scope gets `403`; a missing, revoked, or expired credential gets `401`. The contact form and per-resort RFID throughput route are separate. Every `/api/v1` response carries `X-Robots-Tag: noindex, nofollow`.
+
+This gate stops open scraping and third-party clients. It is not a per-user paywall, because a browser app must be able to obtain its own short-lived token and the token travels in the browser. Hard per-user access control needs rider accounts or a paid app session in a later project. That is why issued keys are the piece aimed at future paid API plans.
+
+Public docs are not published. `backend/private/docs.json` holds the Markdown, rendered HTML, and OpenAPI 3.1 spec; only a super admin can read it via `GET /api/v1/admin/docs` (UI at `/admin/docs`). Files under `landing/` never include private docs, OpenAPI, or keys.
+
 ## API
 
 `backend/server/app.js` builds the Express app:
@@ -79,8 +95,8 @@ Use `startVisibleTimer` for repeating work. It stops the interval while the page
 4. Gzip for JSON responses of 1 KB or more.
 5. Health checks at `/health`, `/health/live`, and `/health/ready`.
 6. Attach-user middleware, then routers: `/api/v1/auth`, `/api/v1/admin`, `/api/v1`.
-7. Unknown API routes return JSON 404.
-8. Built static files are served when `serveStatic` is on, with an `index.html` fallback for client routes.
+7. Unknown API routes return JSON 404 with `X-Robots-Tag: noindex, nofollow`. Retired `/docs`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` return a noindex 404 on both hosts.
+8. Built static files are served when `serveStatic` is on, with an `index.html` fallback for client routes. When `serveStatic` is off, public blog and guide paths redirect to `https://vrtiq.com`.
 9. One error handler turns thrown errors into JSON with an HTTP status and hides internal errors in production.
 
 ### Public API flow
@@ -93,14 +109,19 @@ Use `startVisibleTimer` for repeating work. It stops the interval while the page
 
 ### Database
 
-`backend/server/lib/db.js` wraps `node:sqlite` locally and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, and staff users.
+`backend/server/lib/db.js` wraps `node:sqlite` locally and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, staff users, and `api_clients` (migration `010_api_access.sql`).
 
 ## Native shells
 
 `android/` and `ios/` wrap the built web app with Capacitor. Plugins provide background geolocation and barometer access. The browser app cannot run location while closed, so background timing is a native-only feature. `npm run build:native` builds the app with the Render API URL; `npx cap sync` copies it into the shells.
 
+## Marketing automation
+
+`.github/workflows/social-daily.yml` runs `node scripts/social.mjs` daily at 15:10 UTC. The script reads `marketing/config.json`, tries the vrtIQ board through `MARKETING_API_KEY` (or a first-party app session with the `https://vrtiq.com` Origin), and publishes the same concept to the Facebook Page and linked Instagram business account through the Meta Graph API `v27.0`. Missing secrets turn the run into a dry run. `.env.social` and `.social-outbox/` are never committed. See [`marketing/README.md`](../marketing/README.md).
+
 ## Tests
 
 - Unit tests cover pure logic: routing, reachability, forecast, snow, geofence, motion, privacy, map geometry, and formatting helpers.
 - API tests start the Express app against a temporary database and check auth, roles, ingest, board, analytics, contact, CORS, and RFID behavior.
-- Playwright tests start a local server with a fresh database. They cover the public board, mobile layout, theme, install prompt, voice controls, admin pages, landing live cards, the device lab, `/app/` routing, blog, docs, SEO files, and the 404 page.
+- Playwright tests start a local server with a fresh database. They cover the public board, mobile layout, theme, install prompt, voice controls, admin pages (including API keys and private docs), landing live cards, the device lab, `/app/` routing, blog, local guides, retired docs, SEO files, and the 404 page.
+- The daily social poster in `scripts/social.mjs` uses only Node built-ins. Test it with `npm run social:dry`; it never publishes without Meta secrets.

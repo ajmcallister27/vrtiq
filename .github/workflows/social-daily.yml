@@ -1,0 +1,79 @@
+# Posts one daily vrtIQ story to the Facebook Page and linked Instagram
+# business account, focused only on Alpental and Summit at Snoqualmie-West.
+#
+# The poster needs these repository secrets (add them with
+# `npm run social:secrets`, or by hand in GitHub → Settings → Secrets → Actions):
+#   FACEBOOK_PAGE_ID
+#   FACEBOOK_PAGE_ACCESS_TOKEN
+#   INSTAGRAM_USER_ID
+# Optional: GRAPH_API_VERSION, MARKETING_API_KEY
+#
+# When secrets are missing the run is a dry run: it prints captions, writes an
+# outbox file, and uploads it as an artifact. Nothing is posted.
+name: Daily social posts (Alpental + Snoqualmie West)
+
+on:
+  schedule:
+    # 15:10 UTC = 7:10 a.m. PST (winter) / 8:10 a.m. PDT (summer).
+    - cron: '10 15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run only (print captions, publish nothing)'
+        type: boolean
+        default: false
+      date:
+        description: 'Date override in YYYY-MM-DD (Pacific). Leave empty for today.'
+        type: string
+        default: ''
+      post_id:
+        description: 'Force a post id from marketing/config.json (or leave empty for the daily rotation)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: social-daily
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Publish today's post to Facebook and Instagram
+        env:
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          GRAPH_API_VERSION: ${{ secrets.GRAPH_API_VERSION }}
+          MARKETING_API_KEY: ${{ secrets.MARKETING_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}
+          SOCIAL_DATE: ${{ inputs.date }}
+          SOCIAL_POST: ${{ inputs.post_id }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ -n "${SOCIAL_DATE}" ]; then ARGS+=(--date "${SOCIAL_DATE}"); fi
+          if [ -n "${SOCIAL_POST}" ] && [ "${SOCIAL_POST}" != "auto" ]; then ARGS+=(--post "${SOCIAL_POST}"); fi
+          if [ "${DRY_RUN}" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/social.mjs "${ARGS[@]}"
+
+      - name: Upload social outbox
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-outbox-${{ github.run_id }}
+          path: .social-outbox/
+          retention-days: 14
+          if-no-files-found: ignore

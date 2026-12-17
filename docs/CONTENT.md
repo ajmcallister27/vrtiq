@@ -1,16 +1,19 @@
 # Content and SEO workflow
 
-The public docs page and the blog are generated from Markdown. The generator has no dependencies and is easy to read in [`scripts/build-content.mjs`](../scripts/build-content.mjs).
+The public blog, the two local guide pages, and the private internal docs are generated from Markdown and small data tables. The generator has no dependencies and is easy to read in [`scripts/build-content.mjs`](../scripts/build-content.mjs).
 
 ## Where content lives
 
-| Source | Output | Public URL |
+| Source | Output | URL |
 | --- | --- | --- |
-| `content/docs.md` | `landing/docs/index.html`, `landing/docs/index.md` | `https://vrtiq.com/docs/` |
 | `content/blog/<slug>.md` | `landing/blog/<slug>/index.html`, `index.md` | `https://vrtiq.com/blog/<slug>/` |
 | All posts | `landing/blog/index.html`, `index.md` | `https://vrtiq.com/blog/` |
+| `LOCAL_GUIDE_PAGES` in `scripts/build-content.mjs` | `landing/alpental-lift-wait-times.html`, `landing/summit-at-snoqualmie-lift-wait-times.html` | `https://vrtiq.com/<file>` |
+| `content/docs.md` | `backend/private/docs.json` (Markdown, HTML, OpenAPI) | Super-admin only: `/admin/docs`, `GET /api/v1/admin/docs` |
 
-Supporting files are rebuilt from the same sources: `sitemap.xml`, `robots.txt`, `feed.xml`, `llms.txt`, `llms-full.txt`, `openapi.json`, `404.html`, and the blog teaser on the landing page.
+Supporting files rebuilt from the same sources: `landing/sitemap.xml`, `landing/robots.txt`, `landing/feed.xml`, `landing/404.html`, the blog teaser on the landing page, and the retired-file guard on the API.
+
+**Private docs are not public.** `landing/docs/`, `landing/openapi.json`, `landing/llms.txt`, and `landing/llms-full.txt` were removed. Public requests to `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` get a noindex 404 on both vrtiq.com and vrtiq.onrender.com. Never copy `backend/private/docs.json` into `landing/` or commit issued API keys.
 
 ## Add or edit a blog post
 
@@ -39,26 +42,44 @@ Supporting files are rebuilt from the same sources: `sitemap.xml`, `robots.txt`,
 
 Cover images go in `landing/assets/blog/` as WebP, around 1280 pixels wide. Keep files under about 150 KB. Use existing assets when they fit.
 
-## Edit the docs page
+## Edit a local guide
 
-Edit `content/docs.md`. Update the `description` and `updated` fields in front matter when the change is substantial. The page builds a sticky table of contents from `##` and `###` headings in order. The FAQ section (`## FAQ`) is also turned into FAQPage structured data automatically.
+The two launch guides focus on Alpental and Summit at Snoqualmie-West only. Their text lives in `LOCAL_GUIDE_PAGES` in `scripts/build-content.mjs`. Each entry has a file name, path, SEO title, meta description, updated date, eyebrow, H1, lede, CTA label, app href, and Markdown body. The generator:
 
-The docs page includes sections for riders, mountain staff, developers, and AI agents. Keep tables about the public API in sync with `buildOpenApi()` at the bottom of the generator and with `backend/server/routes/public.js`.
+- renders the body with the shared Markdown renderer and `content.css`;
+- extracts `## FAQ` and `###` questions into FAQPage structured data;
+- adds WebPage and BreadcrumbList JSON-LD, canonical URL, Open Graph tags, and RSS discovery;
+- adds the guide to `sitemap.xml`;
+- wraps it in the shared header and footer (no blog link in the header; one blog link in the footer).
+
+After editing the guides, run `npm run build:content` and check both pages at phone width. Keep claims honest: label forecasts as forecasts, never show a closed lift as zero minutes, and state that vrtIQ is independent.
+
+To add a new local guide later, add an entry to `LOCAL_GUIDE_PAGES` and link it from the landing page. Do not add a third mountain until the expansion gates in [`marketing/STRATEGY.md`](../marketing/STRATEGY.md) are met.
+
+## Edit the internal docs
+
+Edit `content/docs.md`. Update `description` and `updated` in front matter when the change is substantial. The generator builds:
+
+- Markdown for the raw source and `GET /api/v1/admin/docs`;
+- rendered HTML for the super-admin `/admin/docs` page;
+- the OpenAPI 3.1 spec from `buildOpenApi()` at the bottom of the generator.
+
+Keep the API tables and OpenAPI paths in sync with `backend/server/routes/public.js`, `backend/server/routes/admin.js`, and the access rules in `backend/server/lib/apiAccess.js`. The API is locked: data and ingest routes need a first-party app token, an issued `X-API-Key` with the right scope, or a staff bearer token. Do not describe it as a public API.
 
 ## Where the blog is linked
 
 The blog is deliberately quiet:
 
 - A "Field notes" band on the landing page, updated by the generator from the latest three posts.
-- A `Blog` link in the site footer on landing, privacy, contact, blog, docs, and 404 pages.
+- A `Blog` link in the site footer on landing, privacy, contact, blog, local guide, and 404 pages.
 - A `Blog` link in the app footer on vrtiq.com and in the native shells.
-- Machine-readable files: sitemap, RSS feed, and `llms.txt`.
+- `feed.xml` and the sitemap. `llms.txt` is retired and no longer lists it.
 
-Do not add a blog link to the header navigation or to the app's top bar.
+Do not add a blog link to the header navigation or to the app's top bar. Do not add a blog link to the local guide body.
 
-## SEO checklist the build already covers
+## SEO checklist the build covers
 
-Each generated page includes:
+Each generated blog and local guide page includes:
 
 - One `h1`, a unique title, and a unique meta description.
 - A self-referencing canonical URL on `https://vrtiq.com`.
@@ -69,28 +90,31 @@ Each generated page includes:
   - WebApplication and WebPage on the landing page and app shell
   - BlogPosting and WebPage on articles
   - Blog and CollectionPage on the blog index
-  - TechArticle, WebPage, and FAQPage on the docs page
-- RSS autodiscovery and a Markdown alternate link.
-- A semantic `article`, `time`, and heading structure with no JavaScript needed to read the content.
+  - WebPage and FAQPage on local guides
+
+Article pages also have RSS autodiscovery, a Markdown alternate link, a semantic `article`, `time`, and heading structure with no JavaScript needed to read the content.
 
 Site-wide files:
 
-- `robots.txt` allows public pages and AI search crawlers and blocks staff paths.
-- `sitemap.xml` lists every indexable URL with a last-modified date.
-- `feed.xml` is a valid RSS 2.0 feed.
-- `llms.txt` is a short map for AI tools; `llms-full.txt` holds the docs and every article as Markdown.
-- `openapi.json` is an OpenAPI 3.1 description of the public API.
+- `landing/robots.txt` allows public pages and AI search crawlers on public content only. It disallows `/api/`, `/docs`, `/openapi.json`, `/llms.txt`, `/llms-full.txt`, `/app/admin`, `/app/login`, `/app/glance`, `/admin`, and `/login`.
+- `landing/sitemap.xml` lists every indexable URL with a last-modified date. It excludes docs, admin, API paths, and private files.
+- `landing/feed.xml` is a valid RSS 2.0 feed for the blog.
 - `landing/404.html` is a real 404 page with `noindex`. It still redirects old app paths such as `/admin` to `/app/admin`.
+- API responses carry `X-Robots-Tag: noindex, nofollow`.
 
 ## App metadata
 
-`index.html` holds the default `/app/` metadata so previews work before JavaScript loads. `src/lib/seo.js` updates the title, description, robots rule, social titles, and canonical URL as the rider moves between routes. `scripts/build-landing.mjs` writes separate static HTML copies for direct visits to `/app/lifts`, `/app/privacy`, `/app/contact`, `/app/admin/*`, and `/app/login`. Keep the route metadata in `build-landing.mjs` and `src/lib/seo.js` in sync.
+`index.html` holds the default `/app/` metadata so previews work before JavaScript loads. `src/lib/seo.js` updates the title, description, robots rule, social titles, and canonical URL as the rider moves between routes. `scripts/build-landing.mjs` writes separate static HTML copies for direct visits to `/app/lifts`, `/app/privacy`, `/app/contact`, `/app/admin/*` (including `/app/admin/docs`), and `/app/login`. Keep the route metadata in `build-landing.mjs` and `src/lib/seo.js` in sync, and add noindex and `Disallow` rules for any new staff page.
 
 ## Shared landing metadata
 
 `landing/index.html`, `landing/privacy.html`, and `landing/contact.html` are hand-written. If you add or rename a top-level public page, update:
 
 1. Its own title, description, canonical, and social tags.
-2. `landing/sitemap.xml` (or add it to `buildSitemap` in the generator).
-3. `landing/llms.txt` (or `buildLlmsTxt`).
+2. `buildSitemap` in `scripts/build-content.mjs`.
+3. `buildContentSecurity` / the retired-path list in `backend/server/app.js` if it replaces a retired path.
 4. Footer links in all static pages and in `renderFooter()`.
+
+## Social images and posts
+
+`marketing/config.json` holds the 14 daily social posts and their images. `npm run social:images` renders `landing/social/*.jpg` at 1080×1350; commit those JPEGs so the daily workflow does not need a browser. Copy changes in `config.json` need a fresh `npm run social:images` and a push to `master` before the next scheduled run. See [`marketing/README.md`](../marketing/README.md).

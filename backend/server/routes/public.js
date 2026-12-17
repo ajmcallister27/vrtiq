@@ -1,4 +1,4 @@
-// Public API routes for board, resorts, zones, presence, observations, routing, RFID, and contact.
+// Restricted app API routes for board, resorts, zones, presence, observations, routing, RFID, and contact.
 
 import express from 'express';
 import { all, get, parseJsonColumn, run } from '../lib/db.js';
@@ -11,6 +11,7 @@ import { hashApiKey, safeKeyEquals } from '../lib/auth.js';
 import { triggerSnowRefresh } from '../lib/snow.js';
 import { evaluateObservationForPrediction, recordPresence } from '../lib/analytics.js';
 import { clamp, nowIso } from '../lib/util.js';
+import { appSessionHandler, requireDataAccess } from '../lib/apiAccess.js';
 
 function parseResortIds(query) {
   const raw = query.resorts || query.resort || '';
@@ -25,6 +26,11 @@ function refreshSnowInBackground(db, req) {
 
 export function createPublicRouter(db) {
   const router = express.Router();
+  const readAccess = requireDataAccess(db, 'read');
+  const ingestAccess = requireDataAccess(db, 'ingest');
+
+  // First-party app clients exchange an allowed Origin for a short-lived token.
+  router.post('/app/session', appSessionHandler());
 
   // Public contact form. The message is saved for the super admin dashboard
   // and forwarded to the operator inbox by email when email is configured.
@@ -42,24 +48,24 @@ export function createPublicRouter(db) {
     }
   });
 
-  router.get('/resorts', async (req, res) => {
+  router.get('/resorts', readAccess, async (req, res) => {
     refreshSnowInBackground(db, req);
     res.json({ resorts: await buildResortList(db), generated_at: nowIso() });
   });
 
-  router.get('/board', async (req, res) => {
+  router.get('/board', readAccess, async (req, res) => {
     refreshSnowInBackground(db, req);
     const resortIds = parseResortIds(req.query);
     res.json(await buildBoard(db, { resortIds }));
   });
 
-  router.get('/widget/summary', async (req, res) => {
+  router.get('/widget/summary', readAccess, async (req, res) => {
     refreshSnowInBackground(db, req);
     const resortIds = parseResortIds(req.query);
     res.json(await buildWidgetSummary(db, { resortIds }));
   });
 
-  router.get('/tracking/zones', async (req, res) => {
+  router.get('/tracking/zones', readAccess, async (req, res) => {
     const resorts = (await all(db, 'SELECT id, name, region, timezone, pass_tier, perimeter_polygon FROM resorts WHERE is_active = 1 ORDER BY name')).map((row) => ({
       id: row.id,
       name: row.name,
@@ -92,7 +98,7 @@ export function createPublicRouter(db) {
   // Anonymous app presence heartbeat: powers app-use counts and the live
   // "who is on this lift" view in the admin area. Only a daily rotating hash
   // of the client key is stored.
-  router.post('/app/presence', async (req, res, next) => {
+  router.post('/app/presence', ingestAccess, async (req, res, next) => {
     try {
       const now = new Date();
       const result = await recordPresence(db, req.body || {}, { secret: req.app.locals.jwtSecret, now });
@@ -109,7 +115,7 @@ export function createPublicRouter(db) {
     }
   });
 
-  router.post('/observations/batch', zeroPiiIngestMiddleware, async (req, res) => {
+  router.post('/observations/batch', ingestAccess, zeroPiiIngestMiddleware, async (req, res) => {
     const count = req.observationIngressCount || 0;
     if (!Array.isArray(req.body?.observations) || count === 0) {
       return res.status(400).json({ error: 'observations must be a non-empty array.' });
@@ -121,7 +127,7 @@ export function createPublicRouter(db) {
     res.json(summary);
   });
 
-  router.post('/routing/recommend', async (req, res, next) => {
+  router.post('/routing/recommend', readAccess, async (req, res, next) => {
     try {
       const resortId = String(req.body?.resort_id || '').trim();
       const fromLiftId = String(req.body?.from_lift_id || '').trim();

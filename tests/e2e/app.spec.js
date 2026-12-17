@@ -23,6 +23,16 @@ async function signIn(page, email, password) {
   await page.getByTestId('login-submit').click();
 }
 
+// Direct API calls in these tests need a first-party app session token or an
+// issued API key, because data and ingest routes are closed to the public.
+async function appAccess(page) {
+  const origin = 'http://127.0.0.1:3100';
+  const response = await page.request.post('/api/v1/app/session', { headers: { Origin: origin } });
+  expect(response.status()).toBe(200);
+  const data = await response.json();
+  return { Origin: origin, 'X-Vrtiq-App-Token': data.token };
+}
+
 test('at a glance home and public board: onboarding, snow data on predictions, goals, pins, offline cache, footer admin link, and clean copy', async ({ page, context }) => {
   const presenceResponse = page.waitForResponse((response) => response.url().includes('/api/v1/app/presence') && response.request().method() === 'POST');
   await page.goto('/');
@@ -67,7 +77,7 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(footer.getByRole('link', { name: 'Lift times' })).toHaveAttribute('href', '/lifts');
   await expect(footer.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
   await expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact');
-  await expect(footer.getByTestId('footer-docs-link')).toHaveAttribute('href', 'https://vrtiq.com/docs/');
+  await expect(footer.getByTestId('footer-docs-link')).toHaveCount(0);
   await expect(footer.getByTestId('footer-blog-link')).toHaveAttribute('href', 'https://vrtiq.com/blog/');
   await expect(header.getByRole('link', { name: /blog|docs/i })).toHaveCount(0);
   await expect(header.getByRole('link', { name: /admin/i })).toHaveCount(0);
@@ -420,10 +430,19 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await expect(page.getByTestId('admin-contact-list')).toBeVisible();
   await expect(page.getByTestId('admin-contact-list')).toContainText('Home Rider');
 
-  // Admin accounts live on their own admin page.
+  // Admin accounts and API access live on their own admin page.
   await page.getByTestId('admin-nav-accounts').click();
   await expect(page).toHaveURL(/\/admin\/accounts$/);
   await expect(page.getByTestId('admin-users-section')).toBeVisible();
+  await expect(page.getByTestId('admin-api-keys-section')).toBeVisible();
+
+  // Internal docs are readable only after super-admin sign-in.
+  await page.getByTestId('admin-nav-docs').click();
+  await expect(page).toHaveURL(/\/admin\/docs$/);
+  await expect(page.getByTestId('admin-docs-section')).toBeVisible();
+  await expect(page.getByTestId('admin-docs-content')).toContainText('vrtIQ');
+  await expect(page.getByTestId('admin-openapi')).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
 
   // Analytics lives on its own admin page.
   await page.getByTestId('admin-nav-analytics').click();
@@ -452,7 +471,9 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   // A real rider heartbeat with barometer motion shows a live rider and "Moving".
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   const now = Date.now();
+  const access = await appAccess(page);
   const rider = await page.request.post('/api/v1/app/presence', {
+    headers: access,
     data: {
       visitor_key: 'e2e-rider-key-0001',
       resort_id: 'alpental',
@@ -485,6 +506,7 @@ test('admin: footer link, login required, no public demo credentials, snow graph
 
   // A real long wait report becomes a flagged outlier with no demo data.
   const outlier = await page.request.post('/api/v1/observations/batch', {
+    headers: access,
     data: {
       observations: [{
         lift_id: 'chair-2',
@@ -536,6 +558,7 @@ test('admin: footer link, login required, no public demo credentials, snow graph
 
   // A stopped chair on an open lift sets the board status to On hold by itself.
   const stopped = await page.request.post('/api/v1/app/presence', {
+    headers: access,
     data: {
       visitor_key: 'e2e-rider-key-0001',
       resort_id: 'snoqualmie-west',
@@ -587,7 +610,10 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
   // Super-admin-only sections are hidden and redirect to Mountains & lifts.
   await expect(page.getByTestId('admin-nav-contact')).toHaveCount(0);
   await expect(page.getByTestId('admin-nav-accounts')).toHaveCount(0);
+  await expect(page.getByTestId('admin-nav-docs')).toHaveCount(0);
   await page.goto('/admin/accounts');
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto('/admin/docs');
   await expect(page).toHaveURL(/\/admin$/);
   // Analytics is on its own page with the same assigned mountain only.
   await page.getByTestId('admin-nav-analytics').click();
@@ -666,7 +692,9 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await context.addInitScript(blockNeuralVoicePreload);
   const page = await context.newPage();
   const now = Date.now();
+  const access = await appAccess(page);
   const rider = await page.request.post('/api/v1/app/presence', {
+    headers: access,
     data: {
       visitor_key: 'e2e-mobile-rider-0001',
       resort_id: 'alpental',
@@ -725,6 +753,24 @@ test('admin: create admins with different access levels and edit next-lift conne
   ]);
   await expect(page.getByTestId('admin-user-list')).toContainText('admin@vrtiq.app');
   await expect(page.getByTestId('admin-user-list')).toContainText('operator@summitwest.com');
+
+  // Create an API key for an approved client, use it once, then revoke it.
+  await expect(page.getByTestId('admin-api-keys-section')).toBeVisible();
+  await page.getByTestId('admin-api-key-name').fill('E2E Partner');
+  await page.getByTestId('admin-api-key-plan').selectOption('partner');
+  await page.getByTestId('admin-api-key-scope').selectOption('read');
+  await page.getByTestId('admin-api-key-rate').fill('120');
+  await page.getByTestId('admin-api-key-submit').click();
+  await expect(page.getByTestId('admin-api-key-created')).toBeVisible();
+  const issuedKey = (await page.getByTestId('admin-api-key-created').locator('code').innerText()).trim();
+  expect(issuedKey).toMatch(/^vrtiq_live_[a-f0-9]+$/);
+  const adminToken = await page.evaluate(() => localStorage.getItem('vrtiq_token'));
+  const keyList = await (await page.request.get('/api/v1/admin/api-keys', { headers: { Authorization: `Bearer ${adminToken}` } })).json();
+  expect(keyList.clients[0]).not.toHaveProperty('key_hash');
+  expect((await page.request.get('/api/v1/board', { headers: { 'X-API-Key': issuedKey } })).status()).toBe(200);
+  await page.getByTestId('admin-api-key-revoke-' + keyList.clients[0].id).click();
+  await expect(page.getByTestId('admin-api-key-list')).toContainText('Revoked');
+  expect((await page.request.get('/api/v1/board', { headers: { 'X-API-Key': issuedKey } })).status()).toBe(401);
 
   // Create a viewer account for Alpental.
   await page.getByTestId('admin-user-email').fill('e2e-viewer@alpental.com');
@@ -807,7 +853,9 @@ test('admin: create admins with different access levels and edit next-lift conne
   expect(savedWildside.accessible_lift_ids).toEqual(expect.arrayContaining(['triple-60', 'central-express', 'dodge-ridge', 'pacific-crest']));
   expect(savedWildside.cross_resort_connections.map((connection) => connection.to_lift_id).sort()).toEqual(['central-express', 'triple-60']);
   await expect(page.getByTestId('admin-lift-editor')).toHaveCount(0);
+  const access = await appAccess(page);
   const firstRouting = await page.request.post('/api/v1/routing/recommend', {
+    headers: access,
     data: { from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true },
   });
   expect(firstRouting.status()).toBe(200);
@@ -829,6 +877,7 @@ test('admin: create admins with different access levels and edit next-lift conne
   expect(restoredWildside.accessible_lift_ids).not.toContain('central-express');
   expect(restoredWildside.cross_resort_connections.map((connection) => connection.to_lift_id)).toEqual(['triple-60']);
   const restoredRouting = await page.request.post('/api/v1/routing/recommend', {
+    headers: access,
     data: { from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true },
   });
   expect(restoredRouting.status()).toBe(200);

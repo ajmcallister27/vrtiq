@@ -52,6 +52,20 @@ export function auth(token) {
   return { Authorization: `Bearer ${token}` };
 }
 
+export async function getAppToken(app) {
+  const response = await request(app)
+    .post('/api/v1/app/session')
+    .set('Origin', 'https://vrtiq.com');
+  if (response.status !== 200) {
+    throw new Error(`App session failed: ${response.status} ${JSON.stringify(response.body)}`);
+  }
+  return response.body.token;
+}
+
+export function appAccess(token, extra = {}) {
+  return { Origin: 'https://vrtiq.com', 'X-Vrtiq-App-Token': token, ...extra };
+}
+
 export function square(lng, lat, halfLng = 0.0005, halfLat = 0.0003) {
   const west = Number((lng - halfLng).toFixed(6));
   const east = Number((lng + halfLng).toFixed(6));

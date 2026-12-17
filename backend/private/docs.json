@@ -1,0 +1,1932 @@
+{
+  "title": "vrtIQ documentation",
+  "description": "Internal guide to the vrtIQ app, wait forecasts, admin tools, and restricted API access for approved clients.",
+  "updated": "2026-12-17",
+  "visibility": "internal",
+  "html": "<h1>vrtIQ documentation</h1>\n<p>vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.</p>\n<p>This internal guide explains how the app works, where the numbers come from, and how approved clients get API access. It is visible only to signed-in super admins.</p>\n<h2 id=\"quick-start\">Quick start<a class=\"heading-anchor\" href=\"#quick-start\" aria-label=\"Link to Quick start\">#</a></h2>\n<h3 id=\"use-it-in-a-browser\">Use it in a browser<a class=\"heading-anchor\" href=\"#use-it-in-a-browser\" aria-label=\"Link to Use it in a browser\">#</a></h3>\n<p>Open <a href=\"https://vrtiq.com/app/\">vrtiq.com/app</a>. No install and no sign-up are needed. On first open, choose <strong>Use my location</strong> or <strong>Browse without location</strong>. You can browse the full board without sharing location.</p>\n<h3 id=\"install-it-on-your-phone\">Install it on your phone<a class=\"heading-anchor\" href=\"#install-it-on-your-phone\" aria-label=\"Link to Install it on your phone\">#</a></h3>\n<ul><li><strong>iPhone:</strong> open <code>vrtiq.com/app</code> in Safari, tap <strong>Share</strong>, then tap <strong>Add to Home Screen</strong>.</li>\n<li><strong>Android:</strong> open <code>vrtiq.com/app</code> in Chrome, then tap <strong>Install</strong> in the app or the browser install prompt.</li>\n<li><strong>Native apps:</strong> the Android and iPhone shells are built from the same code and add background lift timing and barometer access. Store release steps are covered in the repository&#39;s <code>STORE_GUIDE.md</code>.</li></ul>\n<p>Installed web apps open straight to <strong>At a glance</strong>, not the landing page.</p>\n<h3 id=\"try-it-without-a-phone\">Try it without a phone<a class=\"heading-anchor\" href=\"#try-it-without-a-phone\" aria-label=\"Link to Try it without a phone\">#</a></h3>\n<p>The <a href=\"https://vrtiq.com/#try\">landing page</a> has a device lab. It runs the real app inside accurate phone frames for iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE. You can switch light and dark mode, test offline mode and battery saver, and reset the demo. Demo settings use separate in-memory storage and do not change your real app settings.</p>\n<h2 id=\"using-the-app\">Using the app<a class=\"heading-anchor\" href=\"#using-the-app\" aria-label=\"Link to Using the app\">#</a></h2>\n<h3 id=\"at-a-glance\">At a glance<a class=\"heading-anchor\" href=\"#at-a-glance\" aria-label=\"Link to At a glance\">#</a></h3>\n<p>At a glance is the simple home screen. It shows:</p>\n<ul><li>The <strong>best lift now</strong>, with the wait predicted for when you reach the bottom.</li>\n<li>Your <strong>pinned lifts</strong>, with large waits and current status.</li>\n<li>The local time and any active offline or battery-saver notice.</li>\n<li>One large button to <strong>Lift times &amp; controls</strong>.</li></ul>\n<p>All small controls live on <strong>Lift times</strong>, so At a glance stays readable with gloves on.</p>\n<h3 id=\"lift-times-and-controls\">Lift times and controls<a class=\"heading-anchor\" href=\"#lift-times-and-controls\" aria-label=\"Link to Lift times and controls\">#</a></h3>\n<p>Lift times holds the full board and every control:</p>\n<ul><li><strong>Mountains:</strong> pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list.</li>\n<li><strong>Goals:</strong> choose <strong>Balanced</strong>, <strong>Most vert</strong>, <strong>Blue runs</strong>, or <strong>Shortest lines</strong> to change the best-lift recommendation.</li>\n<li><strong>Lift cards:</strong> see status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data.</li>\n<li><strong>Pins and alerts:</strong> pin lifts to show them at a glance and set threshold alerts.</li>\n<li><strong>Voice cues and notifications:</strong> turn on spoken next-lift cues and local notifications in the control cards.</li>\n<li><strong>Location and background timing:</strong> enable location, choose how to time waits, and open phone settings for background access.</li>\n<li><strong>Install:</strong> install the app or read manual install steps.</li></ul>\n<h3 id=\"goals-and-next-lift-routing\">Goals and next-lift routing<a class=\"heading-anchor\" href=\"#goals-and-next-lift-routing\" aria-label=\"Link to Goals and next-lift routing\">#</a></h3>\n<p>Recommendations only include lifts that are open and reachable from where you are.</p>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th scope=\"col\">Goal</th><th scope=\"col\">What it looks for</th></tr></thead><tbody><tr><td>Balanced</td><td>A mix of vertical pace, short wait, capacity, and ride efficiency</td></tr>\n<tr><td>Most vert</td><td>The most vertical feet per minute of wait plus ride time</td></tr>\n<tr><td>Blue runs</td><td>Blue-rated terrain with the best vertical pace</td></tr>\n<tr><td>Shortest lines</td><td>Open lifts with a projected arrival wait under five minutes</td></tr></tbody></table></div>\n<p>From a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain&#39;s connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.</p>\n<h3 id=\"offline-mode\">Offline mode<a class=\"heading-anchor\" href=\"#offline-mode\" aria-label=\"Link to Offline mode\">#</a></h3>\n<p>When the connection drops, or when you switch on <strong>Offline mode</strong> in the device lab:</p>\n<ul><li>The board uses the last saved snapshot for your selected mountains.</li>\n<li>The offline label shows when the snapshot was saved.</li>\n<li>A best-lift recommendation can still be picked from the saved board.</li>\n<li>Voice cues still work if the neural voice files or a device voice are already available.</li>\n<li>Wait reports wait on the phone and sync when the connection returns.</li></ul>\n<p>A saved board is a snapshot, not live data. It cannot know about a closure that happened after it was cached.</p>\n<h3 id=\"battery-saver\">Battery saver<a class=\"heading-anchor\" href=\"#battery-saver\" aria-label=\"Link to Battery saver\">#</a></h3>\n<p>Battery saver starts when the battery drops below 20%. It can also be simulated in the device lab.</p>\n<p>In battery saver, vrtIQ:</p>\n<ul><li>Stretches board refreshes and the anonymous presence heartbeat.</li>\n<li>Stops automatic voice preloading and automatic cue preparation.</li>\n<li>Pauses automatic upload of queued wait reports until the battery recovers or you take an action.</li></ul>\n<p>Location timing and background behavior also slow down on native phones.</p>\n<h2 id=\"where-the-numbers-come-from\">Where the numbers come from<a class=\"heading-anchor\" href=\"#where-the-numbers-come-from\" aria-label=\"Link to Where the numbers come from\">#</a></h2>\n<h3 id=\"live-and-recent-waits\">Live and recent waits<a class=\"heading-anchor\" href=\"#live-and-recent-waits\" aria-label=\"Link to Live and recent waits\">#</a></h3>\n<p>A wait can be measured in two ways:</p>\n<ul><li><strong>Passive lift-zone timing:</strong> with location permission, the app times how long it takes to move from the queue-entry area to the chair-load area.</li>\n<li><strong>Rider reports:</strong> a wait reported from the app, including manual reports in the native app.</li></ul>\n<p>Both become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, and whether it was saved offline. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.</p>\n<h3 id=\"forecasts-for-when-you-arrive\">Forecasts for when you arrive<a class=\"heading-anchor\" href=\"#forecasts-for-when-you-arrive\" aria-label=\"Link to Forecasts for when you arrive\">#</a></h3>\n<p>Each lift has a <strong>displayed wait</strong> (what is happening now) and a <strong>predicted arrival wait</strong> (what the model expects when you get to the bottom). Predictions blend:</p>\n<ul><li>Recent live waits, with older reports discounted.</li>\n<li>Historical wait curves for that lift and day type.</li>\n<li>Local time of day and resort demand.</li>\n<li>Snow and weather effects, only when measured reports support them.</li>\n<li>Downhill arrival surges and overflow when a nearby lift closes.</li>\n<li>Optional RFID throughput when a mountain supplies it.</li></ul>\n<p>Confidence falls when data is old, sparse, or conflicting. If a lift has no reliable data, the board says so rather than inventing precision.</p>\n<h3 id=\"snow-and-weather\">Snow and weather<a class=\"heading-anchor\" href=\"#snow-and-weather\" aria-label=\"Link to Snow and weather\">#</a></h3>\n<p>Snow data comes from public sources:</p>\n<ul><li><strong>Open-Meteo</strong> is the main source for current snow and forecast data.</li>\n<li><strong>National Weather Service</strong> is a fallback when Open-Meteo is unavailable or rate limited.</li>\n<li><strong>NRCS SNOTEL</strong> supplies nearby mountain snow data for base depth when available.</li></ul>\n<p>Each resort shows new snow in the last 24 hours, base depth, surface conditions, wind, temperature, and a short forecast when data exists. Snow impact appears only when real wait reports at that mountain support it.</p>\n<h3 id=\"phone-motion-on-a-chair\">Phone motion on a chair<a class=\"heading-anchor\" href=\"#phone-motion-on-a-chair\" aria-label=\"Link to Phone motion on a chair\">#</a></h3>\n<p>While you are riding, the native app uses the phone barometer, or GPS elevation when a barometer is not available, to classify the chair as <strong>moving</strong> or <strong>stopped</strong>. A clear stop changes the lift&#39;s automatic status after a short delay. The operator&#39;s status is the base layer, and automatic status returns to it after 15 minutes without fresh rider signals.</p>\n<p>The app sends only the derived state, source, and duration. Raw pressure and altitude readings stay on the phone.</p>\n<h3 id=\"data-modes-and-provenance\">Data modes and provenance<a class=\"heading-anchor\" href=\"#data-modes-and-provenance\" aria-label=\"Link to Data modes and provenance\">#</a></h3>\n<p>Look for these labels on lift cards:</p>\n<ul><li><strong>Live:</strong> backed by fresh measured wait data.</li>\n<li><strong>Forecast:</strong> estimated from recent and historical data.</li>\n<li><strong>Operator or automatic status:</strong> whether the lift is open, on hold, or closed.</li>\n<li><strong>Saved board:</strong> loaded from offline storage, with the saved time shown.</li>\n<li><strong>Snow effect not measured yet:</strong> no local evidence exists for a snow multiplier.</li></ul>\n<h2 id=\"voice-cues-and-notifications\">Voice cues and notifications<a class=\"heading-anchor\" href=\"#voice-cues-and-notifications\" aria-label=\"Link to Voice cues and notifications\">#</a></h2>\n<p>Voice cues and next-lift notifications are off until you turn them on.</p>\n<h3 id=\"neural-voices\">Neural voices<a class=\"heading-anchor\" href=\"#neural-voices\" aria-label=\"Link to Neural voices\">#</a></h3>\n<p>The built-in voices are <strong>Heart</strong> and <strong>Michael</strong>, part of the open-source Kokoro-82M model running on your device with ONNX Runtime. Cue text and audio stay on the phone. After the voice files are downloaded, cues work offline. Clips are cached so repeated cues play at once.</p>\n<p>The voice loads after the first screen settles on a suitable connection. It does not load automatically on battery saver, Data Saver, cellular or slow connections, hidden pages, or the landing-page device demo. Tapping <strong>Start voice cues</strong> or <strong>Test voice</strong> still loads it on demand. You can choose a device voice as a fallback or as your main voice.</p>\n<h3 id=\"notifications\">Notifications<a class=\"heading-anchor\" href=\"#notifications\" aria-label=\"Link to Notifications\">#</a></h3>\n<p>Next-lift notifications are created on the device. They need browser or system notification permission and work best when the app is installed. There is no push server.</p>\n<h3 id=\"cue-rules\">Cue rules<a class=\"heading-anchor\" href=\"#cue-rules\" aria-label=\"Link to Cue rules\">#</a></h3>\n<p>Cues use the same reachable-lift rules as the board. After a ride, they name the next lift you can reach. If the best goal lift needs a connection, the cue tells you to take the first lift and names the final goal.</p>\n<h2 id=\"privacy-and-data\">Privacy and data<a class=\"heading-anchor\" href=\"#privacy-and-data\" aria-label=\"Link to Privacy and data\">#</a></h2>\n<ul><li><strong>No rider account.</strong> The public app does not ask for a name, email, contacts, photos, or payment details.</li>\n<li><strong>No ads or third-party ad trackers.</strong></li>\n<li><strong>Raw location stays on the phone.</strong> GPS coordinates and GPS trails are not sent to the server or stored in the database.</li>\n<li><strong>Anonymous app key.</strong> The phone creates a random key. The server stores only a daily rotating hash to count app use and active riders.</li>\n<li><strong>Zero-PII wait reports.</strong> Personal fields are stripped before storage. An anonymized audit log records stripped field names, not values.</li>\n<li><strong>Local settings.</strong> Resorts, pins, theme, voice choice, notifications, cached board snapshots, cached clips, and the offline queue live on your device.</li></ul>\n<p>The full policy is on the <a href=\"https://vrtiq.com/privacy.html\">privacy page</a>. In the app, the same policy is available from the footer.</p>\n<h2 id=\"mountain-staff\">Mountain staff<a class=\"heading-anchor\" href=\"#mountain-staff\" aria-label=\"Link to Mountain staff\">#</a></h2>\n<p>Mountain staff sign in at <a href=\"https://vrtiq.com/app/admin\">vrtiq.com/app/admin</a>. Public riders never need an account.</p>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th scope=\"col\">Page</th><th scope=\"col\">Who can use it</th><th scope=\"col\">What it does</th></tr></thead><tbody><tr><td>Mountains &amp; lifts</td><td>Managers, operators, viewers</td><td>Edit resort and lift details, status, map zones, geofences, next-lift connections, snow data, and RFID keys</td></tr>\n<tr><td>Analytics</td><td>Staff with the right access level</td><td>App use, prediction accuracy, live riders on a lift, chair motion, and flagged outliers</td></tr>\n<tr><td>Contact messages</td><td>Super admins</td><td>Read messages from the contact form</td></tr>\n<tr><td>Admin accounts</td><td>Super admins</td><td>Create managers, operators, and viewers, reset passwords, and issue API keys</td></tr>\n<tr><td>Docs &amp; API</td><td>Super admins</td><td>Read this internal guide, the API spec, and manage approved API clients</td></tr></tbody></table></div>\n<p>Super admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.</p>\n<h2 id=\"for-developers-and-approved-clients\">For developers and approved clients<a class=\"heading-anchor\" href=\"#for-developers-and-approved-clients\" aria-label=\"Link to For developers and approved clients\">#</a></h2>\n<h3 id=\"locked-api\">Locked API<a class=\"heading-anchor\" href=\"#locked-api\" aria-label=\"Link to Locked API\">#</a></h3>\n<p>The API base is <code>https://vrtiq.onrender.com/api/v1</code>. It is not open to the public. Requests to data and ingest routes need one of these:</p>\n<ul><li><strong>First-party app session:</strong> the web and native apps call <code>POST /app/session</code> from an allowed vrtiq.com, localhost, or Capacitor origin. The reply is a short-lived token sent as <code>X-Vrtiq-App-Token</code>.</li>\n<li><strong>Approved API key:</strong> a super admin creates a client under <strong>Admin accounts → API access</strong>. The key is shown once and stored only as a hash. Send it as <code>X-API-Key</code>.</li>\n<li><strong>Staff session:</strong> a signed-in staff bearer token works for data routes while using admin tools.</li></ul>\n<p>Each API client has a plan, scopes (<code>read</code>, <code>ingest</code>), a rate limit, and an optional expiry. Revoke a key at any time in the admin area. A future paid plan can map to the same client records.</p>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th scope=\"col\">Method</th><th scope=\"col\">Path</th><th scope=\"col\">Access</th><th scope=\"col\">Purpose</th></tr></thead><tbody><tr><td>POST</td><td><code>/app/session</code></td><td>First-party origin</td><td>Short-lived app token</td></tr>\n<tr><td>GET</td><td><code>/resorts</code></td><td>App token or <code>read</code> key</td><td>Mountain list with current summary and snow</td></tr>\n<tr><td>GET</td><td><code>/board?resorts=alpental,snoqualmie-west</code></td><td>App token or <code>read</code> key</td><td>Full board with lifts, waits, forecasts, and snow</td></tr>\n<tr><td>GET</td><td><code>/widget/summary?resorts=...</code></td><td>App token or <code>read</code> key</td><td>Compact card summary used by the landing page</td></tr>\n<tr><td>GET</td><td><code>/tracking/zones</code></td><td>App token or <code>read</code> key</td><td>Resort perimeters and lift-area geofences</td></tr>\n<tr><td>POST</td><td><code>/routing/recommend</code></td><td>App token or <code>read</code> key</td><td>Best reachable lift for a resort or from a lift, plus a goal</td></tr>\n<tr><td>POST</td><td><code>/observations/batch</code></td><td>App token or <code>ingest</code> key</td><td>Anonymous wait observations, up to 500 per batch</td></tr>\n<tr><td>POST</td><td><code>/app/presence</code></td><td>App token or <code>ingest</code> key</td><td>Anonymous app presence heartbeat</td></tr>\n<tr><td>POST</td><td><code>/contact</code></td><td>Public, rate limited</td><td>Contact message</td></tr>\n<tr><td>POST</td><td><code>/integrations/rfid-throughput</code></td><td>Resort RFID key</td><td>RFID throughput input</td></tr></tbody></table></div>\n<p>Gated routes return <code>401</code> with code <code>api_access_required</code> when no valid session, key, or staff token is present. API keys with the wrong scope get <code>403 api_scope_denied</code>; rate limits return <code>429 rate_limited</code>.</p>\n<h3 id=\"internal-docs-and-openapi\">Internal docs and OpenAPI<a class=\"heading-anchor\" href=\"#internal-docs-and-openapi\" aria-label=\"Link to Internal docs and OpenAPI\">#</a></h3>\n<p>This page and the OpenAPI 3.1 spec are served only from <code>GET /api/v1/admin/docs</code> to a super admin. They are not published on vrtiq.com. The old <code>/docs/</code>, <code>/openapi.json</code>, <code>/llms.txt</code>, and <code>/llms-full.txt</code> paths return 404.</p>\n<h3 id=\"limits-of-browser-lockdown\">Limits of browser lockdown<a class=\"heading-anchor\" href=\"#limits-of-browser-lockdown\" aria-label=\"Link to Limits of browser lockdown\">#</a></h3>\n<p>A first-party web app must send data to the browser to draw the screen. A determined person can still inspect their own browser traffic. The app-session gate stops casual scraping, open API use, and third-party clients. Strong per-user protection needs rider accounts and a paid access check, which this codebase does not have yet.</p>\n<h3 id=\"app-architecture\">App architecture<a class=\"heading-anchor\" href=\"#app-architecture\" aria-label=\"Link to App architecture\">#</a></h3>\n<p>The repository has three deployable parts:</p>\n<ul><li><strong>Landing site:</strong> static HTML, CSS, and small JavaScript files in <code>landing/</code>, published at <code>https://vrtiq.com</code>.</li>\n<li><strong>Web app:</strong> React and Vite source in <code>src/</code>, built into <code>/app/</code> for the landing domain and into <code>backend/dist/</code> for Render. It is an installable PWA with a service worker.</li>\n<li><strong>API:</strong> Express and SQLite or Turso code in <code>backend/</code>, served at <code>https://vrtiq.onrender.com</code> or from the same origin as the built app.</li></ul>\n<p>Native Android and iPhone shells in <code>android/</code> and <code>ios/</code> wrap the web app with Capacitor plugins for background location and barometer access. The repository documentation in <code>docs/</code> explains the code layout and content workflow.</p>\n<h2 id=\"accuracy-and-limits\">Accuracy and limits<a class=\"heading-anchor\" href=\"#accuracy-and-limits\" aria-label=\"Link to Accuracy and limits\">#</a></h2>\n<p>vrtIQ is an independent guide. It is not run by a ski resort and is not an official trail, lift, or avalanche report.</p>\n<ul><li>Wait times and forecasts are estimates. Conditions change faster than any model.</li>\n<li>Snow data depends on public weather services and can lag or be missing.</li>\n<li>Lift closures, safety holds, and trail openings are controlled by the resort. Always follow signs, patrol instructions, and lift operator directions.</li>\n<li>Offline data is a saved snapshot. Check its timestamp before relying on it.</li>\n<li>Phone motion detection is an inference, not a direct connection to the lift.</li></ul>\n<p>If a number looks wrong, use your eyes and ask a lift operator. Then send us a note through the <a href=\"https://vrtiq.com/contact.html\">contact page</a> so we can improve the model.</p>\n<h2 id=\"faq\">FAQ<a class=\"heading-anchor\" href=\"#faq\" aria-label=\"Link to FAQ\">#</a></h2>\n<h3 id=\"do-i-need-an-account\">Do I need an account?<a class=\"heading-anchor\" href=\"#do-i-need-an-account\" aria-label=\"Link to Do I need an account?\">#</a></h3>\n<p>No. The public app has no sign-up, and riders do not log in.</p>\n<h3 id=\"does-vrtiq-work-without-location\">Does vrtIQ work without location?<a class=\"heading-anchor\" href=\"#does-vrtiq-work-without-location\" aria-label=\"Link to Does vrtIQ work without location?\">#</a></h3>\n<p>Yes. Choose <strong>Browse without location</strong> and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions.</p>\n<h3 id=\"does-it-work-offline\">Does it work offline?<a class=\"heading-anchor\" href=\"#does-it-work-offline\" aria-label=\"Link to Does it work offline?\">#</a></h3>\n<p>Yes, within limits. The app saves the last board snapshot, marks it as offline, shows when it was saved, and queues wait reports for later. Voice cues work offline after the voice files are downloaded. Live conditions need a connection.</p>\n<h3 id=\"is-vrtiq-free\">Is vrtIQ free?<a class=\"heading-anchor\" href=\"#is-vrtiq-free\" aria-label=\"Link to Is vrtIQ free?\">#</a></h3>\n<p>Yes. It is free for riders, with no ads and no rider account.</p>\n<h3 id=\"which-mountains-are-covered\">Which mountains are covered?<a class=\"heading-anchor\" href=\"#which-mountains-are-covered\" aria-label=\"Link to Which mountains are covered?\">#</a></h3>\n<p>Coverage depends on the public mountain list on the board. New mountains are added over time. You can suggest one through the contact page.</p>\n<h3 id=\"where-can-i-get-help\">Where can I get help?<a class=\"heading-anchor\" href=\"#where-can-i-get-help\" aria-label=\"Link to Where can I get help?\">#</a></h3>\n<p>Use the <a href=\"https://vrtiq.com/contact.html\">contact page</a> for bug reports, data questions, and mountain requests. Mountain staff can sign in on the admin page.</p>",
+  "toc": [
+    {
+      "level": 2,
+      "id": "quick-start",
+      "label": "Quick start"
+    },
+    {
+      "level": 3,
+      "id": "use-it-in-a-browser",
+      "label": "Use it in a browser"
+    },
+    {
+      "level": 3,
+      "id": "install-it-on-your-phone",
+      "label": "Install it on your phone"
+    },
+    {
+      "level": 3,
+      "id": "try-it-without-a-phone",
+      "label": "Try it without a phone"
+    },
+    {
+      "level": 2,
+      "id": "using-the-app",
+      "label": "Using the app"
+    },
+    {
+      "level": 3,
+      "id": "at-a-glance",
+      "label": "At a glance"
+    },
+    {
+      "level": 3,
+      "id": "lift-times-and-controls",
+      "label": "Lift times and controls"
+    },
+    {
+      "level": 3,
+      "id": "goals-and-next-lift-routing",
+      "label": "Goals and next-lift routing"
+    },
+    {
+      "level": 3,
+      "id": "offline-mode",
+      "label": "Offline mode"
+    },
+    {
+      "level": 3,
+      "id": "battery-saver",
+      "label": "Battery saver"
+    },
+    {
+      "level": 2,
+      "id": "where-the-numbers-come-from",
+      "label": "Where the numbers come from"
+    },
+    {
+      "level": 3,
+      "id": "live-and-recent-waits",
+      "label": "Live and recent waits"
+    },
+    {
+      "level": 3,
+      "id": "forecasts-for-when-you-arrive",
+      "label": "Forecasts for when you arrive"
+    },
+    {
+      "level": 3,
+      "id": "snow-and-weather",
+      "label": "Snow and weather"
+    },
+    {
+      "level": 3,
+      "id": "phone-motion-on-a-chair",
+      "label": "Phone motion on a chair"
+    },
+    {
+      "level": 3,
+      "id": "data-modes-and-provenance",
+      "label": "Data modes and provenance"
+    },
+    {
+      "level": 2,
+      "id": "voice-cues-and-notifications",
+      "label": "Voice cues and notifications"
+    },
+    {
+      "level": 3,
+      "id": "neural-voices",
+      "label": "Neural voices"
+    },
+    {
+      "level": 3,
+      "id": "notifications",
+      "label": "Notifications"
+    },
+    {
+      "level": 3,
+      "id": "cue-rules",
+      "label": "Cue rules"
+    },
+    {
+      "level": 2,
+      "id": "privacy-and-data",
+      "label": "Privacy and data"
+    },
+    {
+      "level": 2,
+      "id": "mountain-staff",
+      "label": "Mountain staff"
+    },
+    {
+      "level": 2,
+      "id": "for-developers-and-approved-clients",
+      "label": "For developers and approved clients"
+    },
+    {
+      "level": 3,
+      "id": "locked-api",
+      "label": "Locked API"
+    },
+    {
+      "level": 3,
+      "id": "internal-docs-and-openapi",
+      "label": "Internal docs and OpenAPI"
+    },
+    {
+      "level": 3,
+      "id": "limits-of-browser-lockdown",
+      "label": "Limits of browser lockdown"
+    },
+    {
+      "level": 3,
+      "id": "app-architecture",
+      "label": "App architecture"
+    },
+    {
+      "level": 2,
+      "id": "accuracy-and-limits",
+      "label": "Accuracy and limits"
+    },
+    {
+      "level": 2,
+      "id": "faq",
+      "label": "FAQ"
+    },
+    {
+      "level": 3,
+      "id": "do-i-need-an-account",
+      "label": "Do I need an account?"
+    },
+    {
+      "level": 3,
+      "id": "does-vrtiq-work-without-location",
+      "label": "Does vrtIQ work without location?"
+    },
+    {
+      "level": 3,
+      "id": "does-it-work-offline",
+      "label": "Does it work offline?"
+    },
+    {
+      "level": 3,
+      "id": "is-vrtiq-free",
+      "label": "Is vrtIQ free?"
+    },
+    {
+      "level": 3,
+      "id": "which-mountains-are-covered",
+      "label": "Which mountains are covered?"
+    },
+    {
+      "level": 3,
+      "id": "where-can-i-get-help",
+      "label": "Where can I get help?"
+    }
+  ],
+  "faq": [
+    {
+      "question": "Do I need an account?",
+      "answer": "No. The public app has no sign-up, and riders do not log in."
+    },
+    {
+      "question": "Does vrtIQ work without location?",
+      "answer": "Yes. Choose Browse without location and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions."
+    },
+    {
+      "question": "Does it work offline?",
+      "answer": "Yes, within limits. The app saves the last board snapshot, marks it as offline, shows when it was saved, and queues wait reports for later. Voice cues work offline after the voice files are downloaded. Live conditions need a connection."
+    },
+    {
+      "question": "Is vrtIQ free?",
+      "answer": "Yes. It is free for riders, with no ads and no rider account."
+    },
+    {
+      "question": "Which mountains are covered?",
+      "answer": "Coverage depends on the public mountain list on the board. New mountains are added over time. You can suggest one through the contact page."
+    },
+    {
+      "question": "Where can I get help?",
+      "answer": "Use the contact page for bug reports, data questions, and mountain requests. Mountain staff can sign in on the admin page."
+    }
+  ],
+  "markdown": "# vrtIQ documentation\n\n> Internal guide to the vrtIQ app, wait forecasts, admin tools, and restricted API access for approved clients.\n\nUpdated: December 17, 2026\nVisibility: Internal. Super-admin access only. Do not publish.\n\nvrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.\n\nThis internal guide explains how the app works, where the numbers come from, and how approved clients get API access. It is visible only to signed-in super admins.\n\n## Quick start\n\n### Use it in a browser\n\nOpen [vrtiq.com/app](https://vrtiq.com/app/). No install and no sign-up are needed. On first open, choose **Use my location** or **Browse without location**. You can browse the full board without sharing location.\n\n### Install it on your phone\n\n- **iPhone:** open `vrtiq.com/app` in Safari, tap **Share**, then tap **Add to Home Screen**.\n- **Android:** open `vrtiq.com/app` in Chrome, then tap **Install** in the app or the browser install prompt.\n- **Native apps:** the Android and iPhone shells are built from the same code and add background lift timing and barometer access. Store release steps are covered in the repository's `STORE_GUIDE.md`.\n\nInstalled web apps open straight to **At a glance**, not the landing page.\n\n### Try it without a phone\n\nThe [landing page](https://vrtiq.com/#try) has a device lab. It runs the real app inside accurate phone frames for iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE. You can switch light and dark mode, test offline mode and battery saver, and reset the demo. Demo settings use separate in-memory storage and do not change your real app settings.\n\n## Using the app\n\n### At a glance\n\nAt a glance is the simple home screen. It shows:\n\n- The **best lift now**, with the wait predicted for when you reach the bottom.\n- Your **pinned lifts**, with large waits and current status.\n- The local time and any active offline or battery-saver notice.\n- One large button to **Lift times & controls**.\n\nAll small controls live on **Lift times**, so At a glance stays readable with gloves on.\n\n### Lift times and controls\n\nLift times holds the full board and every control:\n\n- **Mountains:** pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list.\n- **Goals:** choose **Balanced**, **Most vert**, **Blue runs**, or **Shortest lines** to change the best-lift recommendation.\n- **Lift cards:** see status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data.\n- **Pins and alerts:** pin lifts to show them at a glance and set threshold alerts.\n- **Voice cues and notifications:** turn on spoken next-lift cues and local notifications in the control cards.\n- **Location and background timing:** enable location, choose how to time waits, and open phone settings for background access.\n- **Install:** install the app or read manual install steps.\n\n### Goals and next-lift routing\n\nRecommendations only include lifts that are open and reachable from where you are.\n\n| Goal | What it looks for |\n| --- | --- |\n| Balanced | A mix of vertical pace, short wait, capacity, and ride efficiency |\n| Most vert | The most vertical feet per minute of wait plus ride time |\n| Blue runs | Blue-rated terrain with the best vertical pace |\n| Shortest lines | Open lifts with a projected arrival wait under five minutes |\n\nFrom a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain's connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.\n\n### Offline mode\n\nWhen the connection drops, or when you switch on **Offline mode** in the device lab:\n\n- The board uses the last saved snapshot for your selected mountains.\n- The offline label shows when the snapshot was saved.\n- A best-lift recommendation can still be picked from the saved board.\n- Voice cues still work if the neural voice files or a device voice are already available.\n- Wait reports wait on the phone and sync when the connection returns.\n\nA saved board is a snapshot, not live data. It cannot know about a closure that happened after it was cached.\n\n### Battery saver\n\nBattery saver starts when the battery drops below 20%. It can also be simulated in the device lab.\n\nIn battery saver, vrtIQ:\n\n- Stretches board refreshes and the anonymous presence heartbeat.\n- Stops automatic voice preloading and automatic cue preparation.\n- Pauses automatic upload of queued wait reports until the battery recovers or you take an action.\n\nLocation timing and background behavior also slow down on native phones.\n\n## Where the numbers come from\n\n### Live and recent waits\n\nA wait can be measured in two ways:\n\n- **Passive lift-zone timing:** with location permission, the app times how long it takes to move from the queue-entry area to the chair-load area.\n- **Rider reports:** a wait reported from the app, including manual reports in the native app.\n\nBoth become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, and whether it was saved offline. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.\n\n### Forecasts for when you arrive\n\nEach lift has a **displayed wait** (what is happening now) and a **predicted arrival wait** (what the model expects when you get to the bottom). Predictions blend:\n\n- Recent live waits, with older reports discounted.\n- Historical wait curves for that lift and day type.\n- Local time of day and resort demand.\n- Snow and weather effects, only when measured reports support them.\n- Downhill arrival surges and overflow when a nearby lift closes.\n- Optional RFID throughput when a mountain supplies it.\n\nConfidence falls when data is old, sparse, or conflicting. If a lift has no reliable data, the board says so rather than inventing precision.\n\n### Snow and weather\n\nSnow data comes from public sources:\n\n- **Open-Meteo** is the main source for current snow and forecast data.\n- **National Weather Service** is a fallback when Open-Meteo is unavailable or rate limited.\n- **NRCS SNOTEL** supplies nearby mountain snow data for base depth when available.\n\nEach resort shows new snow in the last 24 hours, base depth, surface conditions, wind, temperature, and a short forecast when data exists. Snow impact appears only when real wait reports at that mountain support it.\n\n### Phone motion on a chair\n\nWhile you are riding, the native app uses the phone barometer, or GPS elevation when a barometer is not available, to classify the chair as **moving** or **stopped**. A clear stop changes the lift's automatic status after a short delay. The operator's status is the base layer, and automatic status returns to it after 15 minutes without fresh rider signals.\n\nThe app sends only the derived state, source, and duration. Raw pressure and altitude readings stay on the phone.\n\n### Data modes and provenance\n\nLook for these labels on lift cards:\n\n- **Live:** backed by fresh measured wait data.\n- **Forecast:** estimated from recent and historical data.\n- **Operator or automatic status:** whether the lift is open, on hold, or closed.\n- **Saved board:** loaded from offline storage, with the saved time shown.\n- **Snow effect not measured yet:** no local evidence exists for a snow multiplier.\n\n## Voice cues and notifications\n\nVoice cues and next-lift notifications are off until you turn them on.\n\n### Neural voices\n\nThe built-in voices are **Heart** and **Michael**, part of the open-source Kokoro-82M model running on your device with ONNX Runtime. Cue text and audio stay on the phone. After the voice files are downloaded, cues work offline. Clips are cached so repeated cues play at once.\n\nThe voice loads after the first screen settles on a suitable connection. It does not load automatically on battery saver, Data Saver, cellular or slow connections, hidden pages, or the landing-page device demo. Tapping **Start voice cues** or **Test voice** still loads it on demand. You can choose a device voice as a fallback or as your main voice.\n\n### Notifications\n\nNext-lift notifications are created on the device. They need browser or system notification permission and work best when the app is installed. There is no push server.\n\n### Cue rules\n\nCues use the same reachable-lift rules as the board. After a ride, they name the next lift you can reach. If the best goal lift needs a connection, the cue tells you to take the first lift and names the final goal.\n\n## Privacy and data\n\n- **No rider account.** The public app does not ask for a name, email, contacts, photos, or payment details.\n- **No ads or third-party ad trackers.**\n- **Raw location stays on the phone.** GPS coordinates and GPS trails are not sent to the server or stored in the database.\n- **Anonymous app key.** The phone creates a random key. The server stores only a daily rotating hash to count app use and active riders.\n- **Zero-PII wait reports.** Personal fields are stripped before storage. An anonymized audit log records stripped field names, not values.\n- **Local settings.** Resorts, pins, theme, voice choice, notifications, cached board snapshots, cached clips, and the offline queue live on your device.\n\nThe full policy is on the [privacy page](https://vrtiq.com/privacy.html). In the app, the same policy is available from the footer.\n\n## Mountain staff\n\nMountain staff sign in at [vrtiq.com/app/admin](https://vrtiq.com/app/admin). Public riders never need an account.\n\n| Page | Who can use it | What it does |\n| --- | --- | --- |\n| Mountains & lifts | Managers, operators, viewers | Edit resort and lift details, status, map zones, geofences, next-lift connections, snow data, and RFID keys |\n| Analytics | Staff with the right access level | App use, prediction accuracy, live riders on a lift, chair motion, and flagged outliers |\n| Contact messages | Super admins | Read messages from the contact form |\n| Admin accounts | Super admins | Create managers, operators, and viewers, reset passwords, and issue API keys |\n| Docs & API | Super admins | Read this internal guide, the API spec, and manage approved API clients |\n\nSuper admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.\n\n## For developers and approved clients\n\n### Locked API\n\nThe API base is `https://vrtiq.onrender.com/api/v1`. It is not open to the public. Requests to data and ingest routes need one of these:\n\n- **First-party app session:** the web and native apps call `POST /app/session` from an allowed vrtiq.com, localhost, or Capacitor origin. The reply is a short-lived token sent as `X-Vrtiq-App-Token`.\n- **Approved API key:** a super admin creates a client under **Admin accounts → API access**. The key is shown once and stored only as a hash. Send it as `X-API-Key`.\n- **Staff session:** a signed-in staff bearer token works for data routes while using admin tools.\n\nEach API client has a plan, scopes (`read`, `ingest`), a rate limit, and an optional expiry. Revoke a key at any time in the admin area. A future paid plan can map to the same client records.\n\n| Method | Path | Access | Purpose |\n| --- | --- | --- | --- |\n| POST | `/app/session` | First-party origin | Short-lived app token |\n| GET | `/resorts` | App token or `read` key | Mountain list with current summary and snow |\n| GET | `/board?resorts=alpental,snoqualmie-west` | App token or `read` key | Full board with lifts, waits, forecasts, and snow |\n| GET | `/widget/summary?resorts=...` | App token or `read` key | Compact card summary used by the landing page |\n| GET | `/tracking/zones` | App token or `read` key | Resort perimeters and lift-area geofences |\n| POST | `/routing/recommend` | App token or `read` key | Best reachable lift for a resort or from a lift, plus a goal |\n| POST | `/observations/batch` | App token or `ingest` key | Anonymous wait observations, up to 500 per batch |\n| POST | `/app/presence` | App token or `ingest` key | Anonymous app presence heartbeat |\n| POST | `/contact` | Public, rate limited | Contact message |\n| POST | `/integrations/rfid-throughput` | Resort RFID key | RFID throughput input |\n\nGated routes return `401` with code `api_access_required` when no valid session, key, or staff token is present. API keys with the wrong scope get `403 api_scope_denied`; rate limits return `429 rate_limited`.\n\n### Internal docs and OpenAPI\n\nThis page and the OpenAPI 3.1 spec are served only from `GET /api/v1/admin/docs` to a super admin. They are not published on vrtiq.com. The old `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` paths return 404.\n\n### Limits of browser lockdown\n\nA first-party web app must send data to the browser to draw the screen. A determined person can still inspect their own browser traffic. The app-session gate stops casual scraping, open API use, and third-party clients. Strong per-user protection needs rider accounts and a paid access check, which this codebase does not have yet.\n\n### App architecture\n\nThe repository has three deployable parts:\n\n- **Landing site:** static HTML, CSS, and small JavaScript files in `landing/`, published at `https://vrtiq.com`.\n- **Web app:** React and Vite source in `src/`, built into `/app/` for the landing domain and into `backend/dist/` for Render. It is an installable PWA with a service worker.\n- **API:** Express and SQLite or Turso code in `backend/`, served at `https://vrtiq.onrender.com` or from the same origin as the built app.\n\nNative Android and iPhone shells in `android/` and `ios/` wrap the web app with Capacitor plugins for background location and barometer access. The repository documentation in `docs/` explains the code layout and content workflow.\n\n## Accuracy and limits\n\nvrtIQ is an independent guide. It is not run by a ski resort and is not an official trail, lift, or avalanche report.\n\n- Wait times and forecasts are estimates. Conditions change faster than any model.\n- Snow data depends on public weather services and can lag or be missing.\n- Lift closures, safety holds, and trail openings are controlled by the resort. Always follow signs, patrol instructions, and lift operator directions.\n- Offline data is a saved snapshot. Check its timestamp before relying on it.\n- Phone motion detection is an inference, not a direct connection to the lift.\n\nIf a number looks wrong, use your eyes and ask a lift operator. Then send us a note through the [contact page](https://vrtiq.com/contact.html) so we can improve the model.\n\n## FAQ\n\n### Do I need an account?\n\nNo. The public app has no sign-up, and riders do not log in.\n\n### Does vrtIQ work without location?\n\nYes. Choose **Browse without location** and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions.\n\n### Does it work offline?\n\nYes, within limits. The app saves the last board snapshot, marks it as offline, shows when it was saved, and queues wait reports for later. Voice cues work offline after the voice files are downloaded. Live conditions need a connection.\n\n### Is vrtIQ free?\n\nYes. It is free for riders, with no ads and no rider account.\n\n### Which mountains are covered?\n\nCoverage depends on the public mountain list on the board. New mountains are added over time. You can suggest one through the contact page.\n\n### Where can I get help?\n\nUse the [contact page](https://vrtiq.com/contact.html) for bug reports, data questions, and mountain requests. Mountain staff can sign in on the admin page.\n",
+  "openapi": {
+    "openapi": "3.1.0",
+    "info": {
+      "title": "vrtIQ Internal API",
+      "version": "2.1.0",
+      "summary": "Restricted lift wait, snow, routing, and tracking-zone data for vrtIQ.",
+      "description": "Private API description for super admins and approved clients. Data and ingest routes require a first-party app session token or an issued API key. Contact stays public and rate limited. Do not publish this spec.",
+      "contact": {
+        "name": "vrtIQ team",
+        "url": "https://vrtiq.com/contact.html"
+      }
+    },
+    "servers": [
+      {
+        "url": "https://vrtiq.onrender.com",
+        "description": "Production API and app origin"
+      }
+    ],
+    "tags": [
+      {
+        "name": "Session",
+        "description": "First-party app session tokens."
+      },
+      {
+        "name": "Board",
+        "description": "Resorts, lift waits, forecasts, and snow."
+      },
+      {
+        "name": "Routing",
+        "description": "Reachable next-lift recommendations."
+      },
+      {
+        "name": "Reporting",
+        "description": "Anonymous observations, presence, and signed RFID throughput."
+      },
+      {
+        "name": "Tracking",
+        "description": "Resort perimeters and lift-zone geofences."
+      },
+      {
+        "name": "Contact",
+        "description": "Contact form."
+      },
+      {
+        "name": "Admin",
+        "description": "Super-admin docs and API client management."
+      },
+      {
+        "name": "Health",
+        "description": "Service readiness."
+      }
+    ],
+    "paths": {
+      "/api/v1/app/session": {
+        "post": {
+          "tags": [
+            "Session"
+          ],
+          "operationId": "createAppSession",
+          "summary": "Issue a short-lived first-party app token",
+          "description": "Allowed only for vrtiq.com, vrtiq.onrender.com, localhost, and Capacitor origins. The token is sent as X-Vrtiq-App-Token on data and ingest routes.",
+          "security": [],
+          "responses": {
+            "200": {
+              "description": "App token and lifetime in seconds.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "token": {
+                        "type": "string"
+                      },
+                      "token_type": {
+                        "type": "string",
+                        "enum": [
+                          "app"
+                        ]
+                      },
+                      "expires_in": {
+                        "type": "integer"
+                      },
+                      "header": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "token",
+                      "token_type",
+                      "expires_in"
+                    ]
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Origin is not a first-party vrtIQ client.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "429": {
+              "description": "Too many session requests.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/resorts": {
+        "get": {
+          "tags": [
+            "Board"
+          ],
+          "operationId": "listResorts",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "List active mountains with current summary and snow",
+          "responses": {
+            "200": {
+              "description": "Active resorts and generation time.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "resorts": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ResortListItem"
+                        }
+                      },
+                      "generated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "resorts",
+                      "generated_at"
+                    ]
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/board": {
+        "get": {
+          "tags": [
+            "Board"
+          ],
+          "operationId": "getBoard",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Get the full lift board for one or more mountains",
+          "description": "Returns resort summaries, lift cards, live waits, arrival forecasts, snow, and operating status. With no resorts parameter, returns every active mountain. Closed lifts are never counted as a zero-minute wait.",
+          "parameters": [
+            {
+              "name": "resorts",
+              "in": "query",
+              "required": false,
+              "description": "Comma-separated resort IDs, for example alpental,snoqualmie-west. Alias: resort.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Board payload.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/BoardResponse"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/widget/summary": {
+        "get": {
+          "tags": [
+            "Board"
+          ],
+          "operationId": "getWidgetSummary",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Get compact resort cards for the landing page",
+          "parameters": [
+            {
+              "name": "resorts",
+              "in": "query",
+              "required": false,
+              "description": "Optional comma-separated resort IDs.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Compact summary cards.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "generated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "best_pick_resort_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "resorts": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/WidgetResort"
+                        }
+                      }
+                    },
+                    "required": [
+                      "generated_at",
+                      "best_pick_resort_id",
+                      "resorts"
+                    ]
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/tracking/zones": {
+        "get": {
+          "tags": [
+            "Tracking"
+          ],
+          "operationId": "getTrackingZones",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Get resort perimeters, lift-area geofences, and lift connections",
+          "responses": {
+            "200": {
+              "description": "Geofence data for passive lift timing.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "resorts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "lifts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "connections": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "generated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "resorts",
+                      "lifts",
+                      "connections"
+                    ]
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/routing/recommend": {
+        "post": {
+          "tags": [
+            "Routing"
+          ],
+          "operationId": "recommendRoute",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Recommend a reachable next lift for a goal",
+          "description": "Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Primary recommendation, rider distribution, and qualifying lifts.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RoutingResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Missing resort_id/from_lift_id or unknown goal.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/observations/batch": {
+        "post": {
+          "tags": [
+            "Reporting"
+          ],
+          "operationId": "submitObservationBatch",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Submit anonymous wait observations",
+          "description": "Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "observations"
+                  ],
+                  "properties": {
+                    "observations": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "items": {
+                        "$ref": "#/components/schemas/Observation"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Batch summary with accepted and rejected index lists.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "received": {
+                        "type": "integer"
+                      },
+                      "accepted": {
+                        "type": "integer"
+                      },
+                      "rejected": {
+                        "type": "integer"
+                      },
+                      "queue_observations_accepted": {
+                        "type": "integer"
+                      },
+                      "arrivals_accepted": {
+                        "type": "integer"
+                      },
+                      "accepted_indexes": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      },
+                      "rejected_indexes": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      },
+                      "rejected_details": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "duplicates_skipped": {
+                        "type": "integer"
+                      },
+                      "recalculated_lifts": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "observations must be a non-empty array.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "413": {
+              "description": "More than 500 observations in one batch.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/app/presence": {
+        "post": {
+          "tags": [
+            "Reporting"
+          ],
+          "operationId": "sendPresence",
+          "security": [
+            {
+              "AppToken": []
+            },
+            {
+              "ApiKey": []
+            }
+          ],
+          "summary": "Send an anonymous presence heartbeat",
+          "description": "The server stores a daily rotating HMAC hash of visitor_key, never the raw key. While riding, the phone may include derived chair motion (moving or stopped), its source, and its duration. Raw sensor readings are not accepted.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Presence recorded.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid visitor key, state, motion, resort, or lift.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/contact": {
+        "post": {
+          "tags": [
+            "Contact"
+          ],
+          "operationId": "sendContactMessage",
+          "summary": "Send a contact form message",
+          "security": [],
+          "description": "Saves the message for the vrtIQ team and forwards it by email when configured. Rate limited. The optional website field is a honeypot and should stay empty.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "Message received.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid name, email, or message.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "429": {
+              "description": "Too many messages.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/integrations/rfid-throughput": {
+        "post": {
+          "tags": [
+            "Reporting"
+          ],
+          "operationId": "submitRfidThroughput",
+          "summary": "Submit RFID scan throughput for a lift",
+          "description": "Requires the resort RFID API key in x-rfid-api-key or as a Bearer token. Converts scans_per_minute into a derived wait observation using the lift capacity.",
+          "parameters": [
+            {
+              "name": "x-rfid-api-key",
+              "in": "header",
+              "required": false,
+              "description": "Resort RFID API key. Authorization: Bearer <key> also works.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "lift_id",
+                    "scans_per_minute"
+                  ],
+                  "properties": {
+                    "lift_id": {
+                      "type": "string"
+                    },
+                    "resort_id": {
+                      "type": "string",
+                      "description": "Optional; must match the lift resort when present."
+                    },
+                    "scans_per_minute": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 100000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Derived wait and current lift state.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid lift, resort, or scans_per_minute.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "Integration not enabled or invalid API key.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Lift not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "500": {
+              "description": "Server error.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/admin/docs": {
+        "get": {
+          "tags": [
+            "Admin"
+          ],
+          "operationId": "getInternalDocs",
+          "summary": "Read internal docs and the OpenAPI spec (super admin only)",
+          "security": [
+            {
+              "BearerAuth": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Internal docs bundle.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "Authentication required.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Super admin access required.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/admin/api-keys": {
+        "get": {
+          "tags": [
+            "Admin"
+          ],
+          "operationId": "listApiKeys",
+          "summary": "List issued API clients (super admin only)",
+          "security": [
+            {
+              "BearerAuth": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "API clients with no secret material.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "tags": [
+            "Admin"
+          ],
+          "operationId": "createApiKey",
+          "summary": "Create a scoped API key (super admin only)",
+          "security": [
+            {
+              "BearerAuth": []
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "plan": {
+                      "type": "string",
+                      "enum": [
+                        "partner",
+                        "internal",
+                        "paid"
+                      ]
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "read",
+                          "ingest"
+                        ]
+                      }
+                    },
+                    "rate_limit_per_minute": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 600
+                    },
+                    "expires_in_days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3650
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "Client and one-time API key.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/health": {
+        "get": {
+          "tags": [
+            "Health"
+          ],
+          "operationId": "getHealth",
+          "summary": "Service and database summary",
+          "responses": {
+            "200": {
+              "description": "Service is up.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/health/ready": {
+        "get": {
+          "tags": [
+            "Health"
+          ],
+          "operationId": "getReadiness",
+          "summary": "Readiness check including the database",
+          "responses": {
+            "200": {
+              "description": "Service is ready.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Database is unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "components": {
+      "securitySchemes": {
+        "AppToken": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "X-Vrtiq-App-Token",
+          "description": "Short-lived token from POST /api/v1/app/session."
+        },
+        "ApiKey": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "X-API-Key",
+          "description": "Approved client key. Stored as a hash and revocable by a super admin."
+        },
+        "BearerAuth": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Staff login token for admin routes."
+        }
+      },
+      "schemas": {
+        "Error": {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        },
+        "Snow": {
+          "type": "object",
+          "properties": {
+            "recorded_date": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "new_snow_24h_inches": {
+              "type": "number"
+            },
+            "base_depth_inches": {
+              "type": "number"
+            },
+            "surface_condition": {
+              "type": "string"
+            },
+            "wind_mph": {
+              "type": "number"
+            },
+            "temperature_f": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "fetched_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "forecast": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "ResortSummary": {
+          "type": "object",
+          "properties": {
+            "avg_wait_minutes": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Average wait across open lifts only."
+            },
+            "avg_predicted_wait_minutes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "open_lifts_count": {
+              "type": "integer"
+            },
+            "total_lifts_count": {
+              "type": "integer"
+            },
+            "new_snow_24h_inches": {
+              "type": "number"
+            },
+            "base_depth_inches": {
+              "type": "number"
+            },
+            "wind_mph": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "avg_wait_minutes",
+            "open_lifts_count",
+            "total_lifts_count",
+            "new_snow_24h_inches"
+          ]
+        },
+        "ResortListItem": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "pass_tier": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "base_elevation_ft": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "summit_elevation_ft": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "summary": {
+              "$ref": "#/components/schemas/ResortSummary"
+            },
+            "snow": {
+              "$ref": "#/components/schemas/Snow"
+            },
+            "is_best_pick": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "summary"
+          ]
+        },
+        "WaitState": {
+          "type": "object",
+          "properties": {
+            "lift_id": {
+              "type": "string"
+            },
+            "displayed_wait_minutes": {
+              "type": "number"
+            },
+            "predicted_arrival_wait_minutes": {
+              "type": "number"
+            },
+            "data_mode": {
+              "type": "string"
+            },
+            "last_live_reading_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "confidence_score": {
+              "type": "number"
+            },
+            "provenance_label": {
+              "type": "string"
+            },
+            "updated_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updated_ago_minutes": {
+              "type": "integer"
+            },
+            "forecast": {
+              "type": "object",
+              "properties": {
+                "wait_minutes": {
+                  "type": "number"
+                },
+                "wait_without_snow_minutes": {
+                  "type": "number"
+                },
+                "snow_impact_minutes": {
+                  "type": "number"
+                },
+                "snow_multiplier": {
+                  "type": "number"
+                },
+                "snow_basis": {
+                  "type": "string",
+                  "enum": [
+                    "measured",
+                    "none"
+                  ]
+                },
+                "snow_samples": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "Lift": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "resort_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "lift_type": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed",
+                "hold",
+                "maintenance"
+              ]
+            },
+            "terrain_difficulty": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vertical_feet": {
+              "type": "number"
+            },
+            "ride_time_minutes": {
+              "type": "number"
+            },
+            "uphill_capacity_per_hour": {
+              "type": "number"
+            },
+            "state": {
+              "$ref": "#/components/schemas/WaitState"
+            }
+          },
+          "additionalProperties": true
+        },
+        "ResortBoard": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "pass_tier": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "local_hour": {
+              "type": "integer"
+            },
+            "day_type": {
+              "type": "string"
+            },
+            "is_best_pick": {
+              "type": "boolean"
+            },
+            "snow": {
+              "$ref": "#/components/schemas/Snow"
+            },
+            "summary": {
+              "$ref": "#/components/schemas/ResortSummary"
+            },
+            "lifts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Lift"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "summary",
+            "lifts"
+          ]
+        },
+        "BoardResponse": {
+          "type": "object",
+          "properties": {
+            "generated_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "best_pick_resort_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resorts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ResortBoard"
+              }
+            }
+          },
+          "required": [
+            "generated_at",
+            "best_pick_resort_id",
+            "resorts"
+          ]
+        },
+        "WidgetResort": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "avg_wait_minutes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "open_lifts_count": {
+              "type": "integer"
+            },
+            "total_lifts_count": {
+              "type": "integer"
+            },
+            "new_snow_24h_inches": {
+              "type": "number"
+            },
+            "best_lift": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "wait_minutes": {
+                  "type": "number"
+                },
+                "data_mode": {
+                  "type": "string"
+                }
+              }
+            },
+            "updated_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "open_lifts_count",
+            "total_lifts_count",
+            "new_snow_24h_inches"
+          ]
+        },
+        "RoutingRequest": {
+          "type": "object",
+          "properties": {
+            "resort_id": {
+              "type": "string",
+              "description": "Resort to route from. Required unless from_lift_id is present."
+            },
+            "from_lift_id": {
+              "type": "string",
+              "description": "Lift just ridden. Limits suggestions to reachable lifts."
+            },
+            "goal": {
+              "type": "string",
+              "enum": [
+                "balanced",
+                "most_vert",
+                "blue_runs",
+                "shortest_lines"
+              ],
+              "default": "balanced"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 1
+            },
+            "preview": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, returns a recommendation without saving rider counts."
+            }
+          }
+        },
+        "RoutingResponse": {
+          "type": "object",
+          "properties": {
+            "resort_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resort_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "from_lift": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": true
+            },
+            "accessible_lifts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "goal": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "persisted": {
+              "type": "boolean"
+            },
+            "preview": {
+              "type": "boolean"
+            },
+            "generated_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "window_minutes": {
+              "type": "integer"
+            },
+            "primary": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "lift_id": {
+                  "type": "string"
+                },
+                "lift_name": {
+                  "type": "string"
+                },
+                "resort_id": {
+                  "type": "string"
+                },
+                "resort_name": {
+                  "type": "string"
+                },
+                "predicted_arrival_wait_minutes": {
+                  "type": "number"
+                },
+                "displayed_wait_minutes": {
+                  "type": "number"
+                },
+                "effective_wait_minutes": {
+                  "type": "number"
+                },
+                "via_lift_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "via_lift_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "final_goal": {
+                  "type": "boolean"
+                },
+                "route": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            },
+            "distribution": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "qualifying_lifts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal",
+            "count",
+            "primary",
+            "message"
+          ]
+        },
+        "Observation": {
+          "type": "object",
+          "required": [
+            "lift_id",
+            "observed_at_utc",
+            "wait_seconds"
+          ],
+          "properties": {
+            "lift_id": {
+              "type": "string"
+            },
+            "observed_at_utc": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "wait_seconds": {
+              "type": "integer",
+              "minimum": 15,
+              "maximum": 7200
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "passive_geofence"
+              ],
+              "default": "passive_geofence"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "queue_wait",
+                "downhill_arrival"
+              ],
+              "default": "queue_wait"
+            },
+            "is_offline_backfill": {
+              "type": "boolean",
+              "default": false
+            },
+            "client_observation_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,80}$"
+            }
+          }
+        },
+        "PresenceRequest": {
+          "type": "object",
+          "required": [
+            "visitor_key"
+          ],
+          "properties": {
+            "visitor_key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "description": "Random anonymous key generated on the device."
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "browsing",
+                "in_resort",
+                "in_queue",
+                "riding",
+                "skiing"
+              ],
+              "default": "browsing"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "location",
+                "fallback",
+                "browser"
+              ],
+              "default": "browser"
+            },
+            "resort_id": {
+              "type": "string"
+            },
+            "lift_id": {
+              "type": "string",
+              "description": "Required for in_queue and riding."
+            },
+            "wait_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7200
+            },
+            "queue_entered_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "loaded_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "motion_state": {
+              "type": "string",
+              "enum": [
+                "moving",
+                "stopped"
+              ]
+            },
+            "motion_source": {
+              "type": "string",
+              "enum": [
+                "barometer",
+                "gps"
+              ]
+            },
+            "motion_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7200
+            }
+          }
+        },
+        "ContactRequest": {
+          "type": "object",
+          "required": [
+            "name",
+            "email",
+            "message"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "email": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "website": {
+              "type": "string",
+              "description": "Honeypot field. Leave empty."
+            }
+          }
+        }
+      }
+    }
+  },
+  "generated_at": "2026-12-17T21:18:06.676Z"
+}

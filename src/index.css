@@ -126,6 +126,122 @@
   display: none;
 }
 
+/* Internal super-admin docs page */
+.admin-docs {
+  color: rgb(var(--muted));
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
+.admin-docs h1 {
+  margin: 0 0 0.75rem;
+  color: rgb(var(--ink));
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.admin-docs h2 {
+  margin: 2rem 0 0.6rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(var(--line));
+  color: rgb(var(--ink));
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.admin-docs h3 {
+  margin: 1.4rem 0 0.4rem;
+  color: rgb(var(--ink));
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.admin-docs p,
+.admin-docs ul,
+.admin-docs ol,
+.admin-docs pre,
+.admin-docs .table-scroll {
+  margin: 0.65rem 0;
+}
+
+.admin-docs ul,
+.admin-docs ol {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.admin-docs ol {
+  list-style: decimal;
+}
+
+.admin-docs li {
+  margin: 0.25rem 0;
+}
+
+.admin-docs a {
+  color: rgb(var(--skytext));
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.admin-docs code {
+  border-radius: 0.35rem;
+  background: rgb(var(--canvas));
+  padding: 0.1rem 0.3rem;
+  color: rgb(var(--ink));
+  font-size: 0.82em;
+}
+
+.admin-docs pre {
+  overflow-x: auto;
+  border: 1px solid rgb(var(--line));
+  border-radius: 0.75rem;
+  background: rgb(var(--canvas));
+  padding: 0.75rem;
+}
+
+.admin-docs pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.admin-docs .table-scroll {
+  overflow-x: auto;
+  border: 1px solid rgb(var(--line));
+  border-radius: 0.75rem;
+}
+
+.admin-docs table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.admin-docs th,
+.admin-docs td {
+  border-bottom: 1px solid rgb(var(--line));
+  padding: 0.5rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-docs th {
+  background: rgb(var(--canvas));
+  color: rgb(var(--ink));
+  font-weight: 700;
+}
+
+.admin-docs .heading-anchor {
+  margin-left: 0.35rem;
+  color: rgb(var(--muted));
+  text-decoration: none;
+  opacity: 0.55;
+}
+
 /* Thin scrollbars for horizontal chart and table areas */
 .overflow-x-auto::-webkit-scrollbar {
   height: 8px;

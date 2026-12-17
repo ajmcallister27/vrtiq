@@ -1,4 +1,4 @@
-// Browser and file checks for the blog, docs page, and SEO / agent files.
+// Browser and file checks for the blog, local guides, retired docs, and SEO files.
 // The landing server is provided by tests/e2e/landing.spec.js helpers? No:
 // this file starts its own static server so it can run alone or in the suite.
 import { test, expect } from '@playwright/test';
@@ -80,13 +80,16 @@ test('blog index and articles are clean, static, and linked only from landing an
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
   // Landing page: a blog teaser in the page body and a footer link, no header link.
+  await page.route('**/api/v1/app/session', (route) => route.fulfill({ json: { token: 'test-app-token', expires_in: 1800 } }));
   await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: { generated_at: new Date().toISOString(), best_pick_resort_id: 'alpental', resorts: [] } }));
   await page.goto(`${baseUrl}/`);
   await expect(page.getByTestId('landing-blog-teaser')).toBeVisible();
   await expect(page.getByTestId('landing-blog-card')).toHaveCount(3);
   await expect(page.locator('header a[href="/blog/"]')).toHaveCount(0);
   await expect(page.locator('footer a[href="/blog/"]')).toHaveCount(1);
-  await expect(page.locator('footer a[href="/docs/"]')).toHaveCount(1);
+  await expect(page.locator('footer a[href="/docs/"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/alpental-lift-wait-times.html"]').first()).toBeVisible();
+  await expect(page.locator('a[href="/summit-at-snoqualmie-lift-wait-times.html"]').first()).toBeVisible();
   await expect(page.getByTestId('landing-blog-card').first().locator('a').first()).toHaveAttribute('href', /\/blog\/.+\//);
 
   // Blog index.
@@ -126,36 +129,53 @@ test('blog index and articles are clean, static, and linked only from landing an
   expect(bodyText).not.toContain('](');
 });
 
-test('docs page renders Markdown, contents, FAQ schema, and agent links', async ({ page }) => {
-  await page.goto(`${baseUrl}/docs/`);
-  await expect(page.getByTestId('docs-page')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('vrtIQ documentation');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://vrtiq.com/docs/');
-  await expect(page.locator('link[rel="alternate"][type="text/markdown"]')).toHaveAttribute('href', 'https://vrtiq.com/docs/index.md');
-  await expect(page.locator('.doc-sidebar .doc-toc a').first()).toBeVisible();
+test('local guide pages render with FAQ schema and retired docs return 404', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await page.goto(`${baseUrl}/alpental-lift-wait-times.html`);
+  await expect(page.getByTestId('local-guide-page')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Alpental lift wait times');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://vrtiq.com/alpental-lift-wait-times.html');
   await expect(page.locator('.doc-body table').first()).toBeVisible();
   await expect(page.locator('.doc-body h2#faq')).toBeVisible();
-  await expect(page.locator('.doc-agent-box a[href="/openapi.json"]')).toBeVisible();
-  // The docs body does not link to the blog; only the shared footer does.
+  await expect(page.locator('.local-guide-cta a')).toHaveAttribute('href', '/app/');
+  await expect(page.locator('main a[href="/summit-at-snoqualmie-lift-wait-times.html"]')).toHaveCount(1);
+  // Guides do not link to the blog; only the shared footer does.
   await expect(page.locator('main a[href^="/blog"]')).toHaveCount(0);
   await expect(page.locator('footer a[href="/blog/"]')).toHaveCount(1);
-  expect(await jsonLdTypes(page)).toEqual(expect.arrayContaining(['Organization', 'WebSite', 'WebPage', 'TechArticle', 'FAQPage', 'BreadcrumbList']));
-  const markdown = await (await page.request.get(`${baseUrl}/docs/index.md`)).text();
-  expect(markdown).toContain('# vrtIQ documentation');
-  expect(markdown).toContain('## Quick start');
+  await expect(page.locator('footer a[href="/docs/"]')).toHaveCount(0);
+  expect(await jsonLdTypes(page)).toEqual(expect.arrayContaining(['Organization', 'WebSite', 'WebPage', 'FAQPage', 'BreadcrumbList']));
+
+  await page.goto(`${baseUrl}/summit-at-snoqualmie-lift-wait-times.html`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Summit at Snoqualmie');
+  await expect(page.locator('main a[href="/alpental-lift-wait-times.html"]')).toHaveCount(1);
+  await expect(page.locator('.local-guide-cta a')).toHaveAttribute('href', '/app/');
+
+  for (const retired of ['/docs/', '/docs/index.md', '/openapi.json', '/llms.txt', '/llms-full.txt']) {
+    const response = await page.goto(`${baseUrl}${retired}`);
+    expect(response.status(), retired).toBe(404);
+    await expect(page.getByTestId('not-found-page')).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  }
+  expect(pageErrors).toEqual([]);
 });
 
-test('SEO and agent files are valid and complete', async ({ request }) => {
+test('SEO files are valid, private files are gone, and local guides are indexed', async ({ request }) => {
   const robots = await (await request.get(`${baseUrl}/robots.txt`)).text();
   expect(robots).toContain('Sitemap: https://vrtiq.com/sitemap.xml');
   expect(robots).toContain('User-agent: GPTBot');
+  expect(robots).toContain('Disallow: /api/');
+  expect(robots).toContain('Disallow: /docs');
+  expect(robots).toContain('Disallow: /openapi.json');
   expect(robots).toContain('Disallow: /app/admin');
 
   const sitemap = await (await request.get(`${baseUrl}/sitemap.xml`)).text();
   for (const url of [
     'https://vrtiq.com/',
     'https://vrtiq.com/app/',
-    'https://vrtiq.com/docs/',
+    'https://vrtiq.com/alpental-lift-wait-times.html',
+    'https://vrtiq.com/summit-at-snoqualmie-lift-wait-times.html',
     'https://vrtiq.com/blog/',
     'https://vrtiq.com/blog/cost-of-a-lift-line/',
     'https://vrtiq.com/privacy.html',
@@ -163,31 +183,20 @@ test('SEO and agent files are valid and complete', async ({ request }) => {
   ]) {
     expect(sitemap).toContain(`<loc>${url}</loc>`);
   }
+  expect(sitemap).not.toContain('/docs/');
   expect(sitemap).not.toContain('/app/admin');
+  expect(sitemap).not.toContain('/openapi.json');
+  expect(sitemap).not.toContain('/llms');
 
   const feed = await (await request.get(`${baseUrl}/feed.xml`)).text();
   expect(feed).toContain('<rss version="2.0"');
   expect((feed.match(/<item>/g) || []).length).toBe(5);
   expect(feed).toContain('https://vrtiq.com/feed.xml');
 
-  const spec = await (await request.get(`${baseUrl}/openapi.json`)).json();
-  expect(spec.openapi).toBe('3.1.0');
-  for (const route of ['/api/v1/board', '/api/v1/routing/recommend', '/api/v1/observations/batch', '/api/v1/app/presence', '/api/v1/contact']) {
-    expect(spec.paths[route]).toBeTruthy();
+  for (const retired of ['/docs/', '/openapi.json', '/llms.txt', '/llms-full.txt']) {
+    const response = await request.get(`${baseUrl}${retired}`);
+    expect(response.status(), retired).toBe(404);
   }
-  expect(spec.components.schemas.BoardResponse).toBeTruthy();
-
-  const llms = await (await request.get(`${baseUrl}/llms.txt`)).text();
-  expect(llms).toContain('https://vrtiq.com/docs/');
-  expect(llms).toContain('https://vrtiq.com/docs/index.md');
-  expect(llms).toContain('https://vrtiq.com/blog/');
-  expect(llms).toContain('https://vrtiq.com/openapi.json');
-  expect(llms).toContain('https://vrtiq.com/feed.xml');
-
-  const llmsFull = await (await request.get(`${baseUrl}/llms-full.txt`)).text();
-  expect(llmsFull).toContain('# vrtIQ documentation');
-  expect(llmsFull).toContain('## Why lift lines move in waves');
-  expect(llmsFull.length).toBeGreaterThan(10000);
 
   const markdown = await (await request.get(`${baseUrl}/blog/when-a-chairlift-stops/index.md`)).text();
   expect(markdown).toContain('# What a phone can tell you when a chairlift stops');
@@ -209,7 +218,7 @@ test('unknown paths return a real noindex 404 page and key pages fit phones', as
   await expect(page.locator('main a[href^="/blog"]')).toHaveCount(0);
   await expect(page.locator('footer a[href="/blog/"]')).toHaveCount(1);
 
-  for (const url of ['/blog/', '/blog/ski-day-no-signal/', '/docs/']) {
+  for (const url of ['/blog/', '/blog/ski-day-no-signal/', '/alpental-lift-wait-times.html', '/summit-at-snoqualmie-lift-wait-times.html']) {
     await page.goto(`${baseUrl}${url}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `horizontal overflow on ${url}`).toBeLessThanOrEqual(1);
@@ -219,11 +228,5 @@ test('unknown paths return a real noindex 404 page and key pages fit phones', as
     expect(description.length).toBeGreaterThan(50);
     expect(description.length).toBeLessThanOrEqual(170);
   }
-
-  // The docs mobile contents block opens and links to a section.
-  await page.goto(`${baseUrl}/docs/`);
-  await page.locator('.doc-toc-mobile summary').click();
-  await page.locator('.doc-toc-mobile a[href="#quick-start"]').click();
-  await expect(page).toHaveURL(/#quick-start$/);
   await context.close();
 });

@@ -2,14 +2,14 @@
 // Content build for vrtIQ.
 //
 // Source files:
-//   content/docs.md          -> landing/docs/index.html + landing/docs/index.md
+//   content/docs.md          -> backend/private/docs.json (super-admin only)
 //   content/blog/*.md        -> landing/blog/<slug>/index.html + index.md
 //
 // Generated support files:
 //   landing/blog/index.html + index.md
-//   landing/sitemap.xml, robots.txt, feed.xml
-//   landing/llms.txt, llms-full.txt, openapi.json
-//   landing/404.html
+//   landing/alpental-lift-wait-times.html, summit-at-snoqualmie-lift-wait-times.html
+//   landing/sitemap.xml, robots.txt, feed.xml, 404.html
+// Never publish docs.json, the OpenAPI spec, or llms files on the public site.
 //
 // The script has no dependencies. Run it with `npm run build:content` or as
 // part of `npm run build:landing`. Every function is small and named so the
@@ -23,6 +23,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONTENT_DIR = path.join(ROOT, 'content');
 const BLOG_CONTENT_DIR = path.join(CONTENT_DIR, 'blog');
 const LANDING_DIR = path.join(ROOT, 'landing');
+const BACKEND_PRIVATE_DIR = path.join(ROOT, 'backend', 'private');
 
 const SITE_ORIGIN = 'https://vrtiq.com';
 const SITE_NAME = 'vrtIQ';
@@ -534,7 +535,6 @@ function renderFooter() {
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="/app/">Open the app</a>
-          <a href="/docs/">Docs</a>
           <a href="/blog/">Blog</a>
           <a href="/privacy.html">Privacy</a>
           <a href="/app/admin">Mountain staff</a>
@@ -554,7 +554,6 @@ function renderHeader() {
         </a>
         <nav class="content-nav" aria-label="Site">
           <a href="/">Home</a>
-          <a href="/docs/">Docs</a>
           <a class="btn btn-small btn-primary" href="/app/">Open the app</a>
         </nav>
       </div>
@@ -855,66 +854,187 @@ ${related.map((item) => renderPostCard(item, 'h3')).join('\n')}
 }
 
 // ---------------------------------------------------------------------------
-// 6. Documentation page
+// 6. Private documentation bundle and local guide pages
 // ---------------------------------------------------------------------------
 
-function renderTocList(toc) {
-  return toc.map((item) => `<li class="toc-level-${item.level}"><a href="#${item.id}">${escapeHtml(item.label)}</a></li>`).join('\n');
-}
-
-function buildDocsPage(docs) {
-  const pageUrl = `${SITE_ORIGIN}/docs/`;
-  const seoTitle = 'vrtIQ documentation — app guide and public API | vrtIQ';
+function buildPrivateDocs(docs) {
   const rendered = renderMarkdown(docs.body);
   const faq = extractFaq(docs.body);
-  const topToc = rendered.toc.filter((item) => item.level === 2);
+  const markdown = [
+    '# ' + docs.title,
+    '',
+    '> ' + docs.description,
+    '',
+    'Updated: ' + formatDate(docs.updated, 'long'),
+    'Visibility: Internal. Super-admin access only. Do not publish.',
+    '',
+    docs.body,
+    '',
+  ].join('\n');
 
+  return {
+    title: docs.title,
+    description: docs.description,
+    updated: docs.updated,
+    visibility: 'internal',
+    html: '<h1>' + escapeHtml(docs.title) + '</h1>\n' + rendered.html,
+    toc: rendered.toc,
+    faq,
+    markdown,
+    openapi: JSON.parse(buildOpenApi()),
+    generated_at: new Date().toISOString(),
+  };
+}
+
+// Marketing focuses on Alpental and Summit at Snoqualmie-West first. These
+// static guides add local search coverage without exposing live API data.
+const LOCAL_GUIDE_PAGES = [
+  {
+    file: 'alpental-lift-wait-times.html',
+    path: '/alpental-lift-wait-times.html',
+    seoTitle: 'Alpental lift wait times and snow guide | vrtIQ',
+    description: 'Plan a better Alpental ski day. See which chairs to check, how to read lift waits and snow, and when to move to the next lift.',
+    updated: '2026-12-17',
+    eyebrow: 'Local guide · Alpental',
+    title: 'Alpental lift wait times without the guesswork',
+    lede: 'Alpental packs steep terrain and a busy base area into a small footprint. A few minutes of planning at the car or the top of the chair can save a long wait.',
+    cta: 'Open the live Alpental board',
+    appHref: '/app/',
+    body: [
+      'Alpental sits at Snoqualmie Pass with five chairs: Armstrong Express, Chair 2 (Edelweiss), International, Sessel, and St. Bernard. Lift status, snow, and waits can change fast, so check the board before you commit to a base area.',
+      '',
+      '## What to check before you ride',
+      '',
+      '- **Open chairs:** confirm which lifts are running, on hold, or closed before you ski down.',
+      '- **Wait now vs. arrival wait:** the wait at the bottom is not the wait you will meet. A forecast for when you arrive is more useful on a busy morning.',
+      '- **Snow and wind:** new snow brings people up. Wind can put exposed chairs on hold.',
+      '- **Flat exits:** International ends in a long flat cat-track. Snowboarders may need to skate or unstrap. The app shows this note on the lift card.',
+      '- **Your next chair:** after a run, the best next lift is one you can actually reach through open connections.',
+      '',
+      '## The chairs at Alpental',
+      '',
+      '| Chair | Type | Why it matters |',
+      '| --- | --- | --- |',
+      '| Armstrong Express | High-speed quad | The main upper-mountain workhorse on busy days |',
+      '| Chair 2 (Edelweiss) | Fixed grip | A quieter step up when the main line grows |',
+      '| International | Fixed grip | Steep terrain, with a flat cat-track exit |',
+      '| Sessel | High-speed quad | Check status before planning a lap here |',
+      '| St. Bernard | Surface lift | A short beginner option near the base |',
+      '',
+      '## A simple Alpental plan',
+      '',
+      '1. Check the live board before you leave the lot.',
+      '2. Pick the goal that fits the day: balanced, most vert, blue runs, or shortest lines.',
+      '3. If the main base line is long, look at the next reachable chair instead of waiting.',
+      '4. Recheck after lunch. Crowds move in waves, and a line that was 20 minutes at 10 a.m. can be gone by 1 p.m.',
+      '',
+      '## FAQ',
+      '',
+      '### Does vrtIQ show live lift waits at Alpental?',
+      '',
+      'vrtIQ shows measured waits when rider reports are available and labels forecasts as forecasts. It never treats a closed lift as a zero-minute wait.',
+      '',
+      '### Do I need an account to check Alpental waits?',
+      '',
+      'No. The rider app has no sign-up and no ads. Open vrtiq.com/app in a browser or install it on your phone.',
+      '',
+      '### Is vrtIQ an official Alpental or Summit at Snoqualmie service?',
+      '',
+      'No. vrtIQ is an independent guide. Always follow resort signs, patrol instructions, and lift operator directions.',
+      '',
+      '### Where can I see the other local guide?',
+      '',
+      'Read the [Summit at Snoqualmie lift wait guide](/summit-at-snoqualmie-lift-wait-times.html).',
+    ].join('\n'),
+  },
+  {
+    file: 'summit-at-snoqualmie-lift-wait-times.html',
+    path: '/summit-at-snoqualmie-lift-wait-times.html',
+    seoTitle: 'Summit at Snoqualmie lift wait times | vrtIQ',
+    description: 'Plan a Summit at Snoqualmie ski day at West. See lifts to watch, how to read waits and snow, and when to cross to Central.',
+    updated: '2026-12-17',
+    eyebrow: 'Local guide · Summit at Snoqualmie-West',
+    title: 'Summit at Snoqualmie lift wait times, West first',
+    lede: 'Summit at Snoqualmie-West has a compact set of chairs and an easy crossover to Central. Know which line to check before you pick a base.',
+    cta: 'Open the live Summit at Snoqualmie board',
+    appHref: '/app/',
+    body: [
+      'Our first local guides cover Alpental and Summit at Snoqualmie-West. The West area includes Dodge Ridge, Julie\'s, Wildside, Pacific Crest, and Little Thunder. Each chair serves a different part of the hill, and the Wildside crossover can connect you to Central when it is open.',
+      '',
+      '## What to check before you ride',
+      '',
+      '- **Open chairs and status:** confirm what is running and what is on hold before you leave the lot.',
+      '- **Wait and arrival forecast:** compare the wait now with the wait predicted for when you reach the bottom.',
+      '- **New snow and wind:** fresh snow pulls a crowd, and wind can close exposed lifts.',
+      '- **Connections:** from Wildside, the app only suggests Central lifts when the crossover is open.',
+      '- **Flat exits:** Wildside has a narrow uphill traverse at the top. Snowboarders may need to unstrap.',
+      '',
+      '## The chairs at Summit at Snoqualmie-West',
+      '',
+      '| Chair | Type | Why it matters |',
+      '| --- | --- | --- |',
+      '| Dodge Ridge | High-speed quad | A fast lap and a good first check in the morning |',
+      '| Julie\'s | High-speed quad | A central West chair with a wide spread of terrain |',
+      '| Wildside | Fixed grip | Gateway to the West-to-Central crossover when open |',
+      '| Pacific Crest | High-speed quad | A long West lap with strong snow exposure |',
+      '| Little Thunder | Surface lift | A short beginner area near the base |',
+      '',
+      '## A simple West plan',
+      '',
+      '1. Check the live board before you park. Compare West and Alpental if you have not chosen an area.',
+      '2. Look at wait plus ride time, not wait alone. A longer chair can still be the faster route.',
+      '3. If Wildside is crowded and you want Central, check that the crossover is open first.',
+      '4. After lunch, recheck the board. Lines often shorten as morning riders leave.',
+      '',
+      '## FAQ',
+      '',
+      '### Does vrtIQ cover Summit at Snoqualmie-West?',
+      '',
+      'Yes. vrtIQ shows Summit at Snoqualmie-West and Alpental first, with lift waits, forecasts, snow, status, and reachable next-lift routing.',
+      '',
+      '### Can vrtIQ suggest Central lifts from West?',
+      '',
+      'Only when the Wildside crossover is open. If the connection is closed, the app keeps suggestions within West.',
+      '',
+      '### Do I need an account or a pass?',
+      '',
+      'No. vrtIQ is free and pass-agnostic. Riders never need an account.',
+      '',
+      '### Where can I see the Alpental guide?',
+      '',
+      'Read the [Alpental lift wait guide](/alpental-lift-wait-times.html).',
+    ].join('\n'),
+  },
+];
+
+function buildLocalGuidePage(guide) {
+  const pageUrl = absoluteUrl(guide.path);
+  const rendered = renderMarkdown(guide.body);
+  const faq = extractFaq(guide.body);
   const jsonLd = [
     ORGANIZATION_NODE,
     WEBSITE_NODE,
     {
       '@type': 'WebPage',
-      '@id': `${pageUrl}#webpage`,
+      '@id': pageUrl + '#webpage',
       url: pageUrl,
-      name: docs.title,
-      description: docs.description,
-      isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
-      about: { '@id': `${SITE_ORIGIN}/#app` },
-      dateModified: docs.updated,
+      name: guide.title,
+      description: guide.description,
+      isPartOf: { '@id': SITE_ORIGIN + '/#website' },
+      about: { '@id': SITE_ORIGIN + '/#app' },
+      dateModified: guide.updated,
       inLanguage: 'en',
-      breadcrumb: { '@id': `${pageUrl}#breadcrumb` },
-    },
-    {
-      '@type': 'TechArticle',
-      '@id': `${pageUrl}#article`,
-      headline: docs.title,
-      description: docs.description,
-      url: pageUrl,
-      mainEntityOfPage: { '@id': `${pageUrl}#webpage` },
-      dateModified: docs.updated,
-      author: { '@type': 'Organization', name: AUTHOR_NAME, url: `${SITE_ORIGIN}/` },
-      publisher: { '@id': `${SITE_ORIGIN}/#organization` },
-      about: { '@id': `${SITE_ORIGIN}/#app` },
-      proficiencyLevel: 'Beginner',
-      audience: [
-        { '@type': 'Audience', audienceType: 'Skiers and snowboarders using vrtIQ' },
-        { '@type': 'Audience', audienceType: 'Mountain staff' },
-        { '@type': 'Audience', audienceType: 'Developers and AI agents' },
-      ],
-      wordCount: docs.wordCount,
-      inLanguage: 'en',
-      isAccessibleForFree: true,
+      breadcrumb: { '@id': pageUrl + '#breadcrumb' },
     },
     breadcrumbNode([
       { name: 'Home', path: '/' },
-      { name: 'Docs', path: '/docs/' },
+      { name: guide.title, path: guide.path },
     ], pageUrl),
   ];
-
   if (faq.length > 0) {
     jsonLd.push({
       '@type': 'FAQPage',
-      '@id': `${pageUrl}#faq`,
+      '@id': pageUrl + '#faq',
       mainEntity: faq.map((item) => ({
         '@type': 'Question',
         name: item.question,
@@ -922,78 +1042,32 @@ function buildDocsPage(docs) {
       })),
     });
   }
-
   const head = renderHead({
-    seoTitle,
-    description: docs.description,
-    canonicalPath: '/docs/',
-    markdownPath: '/docs/index.md',
-    modifiedTime: docs.updated,
+    seoTitle: guide.seoTitle,
+    description: guide.description,
+    canonicalPath: guide.path,
+    modifiedTime: guide.updated,
     jsonLd,
   });
-
-  const body = `    <main id="main">
-      <header class="doc-header">
-        <div class="container">
-          ${renderBreadcrumbs([{ name: 'Home', path: '/' }, { name: 'Docs' }])}
-          <p class="eyebrow">Documentation</p>
-          <h1>${escapeHtml(docs.title)}</h1>
-          <p class="doc-lede">${escapeHtml(docs.description)}</p>
-          <p class="doc-meta">
-            Updated <time datetime="${escapeHtml(docs.updated)}">${escapeHtml(formatDate(docs.updated, 'long'))}</time>
-            <span aria-hidden="true">·</span> ${docs.minutes} min read
-            <span aria-hidden="true">·</span> <a href="/docs/index.md">Markdown version</a>
-            <span aria-hidden="true">·</span> <a href="/openapi.json">OpenAPI spec</a>
-          </p>
-        </div>
-      </header>
-
-      <div class="container doc-layout">
-        <aside class="doc-sidebar">
-          <nav class="doc-toc" aria-label="On this page">
-            <p class="doc-toc-title">On this page</p>
-            <ol>
-${renderTocList(rendered.toc)}
-            </ol>
-          </nav>
-          <div class="doc-agent-box">
-            <strong>For agents and developers</strong>
-            <p>Read this page as Markdown, fetch the API spec, or use the site map for AI tools.</p>
-            <a href="/docs/index.md">docs/index.md</a>
-            <a href="/openapi.json">openapi.json</a>
-            <a href="/llms.txt">llms.txt</a>
-          </div>
-        </aside>
-
-        <div class="doc-main">
-          <details class="doc-toc-mobile">
-            <summary>On this page</summary>
-            <ol>
-${renderTocList(topToc)}
-            </ol>
-          </details>
-          <article class="doc-body">
-${rendered.html}
-          </article>
-        </div>
-      </div>
-    </main>`;
-
-  const markdown = [
-    `# ${docs.title}`,
-    '',
-    `> ${docs.description}`,
-    '',
-    `Canonical: ${pageUrl}`,
-    `Updated: ${formatDate(docs.updated, 'long')}`,
-    `OpenAPI: ${SITE_ORIGIN}/openapi.json`,
-    '',
-    docs.body,
-    '',
+  const body = [
+    '    <main id="main">',
+    '      <header class="doc-header">',
+    '        <div class="container">',
+    '          ' + renderBreadcrumbs([{ name: 'Home', path: '/' }, { name: guide.seoTitle.split(' | ')[0] }]),
+    '          <p class="eyebrow">' + escapeHtml(guide.eyebrow) + '</p>',
+    '          <h1>' + escapeHtml(guide.title) + '</h1>',
+    '          <p class="doc-lede">' + escapeHtml(guide.lede) + '</p>',
+    '        </div>',
+    '      </header>',
+    '      <div class="container">',
+    '        <article class="doc-body local-guide-body">',
+    rendered.html,
+    '          <p class="local-guide-cta"><a class="btn btn-primary" href="' + escapeHtml(guide.appHref) + '">' + escapeHtml(guide.cta) + '</a></p>',
+    '        </article>',
+    '      </div>',
+    '    </main>',
   ].join('\n');
-
-  const html = pageShell({ head, bodyTestId: 'docs-page', body });
-  return { html, markdown };
+  return pageShell({ head, bodyTestId: 'local-guide-page', body });
 }
 
 // ---------------------------------------------------------------------------
@@ -1049,7 +1123,7 @@ function updateLandingTeaser(posts) {
 }
 
 // ---------------------------------------------------------------------------
-// 8. Sitemap, robots.txt, RSS feed, llms.txt, and the 404 page
+// 8. Sitemap, robots.txt, RSS feed, and the 404 page
 // ---------------------------------------------------------------------------
 
 function sitemapEntry(pathname, lastmod, changefreq, priority) {
@@ -1066,52 +1140,49 @@ function buildSitemap(posts, docs, siteUpdated) {
   const entries = [
     sitemapEntry('/', siteUpdated, 'weekly', '1.0'),
     sitemapEntry('/app/', siteUpdated, 'weekly', '0.9'),
-    sitemapEntry('/docs/', docs.updated, 'weekly', '0.8'),
+    ...LOCAL_GUIDE_PAGES.map((guide) => sitemapEntry(guide.path, guide.updated, 'weekly', '0.8')),
     sitemapEntry('/blog/', latestPost, 'weekly', '0.8'),
     ...posts.map((post) => sitemapEntry(post.url, post.updated, 'monthly', '0.7')),
     sitemapEntry('/privacy.html', siteUpdated, 'yearly', '0.3'),
     sitemapEntry('/contact.html', siteUpdated, 'yearly', '0.3'),
   ];
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${entries.join('\n')}
-</urlset>
-`;
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + entries.join('\n') + '\n</urlset>\n';
 }
 
 function buildRobots() {
   const aiBots = [
-    'GPTBot',
-    'OAI-SearchBot',
-    'ChatGPT-User',
-    'ClaudeBot',
-    'Claude-SearchBot',
-    'PerplexityBot',
-    'Google-Extended',
-    'Applebot-Extended',
-    'CCBot',
+    'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot',
+    'Claude-SearchBot', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot',
   ];
-  const groups = [
-    '# vrtIQ robots.txt',
-    '# Public pages, field notes, docs, and the public API are open to crawlers.',
-    '# Staff and sign-in screens are closed to indexing in each page head as well.',
-    '',
-    'User-agent: *',
-    'Allow: /',
+  const privateRules = [
+    'Disallow: /api/',
+    'Disallow: /docs',
+    'Disallow: /openapi.json',
+    'Disallow: /llms.txt',
+    'Disallow: /llms-full.txt',
     'Disallow: /app/admin',
     'Disallow: /app/login',
     'Disallow: /app/glance',
+    'Disallow: /admin',
+    'Disallow: /login',
+  ];
+  const groups = [
+    '# vrtIQ robots.txt',
+    '# Landing page, local guides, and Field notes are open to crawlers.',
+    '# APIs, internal docs, and staff screens are closed to access and indexing.',
     '',
-    '# AI search and assistant crawlers are welcome on public content.',
+    'User-agent: *',
+    'Allow: /',
+    ...privateRules,
+    '',
+    '# AI search and assistant crawlers are welcome on public content only.',
     ...aiBots.flatMap((bot) => [
-      `User-agent: ${bot}`,
+      'User-agent: ' + bot,
       'Allow: /',
-      'Disallow: /app/admin',
-      'Disallow: /app/login',
+      ...privateRules,
       '',
     ]),
-    `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
-    `# Guide for AI tools: ${SITE_ORIGIN}/llms.txt`,
+    'Sitemap: ' + SITE_ORIGIN + '/sitemap.xml',
     '',
   ];
   return groups.join('\n');
@@ -1149,82 +1220,6 @@ ${items}
 `;
 }
 
-function buildLlmsTxt(posts, docs) {
-  const lines = [
-    '# vrtIQ',
-    '',
-    `> ${SITE_DESCRIPTION}`,
-    '',
-    'Key facts:',
-    '- Free for riders. No account, no ads, and no third-party ad trackers in the public app.',
-    '- Available as an installable web app at https://vrtiq.com/app/ and as native Android and iPhone shells.',
-    '- Shows live waits, arrival forecasts, snow, lift status, and reachable next-lift routing by goal (balanced, most vert, blue runs, shortest lines).',
-    '- Raw GPS coordinates, GPS trails, barometer readings, and altitude readings stay on the phone.',
-    '- Offline mode uses a saved board snapshot and shows when it was saved. Neural voice cues work offline after the voice files are downloaded.',
-    '',
-    '## Start here',
-    `- [Documentation](${SITE_ORIGIN}/docs/): how vrtIQ works, how to read the numbers, privacy, admin roles, and the public API.`,
-    `- [Markdown documentation](${SITE_ORIGIN}/docs/index.md): the same guide as clean Markdown for tools and agents.`,
-    `- [Public API (OpenAPI 3.1)](${SITE_ORIGIN}/openapi.json): machine-readable spec for the public endpoints.`,
-    `- [Open the app](${SITE_ORIGIN}/app/): live lift board and at-a-glance home.`,
-    `- [Try the device lab](${SITE_ORIGIN}/#try): run the real app in iPhone and Android phone frames in a browser.`,
-    '',
-    '## Field notes (blog)',
-    `- [All field notes](${SITE_ORIGIN}/blog/): practical articles about lift lines, snow, offline ski days, chairlift sensors, and reading wait data. [Markdown index](${SITE_ORIGIN}/blog/index.md) · [RSS](${SITE_ORIGIN}/feed.xml)`,
-    ...posts.map((post) => `- [${post.title}](${SITE_ORIGIN}${post.url}): ${post.description} [Markdown](${SITE_ORIGIN}${post.url}index.md)`),
-    '',
-    '## Reference',
-    `- [Privacy policy](${SITE_ORIGIN}/privacy.html): what stays on the phone and what reaches the server.`,
-    `- [Contact](${SITE_ORIGIN}/contact.html): bug reports and mountain requests.`,
-    `- [Sitemap](${SITE_ORIGIN}/sitemap.xml)`,
-    docs.updated ? `- Documentation last updated: ${docs.updated}` : '',
-    '',
-    '## Optional',
-    `- [Full text for language models](${SITE_ORIGIN}/llms-full.txt): documentation and every field note in one Markdown file.`,
-    '',
-  ];
-  return lines.filter((line) => line !== null).join('\n');
-}
-
-function buildLlmsFullTxt(posts, docs) {
-  const parts = [
-    `# vrtIQ — full reference for language models`,
-    '',
-    `Canonical: ${SITE_ORIGIN}/`,
-    `Documentation: ${SITE_ORIGIN}/docs/`,
-    `OpenAPI: ${SITE_ORIGIN}/openapi.json`,
-    `Updated: ${docs.updated}`,
-    '',
-    '---',
-    '',
-    `# ${docs.title}`,
-    '',
-    `> ${docs.description}`,
-    '',
-    docs.body,
-    '',
-    '---',
-    '',
-    '# Field notes',
-    '',
-  ];
-  for (const post of posts) {
-    parts.push(
-      `## ${post.title}`,
-      '',
-      `URL: ${SITE_ORIGIN}${post.url}`,
-      `Published: ${post.date} · Updated: ${post.updated} · Category: ${post.category}`,
-      '',
-      `> ${post.description}`,
-      '',
-      post.body,
-      '',
-    );
-  }
-  parts.push('---', '', `End of vrtIQ reference. Privacy: ${SITE_ORIGIN}/privacy.html`, '');
-  return parts.join('\n');
-}
-
 // ---------------------------------------------------------------------------
 // 9. 404 page
 // ---------------------------------------------------------------------------
@@ -1232,47 +1227,50 @@ function buildLlmsFullTxt(posts, docs) {
 function buildNotFoundPage() {
   const head = renderHead({
     seoTitle: 'Page not found | vrtIQ',
-    description: 'The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the documentation.',
+    description: 'The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the Field notes blog.',
     canonicalPath: '',
     noindex: true,
   });
-  const redirectScript = `    <script>
-      // Old app bookmarks from when vrtIQ lived at the site root still redirect.
-      (function () {
-        var p = window.location.pathname;
-        var old = ['/admin', '/glance', '/login', '/lifts', '/privacy'];
-        for (var i = 0; i < old.length; i += 1) {
-          if (p === old[i] || p.indexOf(old[i] + '/') === 0) {
-            window.location.replace('/app' + p + window.location.search + window.location.hash);
-            return;
-          }
-        }
-        if (p === '/app' || p.indexOf('/app/') === 0) {
-          window.location.replace('/app/' + window.location.search + window.location.hash);
-        }
-      })();
-    </script>`;
-  const body = `    <main id="main" class="error-page">
-      <div class="container error-wrap">
-        <p class="eyebrow">404</p>
-        <h1>This trail does not exist.</h1>
-        <p>The page may have moved, or the link has a small typo. Pick a marked route below.</p>
-        <div class="error-actions">
-          <a class="btn btn-primary" href="/">Back to vrtIQ</a>
-          <a class="btn btn-outline-dark" href="/app/">Open the app</a>
-          <a class="btn btn-outline-dark" href="/docs/">Read the docs</a>
-        </div>
-      </div>
-    </main>`;
+  const redirectScript = [
+    '    <script>',
+    '      // Old app bookmarks from when vrtIQ lived at the site root still redirect.',
+    '      (function () {',
+    '        var p = window.location.pathname;',
+    "        var old = ['/admin', '/glance', '/login', '/lifts', '/privacy'];",
+    '        for (var i = 0; i < old.length; i += 1) {',
+    "          if (p === old[i] || p.indexOf(old[i] + '/') === 0) {",
+    "            window.location.replace('/app' + p + window.location.search + window.location.hash);",
+    '            return;',
+    '          }',
+    '        }',
+    "        if (p === '/app' || p.indexOf('/app/') === 0) {",
+    "          window.location.replace('/app/' + window.location.search + window.location.hash);",
+    '        }',
+    '      })();',
+    '    </script>',
+  ].join('\n');
+  const body = [
+    '    <main id="main" class="error-page">',
+    '      <div class="container error-wrap">',
+    '        <p class="eyebrow">404</p>',
+    '        <h1>This trail does not exist.</h1>',
+    '        <p>The page may have moved, or the link has a small typo. Pick a marked route below.</p>',
+    '        <div class="error-actions">',
+    '          <a class="btn btn-primary" href="/">Back to vrtIQ</a>',
+    '          <a class="btn btn-outline-dark" href="/app/">Open the app</a>',
+    '        </div>',
+    '      </div>',
+    '    </main>',
+  ].join('\n');
   return pageShell({
-    head: `${head}\n${redirectScript}`,
+    head: head + '\n' + redirectScript,
     bodyTestId: 'not-found-page',
     body,
   });
 }
 
 // ---------------------------------------------------------------------------
-// 10. OpenAPI 3.1 description of the public API
+// 10. OpenAPI 3.1 description of the locked API (super-admin docs only)
 // ---------------------------------------------------------------------------
 
 function buildOpenApi() {
@@ -1289,28 +1287,54 @@ function buildOpenApi() {
   const spec = {
     openapi: '3.1.0',
     info: {
-      title: 'vrtIQ Public API',
-      version: '2.0.0',
-      summary: 'Public lift wait, snow, routing, and tracking-zone data for vrtIQ.',
-      description: 'Read-only board and resort data, plus anonymous write routes for wait observations, presence, routing recommendations, contact messages, and signed RFID throughput. No API key is needed for public routes. Raw location and sensor readings are never accepted or stored.',
+      title: 'vrtIQ Internal API',
+      version: '2.1.0',
+      summary: 'Restricted lift wait, snow, routing, and tracking-zone data for vrtIQ.',
+      description: 'Private API description for super admins and approved clients. Data and ingest routes require a first-party app session token or an issued API key. Contact stays public and rate limited. Do not publish this spec.',
       contact: { name: 'vrtIQ team', url: `${SITE_ORIGIN}/contact.html` },
     },
     servers: [
       { url: 'https://vrtiq.onrender.com', description: 'Production API and app origin' },
     ],
     tags: [
+      { name: 'Session', description: 'First-party app session tokens.' },
       { name: 'Board', description: 'Resorts, lift waits, forecasts, and snow.' },
       { name: 'Routing', description: 'Reachable next-lift recommendations.' },
       { name: 'Reporting', description: 'Anonymous observations, presence, and signed RFID throughput.' },
       { name: 'Tracking', description: 'Resort perimeters and lift-zone geofences.' },
       { name: 'Contact', description: 'Contact form.' },
+      { name: 'Admin', description: 'Super-admin docs and API client management.' },
       { name: 'Health', description: 'Service readiness.' },
     ],
     paths: {
+      '/api/v1/app/session': {
+        post: {
+          tags: ['Session'],
+          operationId: 'createAppSession',
+          summary: 'Issue a short-lived first-party app token',
+          description: 'Allowed only for vrtiq.com, vrtiq.onrender.com, localhost, and Capacitor origins. The token is sent as X-Vrtiq-App-Token on data and ingest routes.',
+          security: [],
+          responses: {
+            200: ok('App token and lifetime in seconds.', {
+              type: 'object',
+              properties: {
+                token: { type: 'string' },
+                token_type: { type: 'string', enum: ['app'] },
+                expires_in: { type: 'integer' },
+                header: { type: 'string' },
+              },
+              required: ['token', 'token_type', 'expires_in'],
+            }),
+            403: errorResponse('Origin is not a first-party vrtIQ client.'),
+            429: errorResponse('Too many session requests.'),
+          },
+        },
+      },
       '/api/v1/resorts': {
         get: {
           tags: ['Board'],
           operationId: 'listResorts',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'List active mountains with current summary and snow',
           responses: {
             200: {
@@ -1332,6 +1356,7 @@ function buildOpenApi() {
         get: {
           tags: ['Board'],
           operationId: 'getBoard',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Get the full lift board for one or more mountains',
           description: 'Returns resort summaries, lift cards, live waits, arrival forecasts, snow, and operating status. With no resorts parameter, returns every active mountain. Closed lifts are never counted as a zero-minute wait.',
           parameters: [
@@ -1356,6 +1381,7 @@ function buildOpenApi() {
         get: {
           tags: ['Board'],
           operationId: 'getWidgetSummary',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Get compact resort cards for the landing page',
           parameters: [
             {
@@ -1387,6 +1413,7 @@ function buildOpenApi() {
         get: {
           tags: ['Tracking'],
           operationId: 'getTrackingZones',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Get resort perimeters, lift-area geofences, and lift connections',
           responses: {
             200: {
@@ -1410,6 +1437,7 @@ function buildOpenApi() {
         post: {
           tags: ['Routing'],
           operationId: 'recommendRoute',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Recommend a reachable next lift for a goal',
           description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true.',
           requestBody: {
@@ -1430,6 +1458,7 @@ function buildOpenApi() {
         post: {
           tags: ['Reporting'],
           operationId: 'submitObservationBatch',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Submit anonymous wait observations',
           description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary.',
           requestBody: {
@@ -1476,6 +1505,7 @@ function buildOpenApi() {
         post: {
           tags: ['Reporting'],
           operationId: 'sendPresence',
+          security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Send an anonymous presence heartbeat',
           description: 'The server stores a daily rotating HMAC hash of visitor_key, never the raw key. While riding, the phone may include derived chair motion (moving or stopped), its source, and its duration. Raw sensor readings are not accepted.',
           requestBody: {
@@ -1497,6 +1527,7 @@ function buildOpenApi() {
           tags: ['Contact'],
           operationId: 'sendContactMessage',
           summary: 'Send a contact form message',
+          security: [],
           description: 'Saves the message for the vrtIQ team and forwards it by email when configured. Rate limited. The optional website field is a honeypot and should stay empty.',
           requestBody: {
             required: true,
@@ -1558,6 +1589,49 @@ function buildOpenApi() {
           },
         },
       },
+      '/api/v1/admin/docs': {
+        get: {
+          tags: ['Admin'],
+          operationId: 'getInternalDocs',
+          summary: 'Read internal docs and the OpenAPI spec (super admin only)',
+          security: [{ BearerAuth: [] }],
+          responses: {
+            200: ok('Internal docs bundle.', { type: 'object', additionalProperties: true }),
+            401: errorResponse('Authentication required.'),
+            403: errorResponse('Super admin access required.'),
+          },
+        },
+      },
+      '/api/v1/admin/api-keys': {
+        get: {
+          tags: ['Admin'],
+          operationId: 'listApiKeys',
+          summary: 'List issued API clients (super admin only)',
+          security: [{ BearerAuth: [] }],
+          responses: { 200: ok('API clients with no secret material.', { type: 'object', additionalProperties: true }) },
+        },
+        post: {
+          tags: ['Admin'],
+          operationId: 'createApiKey',
+          summary: 'Create a scoped API key (super admin only)',
+          security: [{ BearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: json({
+              type: 'object',
+              required: ['name'],
+              properties: {
+                name: { type: 'string' },
+                plan: { type: 'string', enum: ['partner', 'internal', 'paid'] },
+                scopes: { type: 'array', items: { type: 'string', enum: ['read', 'ingest'] } },
+                rate_limit_per_minute: { type: 'integer', minimum: 1, maximum: 600 },
+                expires_in_days: { type: 'integer', minimum: 1, maximum: 3650 },
+              },
+            }),
+          },
+          responses: { 201: ok('Client and one-time API key.', { type: 'object', additionalProperties: true }) },
+        },
+      },
       '/health': {
         get: {
           tags: ['Health'],
@@ -1579,6 +1653,26 @@ function buildOpenApi() {
       },
     },
     components: {
+      securitySchemes: {
+        AppToken: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-Vrtiq-App-Token',
+          description: 'Short-lived token from POST /api/v1/app/session.',
+        },
+        ApiKey: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-API-Key',
+          description: 'Approved client key. Stored as a hash and revocable by a super admin.',
+        },
+        BearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Staff login token for admin routes.',
+        },
+      },
       schemas: {
         Error: {
           type: 'object',
@@ -1823,6 +1917,13 @@ function writeFile(relativePath, contents) {
   return relativePath;
 }
 
+function writePrivateFile(relativePath, contents) {
+  const target = path.join(BACKEND_PRIVATE_DIR, relativePath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, contents);
+  return 'backend/private/' + relativePath;
+}
+
 export function buildContent() {
   const docs = loadDocs();
   const posts = loadPosts();
@@ -1830,9 +1931,14 @@ export function buildContent() {
   const siteUpdated = [SITE_UPDATED_FALLBACK, docs.updated, latestPostDate].sort().at(-1);
 
   const written = [];
-  const docsPage = buildDocsPage(docs);
-  written.push(writeFile('docs/index.html', docsPage.html));
-  written.push(writeFile('docs/index.md', docsPage.markdown));
+  // Internal docs live outside the landing folder and are served only by the
+  // super-admin API route. They never appear in the static site artifact.
+  const privateDocs = buildPrivateDocs(docs);
+  written.push(writePrivateFile('docs.json', JSON.stringify(privateDocs, null, 2) + '\n'));
+
+  for (const guide of LOCAL_GUIDE_PAGES) {
+    written.push(writeFile(guide.file, buildLocalGuidePage(guide)));
+  }
 
   const blogIndex = buildBlogIndex(posts);
   written.push(writeFile('blog/index.html', blogIndex.html));
@@ -1840,23 +1946,29 @@ export function buildContent() {
 
   for (const post of posts) {
     const page = buildBlogPost(post, posts);
-    written.push(writeFile(`blog/${post.slug}/index.html`, page.html));
-    written.push(writeFile(`blog/${post.slug}/index.md`, page.markdown));
+    written.push(writeFile('blog/' + post.slug + '/index.html', page.html));
+    written.push(writeFile('blog/' + post.slug + '/index.md', page.markdown));
   }
 
   written.push(writeFile('sitemap.xml', buildSitemap(posts, docs, siteUpdated)));
   written.push(writeFile('robots.txt', buildRobots()));
   written.push(writeFile('feed.xml', buildFeed(posts)));
-  written.push(writeFile('llms.txt', buildLlmsTxt(posts, docs)));
-  written.push(writeFile('llms-full.txt', buildLlmsFullTxt(posts, docs)));
-  written.push(writeFile('openapi.json', buildOpenApi()));
   written.push(writeFile('404.html', buildNotFoundPage()));
 
   if (updateLandingTeaser(posts)) written.push('index.html (blog teaser)');
 
-  console.log(`Built ${posts.length} blog posts, docs, sitemap, robots, RSS, llms files, OpenAPI, and 404.`);
+  // Remove old public docs and agent files if they still exist in the folder.
+  for (const retired of ['docs/index.html', 'docs/index.md', 'openapi.json', 'llms.txt', 'llms-full.txt']) {
+    const target = path.join(LANDING_DIR, retired);
+    if (fs.existsSync(target)) fs.rmSync(target, { force: true });
+  }
+  const retiredDocsDir = path.join(LANDING_DIR, 'docs');
+  if (fs.existsSync(retiredDocsDir)) fs.rmSync(retiredDocsDir, { recursive: true, force: true });
+
+  console.log(`Built ${posts.length} blog posts, ${LOCAL_GUIDE_PAGES.length} local guides, private docs, sitemap, robots, RSS, and 404.`);
   return { docs, posts, written };
 }
+
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   buildContent();

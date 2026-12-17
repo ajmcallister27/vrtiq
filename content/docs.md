@@ -1,12 +1,12 @@
 ---
 title: vrtIQ documentation
-description: Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API.
+description: Internal guide to the vrtIQ app, wait forecasts, admin tools, and restricted API access for approved clients.
 updated: 2026-12-17
 ---
 
 vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.
 
-This page explains how to use the app, where the numbers come from, and how developers and AI agents can read or call the public data.
+This internal guide explains how the app works, where the numbers come from, and how approved clients get API access. It is visible only to signed-in super admins.
 
 ## Quick start
 
@@ -176,36 +176,45 @@ Mountain staff sign in at [vrtiq.com/app/admin](https://vrtiq.com/app/admin). Pu
 | Mountains & lifts | Managers, operators, viewers | Edit resort and lift details, status, map zones, geofences, next-lift connections, snow data, and RFID keys |
 | Analytics | Staff with the right access level | App use, prediction accuracy, live riders on a lift, chair motion, and flagged outliers |
 | Contact messages | Super admins | Read messages from the contact form |
-| Admin accounts | Super admins | Create managers, operators, and viewers, and reset passwords |
+| Admin accounts | Super admins | Create managers, operators, and viewers, reset passwords, and issue API keys |
+| Docs & API | Super admins | Read this internal guide, the API spec, and manage approved API clients |
 
 Super admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.
 
-## For developers and agents
+## For developers and approved clients
 
-### Public API
+### Locked API
 
-The public API base is `https://vrtiq.onrender.com/api/v1`. Responses are JSON and larger replies use gzip. There is no API key for public read routes.
+The API base is `https://vrtiq.onrender.com/api/v1`. It is not open to the public. Requests to data and ingest routes need one of these:
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/resorts` | Mountain list with current summary and snow |
-| GET | `/board?resorts=alpental,snoqualmie-west` | Full board with lifts, waits, forecasts, and snow |
-| GET | `/widget/summary?resorts=...` | Compact card summary used by the landing page |
-| GET | `/tracking/zones` | Resort perimeters and lift-area geofences |
-| POST | `/routing/recommend` | Best reachable lift for a resort or from a lift, plus a goal |
-| POST | `/observations/batch` | Anonymous wait observations, up to 500 per batch |
-| POST | `/app/presence` | Anonymous app presence heartbeat |
-| POST | `/contact` | Contact message, rate limited |
-| POST | `/integrations/rfid-throughput` | RFID throughput input, signed with a resort API key |
+- **First-party app session:** the web and native apps call `POST /app/session` from an allowed vrtiq.com, localhost, or Capacitor origin. The reply is a short-lived token sent as `X-Vrtiq-App-Token`.
+- **Approved API key:** a super admin creates a client under **Admin accounts → API access**. The key is shown once and stored only as a hash. Send it as `X-API-Key`.
+- **Staff session:** a signed-in staff bearer token works for data routes while using admin tools.
 
-A machine-readable OpenAPI 3.1 description is at [openapi.json](https://vrtiq.com/openapi.json). Health checks live at `https://vrtiq.onrender.com/health/ready`.
+Each API client has a plan, scopes (`read`, `ingest`), a rate limit, and an optional expiry. Revoke a key at any time in the admin area. A future paid plan can map to the same client records.
 
-### Agent-friendly files
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/app/session` | First-party origin | Short-lived app token |
+| GET | `/resorts` | App token or `read` key | Mountain list with current summary and snow |
+| GET | `/board?resorts=alpental,snoqualmie-west` | App token or `read` key | Full board with lifts, waits, forecasts, and snow |
+| GET | `/widget/summary?resorts=...` | App token or `read` key | Compact card summary used by the landing page |
+| GET | `/tracking/zones` | App token or `read` key | Resort perimeters and lift-area geofences |
+| POST | `/routing/recommend` | App token or `read` key | Best reachable lift for a resort or from a lift, plus a goal |
+| POST | `/observations/batch` | App token or `ingest` key | Anonymous wait observations, up to 500 per batch |
+| POST | `/app/presence` | App token or `ingest` key | Anonymous app presence heartbeat |
+| POST | `/contact` | Public, rate limited | Contact message |
+| POST | `/integrations/rfid-throughput` | Resort RFID key | RFID throughput input |
 
-- [Markdown version of this page](https://vrtiq.com/docs/index.md)
-- [llms.txt](https://vrtiq.com/llms.txt): a short map of the site for AI tools
-- [llms-full.txt](https://vrtiq.com/llms-full.txt): documentation and field notes in one text file
-- [sitemap.xml](https://vrtiq.com/sitemap.xml) and [feed.xml](https://vrtiq.com/feed.xml)
+Gated routes return `401` with code `api_access_required` when no valid session, key, or staff token is present. API keys with the wrong scope get `403 api_scope_denied`; rate limits return `429 rate_limited`.
+
+### Internal docs and OpenAPI
+
+This page and the OpenAPI 3.1 spec are served only from `GET /api/v1/admin/docs` to a super admin. They are not published on vrtiq.com. The old `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` paths return 404.
+
+### Limits of browser lockdown
+
+A first-party web app must send data to the browser to draw the screen. A determined person can still inspect their own browser traffic. The app-session gate stops casual scraping, open API use, and third-party clients. Strong per-user protection needs rider accounts and a paid access check, which this codebase does not have yet.
 
 ### App architecture
 
