@@ -22,8 +22,9 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 - [ ] Open <https://vrtiq.com> and check the **Open the app** buttons go to `https://vrtiq.com/app/` and the browser frame shows `vrtiq.com/app`.
 - [ ] Open <https://vrtiq.com/app/>, then open `/app/manifest.webmanifest` and confirm `scope` and `start_url` are `/app/`. Old links like <https://vrtiq.com/admin> should redirect to `/app/admin`.
 - [ ] In the app, open **Voice cues** and confirm **Heart — Neural voice · offline & unlimited** is selected by default. Tap **Test voice**; it plays the cue shown in the preview. No API key or account is needed.
-- [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with John. Device voices remain as a manual backup.
-- [ ] Keep the offline voice working: do not remove `public/piper/` from the build, and keep the `/app/` worker and its `vrtiq-piper-assets-v1` cache when editing the landing page cleanup scripts.
+- [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with Heart. Device voices remain as a manual backup.
+- [ ] Keep the offline voice working: do not remove `public/voice/` from the build, and keep the `/app/` worker and its `vrtiq-voice-assets-v1` cache when editing the landing page cleanup scripts.
+- [ ] Open the **Try it** section on <https://vrtiq.com> and test the live app in the iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE frames, including dark mode, offline mode, and battery saver.
 
 ## 3. Test background lift timing and battery on a phone
 
@@ -68,7 +69,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   jarsigner -verify app/build/outputs/bundle/release/app-release.aab
   ```
 
-- [ ] Test on a real Android phone: turn on USB debugging, run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, open vrtIQ, and test live data, location permission, voice cues, offline mode, pinned lifts, and Glance view.
+- [ ] Test on a real Android phone: turn on USB debugging, run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, open vrtIQ, and test live data, location permission, voice cues, offline mode, pinned lifts, and At a glance.
 - [ ] Create a Google Play Console account at <https://play.google.com/console> (one-time US$25 fee, identity verification).
 - [ ] Create the app: name `vrtIQ — Ski Lift Wait Times` (or `vrtIQ`), English (United States), **App**, **Free**.
 - [ ] Fill **App content**:
@@ -104,7 +105,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   ```
 
 - [ ] In Xcode, select the **App** project → **Signing & Capabilities** → set **Team** to your Apple Developer team. Confirm bundle ID `com.vrtiq.app`.
-- [ ] Test on an iPhone simulator, then on a real iPhone: location (While Using and Always), live board, Glance view, voice cues, offline mode, and chair-motion detection.
+- [ ] Test on an iPhone simulator, then on a real iPhone: location (While Using and Always), live board, At a glance, voice cues, offline mode, and chair-motion detection.
 - [ ] Join the Apple Developer Program at <https://developer.apple.com/programs/> (US$99 per year) and complete agreements, tax, and banking in App Store Connect.
 - [ ] Create the app record in App Store Connect → Apps → **+** → New App: iOS, `vrtIQ` (or `vrtIQ — Lift Wait Times`), English (U.S.), bundle ID `com.vrtiq.app`, SKU `vrtiq-ios-001`.
 - [ ] In Xcode, choose **Any iOS Device (arm64)** → **Product → Archive** → **Distribute App → App Store Connect → Upload**.

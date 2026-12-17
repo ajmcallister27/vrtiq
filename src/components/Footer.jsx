@@ -10,7 +10,7 @@ const LINKS = [
 
 export default function Footer() {
   return (
-    <footer className="mt-10 border-t border-line bg-surface">
+    <footer className="safe-bottom-inset mt-10 border-t border-line bg-surface">
       <div className="mx-auto max-w-5xl px-4 py-8 lg:px-6">
         <div className="flex flex-col gap-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <div>

@@ -183,6 +183,9 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('offline-indicator')).toContainText('Offline');
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-card-julies')).toBeVisible();
+  // The best-lift card still picks a reachable lift from the saved board.
+  await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  await expect(page.getByTestId('recommendation-card')).not.toContainText('updates when you are back online');
   await context.setOffline(false);
   await expect(page.getByTestId('offline-indicator')).toHaveCount(0);
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();

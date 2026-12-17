@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, LocateFixed, ShieldCheck, BatteryCharging, ChevronRight, MapPinOff, X, Clock3 } from 'lucide-react';
 import { BrandMark, BrandWordmark } from './Brand';
@@ -24,6 +24,14 @@ const POINTS = [
 
 export default function PrivacyModal({ onChoose, onClose }) {
   const native = isNativeBackgroundSupported();
+  useEffect(() => {
+    if (!onClose) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/55 p-3 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="privacy-title" data-testid="privacy-modal">
       <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto rounded-3xl border border-line bg-surface shadow-2xl sm:max-h-[calc(100dvh-3rem)]">

@@ -1,6 +1,7 @@
 import 'express-async-errors';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -77,6 +78,31 @@ export function createApp({
     callback(Object.assign(new Error('Origin is not allowed by CORS policy.'), { statusCode: 403 }));
   }));
   app.use(express.json({ limit: '2mb' }));
+
+  // Compress larger JSON replies (boards, analytics, admin lists) with gzip.
+  // Smaller replies stay uncompressed, and clients without gzip are unchanged.
+  app.use((req, res, next) => {
+    if (!/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+    const sendJson = res.json.bind(res);
+    res.json = (body) => {
+      if (res.headersSent || res.getHeader('Content-Encoding')) return sendJson(body);
+      let text;
+      try { text = JSON.stringify(body); } catch { return sendJson(body); }
+      if (text === undefined) return sendJson(body);
+      if (text.length < 1024) return sendJson(body);
+      zlib.gzip(Buffer.from(text), (error, compressed) => {
+        if (error || res.headersSent) {
+          if (!res.headersSent) sendJson(body);
+          return;
+        }
+        res.set('Content-Encoding', 'gzip');
+        res.set('Vary', 'Accept-Encoding');
+        res.type('application/json').send(compressed);
+      });
+      return res;
+    };
+    next();
+  });
 
   app.get('/health/live', (req, res) => {
     res.json({ status: 'ok', uptime_seconds: Math.round(process.uptime()) });

@@ -50,7 +50,7 @@ The default voice is bundled with the app; there is nothing to buy, connect, or 
 - **Model:** `public/voice/model/onnx/model_quantized.onnx` (Kokoro-82M quantized, ~89 MB), `public/voice/model/voices/af_heart.bin` (Heart) and `am_michael.bin` (Michael), plus `config.json` and tokenizer files.
 - **Runtime:** `public/voice/ort/ort-wasm-simd-threaded.jsep.wasm` + `.mjs`, using `kokoro-js` bundled at `src/lib/kokoro.web.js`. The Web Worker is `src/lib/kokoroWorker.js`; the UI client is `src/lib/neuralVoice.js`. Cue wording lives in `src/lib/cues.js`.
 - **Privacy:** cue text is processed on the device and is not sent to a server or a voice provider. There is no server voice route and no API key.
-- **Preload and caching:** the chosen neural voice starts loading as soon as the app opens. The start cue and the current next-lift cue are made in advance, and made cue clips are kept on the device (IndexedDB plus browser and service worker caches), so later opens and repeated cues play at once. The first load takes longer while the model loads and makes those first clips. Native apps bundle the files locally. The app falls back to the device voice if the neural voice fails or cannot load.
+- **Preload and caching:** the chosen neural voice loads after the first screen settles on Wi-Fi. The automatic download is skipped on battery saver, data saver, slow or cellular connections, hidden pages, and the landing page demo; tapping **Start voice cues** or **Test voice** still loads it. The start cue and the current next-lift cue are made in advance, and made cue clips are kept on the device (IndexedDB plus browser and service worker caches), so later opens and repeated cues play at once. The first load takes longer while the model loads and makes those first clips. Native apps bundle the files locally. The app falls back to the device voice if the neural voice fails or cannot load.
 - **Size:** the voice is about 89 MB on first use; it is cached once and works offline after that. Keep `public/voice/` in the build and keep the `vrtiq-voice-assets-v1` cache when editing the landing cleanup scripts.
 - **Test in the app:** open **Voice settings** inside the **Voice cues** card on Lift times. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. There is one play button, **Test voice**. It plays the cue shown in the preview (the current board cue, or the no-open-lift message when no lift fits). When the card says the voice is loaded and ready, **Start voice cues**, **Test voice**, and live cues play at once. On the web app, after the first load switch off the network and test again.
 
@@ -64,7 +64,7 @@ The native shells keep location timing alive with a foreground service (Android)
 
 - **Adaptive watcher:** outside a resort the app asks for balanced accuracy, a 60 s interval, a 50 m displacement, and automatic pause when stationary on iOS. Once a sample enters a resort perimeter, it restarts the watcher with high accuracy, a 10 s interval, and a 20 m displacement for lift-terminal timing. Crossing back outside restores the low-power settings.
 - **Plugin patch:** `patches/@capacitor-community+background-geolocation+1.3.2.patch` replaces the plugin's hardcoded 1 s high-accuracy request with these options on Android (`LocationRequest.Builder`) and iOS (`kCLLocationAccuracyHundredMeters` / `kCLLocationAccuracyNearestTenMeters`, `pausesLocationUpdatesAutomatically`, `activityType = .fitness`). `npm ci` runs `postinstall` → `patch-package`, so rebuild the native apps to pick it up.
-- **Battery saver in the app:** board refresh slows from 20 s to 60 s, At a glance slows from 30 s to 60 s, presence heartbeats slow outside a ride, background voice cues pause, and queued observations stay on the phone until battery is back or you refresh in the app. All polling skips ticks while the page is hidden, and resumes when it becomes visible.
+- **Battery saver in the app:** board refresh slows from 20 s to 60 s, At a glance slows from 30 s to 60 s, presence heartbeats slow outside a ride, background voice cues pause, the automatic neural voice download is skipped, and queued observations stay on the phone until battery is back or you refresh in the app. All polling skips ticks while the page is hidden, and resumes when it becomes visible. The service worker precaches only the public shell and fonts; the voice worker and admin bundle load on demand, and the backend builds board data with parallel queries and gzip for larger JSON replies.
 - **Browser PWA:** mobile browsers pause page location updates when the page is hidden, so the web app cannot guarantee true background timing. While it is open it uses coarse location outside resorts and GPS inside them. Use the debug native build for the full background experience.
 
 ### Test on a phone
@@ -131,7 +131,7 @@ cd android
 jarsigner -verify app/build/outputs/bundle/release/app-release.aab
 ```
 
-Before every release: bump `versionCode` and `versionName` in `android/app/build.gradle`, run `npm run build:native && npx cap sync android`, then rebuild and sign.
+Before every release: bump `versionCode` and `versionName` in `android/app/build.gradle`, run `npm run build:native && npx cap sync android`, then rebuild and sign. `AndroidManifest.xml` sets `allowBackup="false"` and `dataExtractionRules="@xml/data_extraction_rules"`, and `res/xml/data_extraction_rules.xml` excludes app data from cloud backup and device transfer.
 
 ### Google Play Console walkthrough
 
@@ -175,7 +175,7 @@ npx cap open ios
 
    `npx cap open ios` opens `ios/App/App.xcodeproj`. Capacitor 8 uses Swift Package Manager; no CocoaPods step is needed. `npm ci` applies the low-power location patch before the native sync.
 
-3. In Xcode, select **App** → **Signing & Capabilities**, set **Team**, and confirm bundle ID `com.vrtiq.app`. `UIBackgroundModes = location` is already in `Info.plist`.
+3. In Xcode, select **App** → **Signing & Capabilities**, set **Team**, and confirm bundle ID `com.vrtiq.app`. `UIBackgroundModes = location` is already in `Info.plist`. `App/PrivacyInfo.xcprivacy` is included in the app target resources and declares required-reason APIs (UserDefaults, file timestamp, disk space, system boot time) with no tracking and no collected data.
 4. Test on a simulator, then a real iPhone for real behavior:
    - allow location **While Using**, then **Always** for background checks;
    - test the live board, At a glance, **Voice cues** with Heart or Michael (including airplane mode), and offline mode;
@@ -202,7 +202,7 @@ npx cap open ios
 
 | Item | Path / URL |
 | --- | --- |
-| Landing page source | `landing/index.html`, `landing/styles.css`, `landing/app.js` |
+| Landing page source | `landing/index.html`, `landing/styles.css`, `landing/app.js`, `landing/emulator.js` |
 | Landing images and app screenshots | `landing/assets/` |
 | Privacy policy | `landing/privacy.html` → `https://vrtiq.com/privacy.html` |
 | App at `/app/` | `npm run build:landing` → `landing/app/` (generated in CI) |

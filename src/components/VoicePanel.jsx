@@ -66,7 +66,7 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
     } else if (neuralVoiceState.status === 'error') {
       hint = `${selectedVoice.name} could not start. Tap Test voice or Start voice cues to try again. The device voice is used as a fallback.`;
     } else if (neuralVoiceState.status === 'idle') {
-      hint = `${selectedVoice.name} is a neural voice made on your phone. It loads for offline use when you are online and the battery is above 20%.`;
+      hint = `${selectedVoice.name} is a neural voice made on your phone. It loads for offline use when you tap Test voice or Start voice cues. On Wi-Fi it also loads after the app opens.`;
     } else if (neuralVoiceState.status === 'ready') {
       hint = cueReady
         ? `${selectedVoice.name} is loaded and ready. It is a neural voice made on your phone. It sounds natural, is free and unlimited, and works offline.`

@@ -65,7 +65,19 @@ export function TrackingProvider({ children }) {
     const { submitObservation: submitObservationNow, speak: speakNow } = depsRef.current;
     if (!sampleRef.current) return;
     const result = sampleRef.current.process(sample);
-    setSnapshot(result.snapshot);
+    // Most samples do not change the rider state. Keep the same snapshot object
+    // so the app does not re-render every few seconds while standing still.
+    setSnapshot((previous) => {
+      const next = result.snapshot;
+      return previous.state === next.state
+        && previous.resort_id === next.resort_id
+        && previous.lift_id === next.lift_id
+        && previous.queue_entry_utc === next.queue_entry_utc
+        && previous.load_utc === next.load_utc
+        && previous.last_wait_seconds === next.last_wait_seconds
+        ? previous
+        : next;
+    });
 
     // Without a barometer, GPS altitude is the fallback for chair motion.
     const session = motionSessionRef.current;

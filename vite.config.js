@@ -32,7 +32,7 @@ export default defineConfig(() => {
       react(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        injectRegister: false,
         manifest: {
           id: appBase,
           name: 'vrtIQ — Lift Wait Times',
@@ -60,7 +60,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
+          // The 2 MB Kokoro worker loads only when a rider uses voice cues.
+          // Admin needs a connection and carries the chart library, so neither
+          // belongs in the public precache. Cache the worker on first request.
+          globIgnores: ['assets/kokoroWorker-*.js', 'assets/Admin-*.js'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: `${appBase}index.html`,
           navigateFallbackDenylist: [/^\/api\//, /^\/health/, /\/voice(\/|$)/],
@@ -69,6 +73,15 @@ export default defineConfig(() => {
           skipWaiting: true,
           importScripts: ['notification-sw.js'],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/kokoroWorker-.*\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'vrtiq-voice-assets-v1',
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               // The offline Kokoro voice model, voices, and ONNX runtime are
               // large, so cache them the first time they are used instead of

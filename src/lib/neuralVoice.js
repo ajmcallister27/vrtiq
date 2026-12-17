@@ -293,7 +293,7 @@ export function cachedNeuralVoice(text, { voiceId = NEURAL_VOICE_ID } = {}) {
 }
 
 /**
- * Start loading the voice as soon as the app opens, and make the start cue in
+ * Load the voice after the first screen settles, and make the start cue in
  * advance so the voice works at once when the rider turns cues on.
  */
 export function prepareNeuralVoice(voiceId = NEURAL_VOICE_ID) {

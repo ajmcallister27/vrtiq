@@ -159,14 +159,29 @@
     refreshButton.addEventListener('click', function () { loadLiveData(); });
   }
 
-  loadLiveData();
-  timer = window.setInterval(function () {
-    if (!document.hidden) loadLiveData();
-  }, REFRESH_MS);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) loadLiveData();
-  });
-  window.addEventListener('pagehide', function () {
+  function startTimer() {
     if (timer) window.clearInterval(timer);
+    timer = window.setInterval(function () {
+      if (!document.hidden) loadLiveData();
+    }, REFRESH_MS);
+  }
+
+  function stopTimer() {
+    if (timer) {
+      window.clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  loadLiveData();
+  startTimer();
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopTimer();
+    } else {
+      loadLiveData();
+      startTimer();
+    }
   });
+  window.addEventListener('pagehide', stopTimer);
 })();

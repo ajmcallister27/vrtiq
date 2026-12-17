@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BatteryWarning, Clock3, Loader2, Route, Star, WifiOff } from 'lucide-react';
 import { api } from '@/api/client';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
 import { cacheBoard, cacheLatestBoard, getCachedBoard, getLatestCachedBoard } from '@/lib/offlineStore';
-import { isOfflineNow } from '@/lib/deviceState';
+import { isOfflineNow, prefersLowData } from '@/lib/deviceState';
+import { startVisibleTimer } from '@/lib/visibleTimer';
 import { getOnboardingMode, getRoutingGoal, setOnboardingMode } from '@/lib/onboarding';
 import { getPinnedLiftIds } from '@/lib/pins';
 import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
@@ -39,7 +40,7 @@ function readSelectedResorts() {
  * Every control lives on the Lift times page.
  */
 export default function Home() {
-  const { isOffline, batterySaver, batteryLevel, pendingCount, prefetchNeuralCue } = useDeviceConditions();
+  const { isOffline, batterySaver, batteryLevel, audioEnabled, pendingCount, prefetchNeuralCue } = useDeviceConditions();
   const tracking = useTracking();
   const [selectedResorts] = useState(readSelectedResorts);
   const [board, setBoard] = useState(null);
@@ -50,6 +51,7 @@ export default function Home() {
   const [pinned, setPinned] = useState(getPinnedLiftIds);
   const [now, setNow] = useState(() => new Date());
   const [onboarding, setOnboardingState] = useState(getOnboardingMode);
+  const persistedRouteRef = useRef('');
 
   // Follow the resort the rider is actually at. Otherwise show the first
   // mountain on their Lift times board. Mountains are chosen on Lift times.
@@ -100,6 +102,7 @@ export default function Home() {
         setCachedAt(latest.cachedAt);
       } else {
         setBoard(null);
+        setCachedAt(null);
       }
       return;
     }
@@ -116,6 +119,7 @@ export default function Home() {
         setCachedAt(cached.cachedAt);
       } else {
         setBoard(null);
+        setCachedAt(null);
       }
     }
   }, [boardResortIds]);
@@ -123,21 +127,13 @@ export default function Home() {
   useEffect(() => { loadBoard(); }, [loadBoard, isOffline]);
 
   useEffect(() => {
-    const delay = batterySaver ? 60_000 : 30_000;
+    const delay = (batterySaver || prefersLowData()) ? 60_000 : 30_000;
     const tick = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setNow(new Date());
       if (!isOfflineNow()) loadBoard();
     };
-    const timer = setInterval(tick, delay);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') tick();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+    return startVisibleTimer(tick, delay, { runOnVisible: true });
   }, [loadBoard, batterySaver]);
 
   // Best lift at the current resort. Offline picks come only from the saved
@@ -150,8 +146,16 @@ export default function Home() {
       return undefined;
     }
     setRecommendationLoading(true);
-    api.routing.recommend({ resort_id: resortId, goal, count: 1 })
-      .then((result) => { if (!cancelled) setRecommendation(result); })
+    // Count this rider once for each resort and goal. Later board refreshes use
+    // preview mode so polling does not inflate the active-rider count.
+    const routeKey = `${resortId}|${goal}`;
+    const persist = persistedRouteRef.current !== routeKey;
+    api.routing.recommend({ resort_id: resortId, goal, count: 1, preview: !persist })
+      .then((result) => {
+        if (cancelled) return;
+        if (persist) persistedRouteRef.current = routeKey;
+        setRecommendation(result);
+      })
       .catch(() => {
         if (cancelled) return;
         setRecommendation(board ? pickBestOfflineLift({ board, resortId, goal }) : null);
@@ -180,11 +184,12 @@ export default function Home() {
   const best = recommendation?.primary || null;
   const nextCueText = useMemo(() => buildNextLiftCue({ primary: recommendation?.primary || null }), [recommendation]);
 
-  // Pre-make the next-lift cue for At a glance once the voice has loaded.
+  // Pre-make the next-lift cue only when voice cues are on, so silent users
+  // do not spend CPU and battery making clips after every board refresh.
   useEffect(() => {
-    if (recommendationLoading || !recommendation) return;
+    if (!audioEnabled || batterySaver || recommendationLoading || !recommendation) return;
     prefetchNeuralCue(nextCueText);
-  }, [nextCueText, recommendation, recommendationLoading, prefetchNeuralCue]);
+  }, [audioEnabled, batterySaver, nextCueText, recommendation, recommendationLoading, prefetchNeuralCue]);
 
   return (
     <div className="mx-auto max-w-5xl px-4 pt-5 pb-8 sm:px-6 sm:pt-7 lg:px-8">

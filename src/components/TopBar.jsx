@@ -24,7 +24,7 @@ function navClass({ isActive }, mobile = false) {
 export default function TopBar() {
   const { isDark, toggleTheme } = useTheme();
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
+    <header className="safe-top sticky top-0 z-40 border-b border-line bg-surface">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 lg:px-6">
         <Brand compact />
         <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">

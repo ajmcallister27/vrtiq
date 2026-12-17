@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity, BellOff, BellRing, CloudSnow, Loader2, LocateFixed, MapPin, RefreshCw,
@@ -7,12 +7,13 @@ import {
 import { api } from '@/api/client';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
-import { cacheBoard, getCachedBoard } from '@/lib/offlineStore';
-import { isOfflineNow } from '@/lib/deviceState';
+import { cacheBoard, cacheLatestBoard, getCachedBoard } from '@/lib/offlineStore';
+import { isOfflineNow, prefersLowData } from '@/lib/deviceState';
+import { pickBestOfflineLift } from '@/lib/reachable';
+import { startVisibleTimer } from '@/lib/visibleTimer';
 import { getOnboardingMode, setOnboardingMode, getRoutingGoal, setRoutingGoal } from '@/lib/onboarding';
 import { computePinnedAlerts, getPinnedLiftIds, setAlertLevels, togglePinnedLift } from '@/lib/pins';
 import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, formatShortDate, resortAverageWaitText, waitBadgeClass } from '@/lib/format';
-import { cacheLatestBoard } from '@/lib/offlineStore';
 import {
   enableNotifications, getNotificationPermission, notificationsSupported, readNotificationsEnabled,
   showTestNotification, writeNotificationsEnabled,
@@ -107,6 +108,8 @@ export default function LiftBoard() {
   const [resortSearch, setResortSearch] = useState('');
   const [allResorts, setAllResorts] = useState([]);
   const [board, setBoard] = useState(null);
+  const hasBoardRef = useRef(false);
+  const persistedRouteRef = useRef('');
   const [loading, setLoading] = useState(true);
   const [boardError, setBoardError] = useState(null);
   const [fromCache, setFromCache] = useState(false);
@@ -162,16 +165,21 @@ export default function LiftBoard() {
 
   const loadBoard = useCallback(async () => {
     if (selectedResorts.length === 0) {
+      hasBoardRef.current = false;
       setBoard(null);
       setBoardError(null);
       setFromCache(false);
+      setCachedAt(null);
       setLoading(false);
       return;
     }
-    if (!isOfflineNow()) setLoading(true);
+    // Only show the full-page spinner on the first load. Later refreshes stay
+    // quiet so the board does not flash or spin every 20 seconds.
+    if (!isOfflineNow() && !hasBoardRef.current) setLoading(true);
     if (isOfflineNow()) {
       const cached = await getCachedBoard(selectedResorts);
       if (cached) {
+        hasBoardRef.current = true;
         setBoard(cached.data);
         setCachedAt(cached.cachedAt);
         setFromCache(true);
@@ -180,6 +188,10 @@ export default function LiftBoard() {
           id: resort.id, name: resort.name, region: resort.region, pass_tier: resort.pass_tier,
         })));
       } else {
+        hasBoardRef.current = false;
+        setBoard(null);
+        setCachedAt(null);
+        setFromCache(false);
         setBoardError('You are offline and no saved board is stored for these mountains yet.');
       }
       setLoading(false);
@@ -187,20 +199,26 @@ export default function LiftBoard() {
     }
     try {
       const data = await api.board(selectedResorts);
+      hasBoardRef.current = true;
       setBoard(data);
       setBoardError(null);
       setFromCache(false);
       setCachedAt(null);
-      await cacheBoard(selectedResorts, data);
+      cacheBoard(selectedResorts, data).catch(() => {});
       cacheLatestBoard(data).catch(() => {});
     } catch (error) {
       const cached = await getCachedBoard(selectedResorts);
       if (cached) {
+        hasBoardRef.current = true;
         setBoard(cached.data);
         setCachedAt(cached.cachedAt);
         setFromCache(true);
         setBoardError(null);
       } else {
+        hasBoardRef.current = false;
+        setBoard(null);
+        setCachedAt(null);
+        setFromCache(false);
         setBoardError(error?.message || 'Could not load the lift board.');
       }
     } finally {
@@ -212,19 +230,10 @@ export default function LiftBoard() {
 
   useEffect(() => {
     if (isOffline) return undefined;
-    const delay = batterySaver ? 60_000 : 20_000;
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      loadBoard();
-    }, delay);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && !isOfflineNow()) loadBoard();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+    const delay = (batterySaver || prefersLowData()) ? 60_000 : 20_000;
+    return startVisibleTimer(() => {
+      if (!isOfflineNow()) loadBoard();
+    }, delay, { runOnVisible: true });
   }, [isOffline, batterySaver, loadBoard]);
 
   // Onboarding state.
@@ -257,7 +266,7 @@ export default function LiftBoard() {
     }
     const state = await getBackgroundLocationState();
     setBgState({ native: true, granted: Boolean(state.granted), mode: state.mode || 'unknown' });
-    if (state.granted) setBgMessage('Background location is on. vRTIQ can time lifts while the app is closed.');
+    if (state.granted) setBgMessage('Background location is on. vrtIQ can time lifts while the app is closed.');
   }, []);
 
   useEffect(() => {
@@ -296,9 +305,6 @@ export default function LiftBoard() {
   const handleTogglePin = useCallback((liftId) => {
     const next = togglePinnedLift(liftId);
     setPinned(next);
-    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      try { Notification.requestPermission().catch(() => {}); } catch { /* ignore */ }
-    }
   }, []);
 
   // Routing for the first selected mountain, or from the lift the rider is on.
@@ -321,41 +327,66 @@ export default function LiftBoard() {
     [recommendation?.primary, ridingLiftName]
   );
 
-  // Make the visible next-lift cue in advance once the voice is loaded, so the
-  // Test button and live cues start at once.
+  // Make the visible next-lift cue in advance only when voice cues are on, so
+  // silent users do not spend CPU and battery making clips on every refresh.
   useEffect(() => {
-    if (recommendationLoading || recommendationError || !recommendation) return;
+    if (!audioEnabled || batterySaver || recommendationLoading || recommendationError || !recommendation) return;
     prefetchNeuralCue(nextCueText);
-  }, [nextCueText, recommendation, recommendationLoading, recommendationError, prefetchNeuralCue]);
+  }, [audioEnabled, batterySaver, nextCueText, recommendation, recommendationLoading, recommendationError, prefetchNeuralCue]);
 
   useEffect(() => {
     if (!primaryResort?.id && !ridingLiftId) {
       setRecommendation(null);
+      setRecommendationError(null);
+      setRecommendationLoading(false);
       return undefined;
     }
+    // Offline: use the saved board for resort picks, with the same reachability
+    // and wait goals as the online recommendation. A from-lift pick needs the
+    // live connection map, so wait until the connection returns.
     if (isOffline) {
-      setRecommendation(null);
-      setRecommendationError('The best lift updates when you are back online.');
+      const offline = board && !ridingLiftId
+        ? pickBestOfflineLift({ board, resortId: primaryResort?.id || selectedResorts[0], goal })
+        : null;
+      setRecommendation(offline);
+      setRecommendationError(offline ? null : 'The best lift updates when you are back online.');
       setRecommendationLoading(false);
       return undefined;
     }
     let cancelled = false;
     setRecommendationLoading(true);
     setRecommendationError(null);
+    // Count a rider once per ride or resort and goal. Background board
+    // refreshes use preview mode so polling does not inflate active riders.
+    const routeKey = ridingLiftId ? `lift:${ridingLiftId}|${goal}` : `resort:${primaryResort.id}|${goal}`;
+    const persist = persistedRouteRef.current !== routeKey;
     const payload = ridingLiftId
-      ? { from_lift_id: ridingLiftId, goal, count: 1 }
-      : { resort_id: primaryResort.id, goal, count: 1 };
+      ? { from_lift_id: ridingLiftId, goal, count: 1, preview: !persist }
+      : { resort_id: primaryResort.id, goal, count: 1, preview: !persist };
     api.routing.recommend(payload)
-      .then((result) => { if (!cancelled) setRecommendation(result); })
+      .then((result) => {
+        if (cancelled) return;
+        if (persist) persistedRouteRef.current = routeKey;
+        setRecommendation(result);
+      })
       .catch((error) => {
-        if (!cancelled) {
+        if (cancelled) return;
+        const fallback = board && !ridingLiftId
+          ? pickBestOfflineLift({ board, resortId: primaryResort?.id || selectedResorts[0], goal })
+          : null;
+        if (fallback) {
+          setRecommendation(fallback);
+          setRecommendationError(null);
+        } else {
           setRecommendation(null);
           setRecommendationError(error?.message || 'A suggestion is not available right now.');
         }
       })
       .finally(() => { if (!cancelled) setRecommendationLoading(false); });
     return () => { cancelled = true; };
-  }, [goal, primaryResort?.id, ridingLiftId, isOffline]);
+    // board refreshes are the trigger that keeps the best lift current.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goal, primaryResort?.id, ridingLiftId, isOffline, board]);
 
   const handleGoal = (nextGoal) => {
     setRoutingGoal(nextGoal);
@@ -404,7 +435,7 @@ export default function LiftBoard() {
     setAudioEnabled(next);
     if (next) {
       // The tap unlocks audio for later cues and plays a short confirmation.
-      // The voice loads when the app opens, so this cue is ready at once.
+      // The voice loads on demand if it is not ready yet.
       if (!batterySaver) speak(buildVoiceStartCue(), { force: true }).catch(() => {});
     } else {
       stopSpeaking();
@@ -443,7 +474,7 @@ export default function LiftBoard() {
       else if (result.error) setBgMessage(result.error);
       else setBgMessage('Choose Allow all the time (Always Allow on iPhone). You can check again after returning to vRTIQ.');
     } else {
-      setBgMessage('Open the vRTIQ phone app for all-the-time background timing. In this browser, location works while the page is open.');
+      setBgMessage('Open the vrtIQ phone app for all-the-time background timing. In this browser, location works while the page is open.');
     }
   };
 
@@ -453,6 +484,7 @@ export default function LiftBoard() {
   const notificationsActive = notificationsOn && notificationPermission === 'granted';
   const voiceLoading = selectedProvider === 'kokoro' && neuralVoiceState.status === 'loading';
   const voiceCuePending = selectedProvider === 'kokoro' && neuralSupported
+    && audioEnabled && !batterySaver
     && neuralVoiceState.status === 'ready'
     && Boolean(recommendation) && !recommendationLoading && !recommendationError
     && !isCueReady(nextCueText);
@@ -821,7 +853,7 @@ export default function LiftBoard() {
               </div>
 
               <div className="mt-3 rounded-2xl border border-line bg-canvas/70 p-4">
-                {recommendationLoading ? (
+                {recommendationLoading && !recommendation ? (
                   <span className="inline-flex items-center gap-2 text-sm font-medium text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Finding the best lift…</span>
                 ) : recommendationError ? (
                   <span className="text-sm font-medium leading-relaxed text-muted">{recommendationError}</span>

@@ -5,11 +5,14 @@ import {
   isOfflineNow,
   readAudioEnabled,
   readSimulatedBattery,
+  prefersMeteredNetwork,
   readSimulatedOffline,
   writeAudioEnabled,
   writeSimulatedBattery,
   writeSimulatedOffline,
 } from './deviceState';
+import { isPreviewMode } from './preview';
+import { startVisibleTimer } from './visibleTimer';
 import { enqueuePendingObservation, getPendingObservations, removePendingObservations } from './offlineStore';
 import {
   isEnglishVoice,
@@ -87,7 +90,9 @@ export function DeviceConditionsProvider({ children }) {
   const [voiceLoadDone, setVoiceLoadDone] = useState(() => voices.length > 0);
   const [voicePreference, setVoicePreferenceState] = useState(() => readVoicePreference());
   const [neuralVoiceState, setNeuralVoiceState] = useState({
-    status: neuralSupported ? 'loading' : 'unavailable',
+    status: neuralSupported
+      ? ((isPreviewMode() || prefersMeteredNetwork() || (readSimulatedBattery() ?? 92) < 20) ? 'idle' : 'loading')
+      : 'unavailable',
     percent: null,
     voiceId: null,
   });
@@ -227,18 +232,24 @@ export function DeviceConditionsProvider({ children }) {
     refresh();
     const handleVoicesChanged = () => refresh();
     try { synth.addEventListener?.('voiceschanged', handleVoicesChanged); } catch { /* ignore */ }
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      refresh();
-      if (tries >= 12) {
-        setVoiceLoadDone(true);
-        clearInterval(timer);
-      }
-    }, 500);
+    let timer = null;
+    // Most browsers already have voices at startup. Only poll when the list is
+    // still empty, and stop as soon as voices arrive.
+    if (loadSpeechVoices().length === 0) {
+      let tries = 0;
+      timer = setInterval(() => {
+        tries += 1;
+        refresh();
+        if (tries >= 12 || loadSpeechVoices().length > 0) {
+          setVoiceLoadDone(true);
+          clearInterval(timer);
+          timer = null;
+        }
+      }, 500);
+    }
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
       try { synth.removeEventListener?.('voiceschanged', handleVoicesChanged); } catch { /* ignore */ }
     };
   }, [speechAvailable]);
@@ -300,12 +311,15 @@ export function DeviceConditionsProvider({ children }) {
   }, [neuralSupported, pickerVoices]);
   const voicesLoading = speechAvailable && !voiceLoadDone && pickerVoices.length === 0;
 
-  // Start loading the selected neural voice as soon as the app opens. The
-  // start cue is made in advance too, so tapping "Start voice cues" is instant.
+  // Start loading the selected neural voice after the first screen settles.
+  // The start cue is made in advance too, so tapping "Start voice cues" is
+  // instant. Skip the automatic 92 MB load on mobile data, slow links, data
+  // saver, battery saver, hidden pages, and the landing page device preview.
   const preloadVoiceId = neuralSupported && selectedProvider === 'kokoro' ? selectedNeuralVoice.id : '';
+  const skipNeuralPreload = batterySaver || isPreviewMode() || prefersMeteredNetwork();
   useEffect(() => {
     if (!preloadVoiceId) return undefined;
-    if (batterySaver) {
+    if (skipNeuralPreload || !isPageVisible) {
       setNeuralVoiceState((previous) => (
         previous.status === 'ready' && previous.voiceId === preloadVoiceId
           ? previous
@@ -322,25 +336,41 @@ export function DeviceConditionsProvider({ children }) {
       return undefined;
     }
     let cancelled = false;
-    setNeuralVoiceState((previous) => {
-      if (previous.status === 'loading' && previous.voiceId === preloadVoiceId) return previous;
-      return { status: 'loading', percent: null, voiceId: preloadVoiceId };
-    });
-    // Try even when offline: the browser cache and service worker can serve
-    // the voice files already. When the connection returns, retry on error.
-    prepareNeuralVoice(preloadVoiceId).then((ready) => {
+    let idleHandle = null;
+    let timeoutHandle = null;
+    const start = () => {
       if (cancelled) return;
-      if (ready) readyVoiceRef.current = preloadVoiceId;
-      setNeuralVoiceState((previous) => (
-        ready
-          ? { status: 'ready', percent: 100, voiceId: preloadVoiceId }
-          : { status: 'error', percent: previous.voiceId === preloadVoiceId ? previous.percent : null, voiceId: preloadVoiceId }
-      ));
-    });
-    return () => { cancelled = true; };
+      setNeuralVoiceState((previous) => {
+        if (previous.status === 'loading' && previous.voiceId === preloadVoiceId) return previous;
+        return { status: 'loading', percent: null, voiceId: preloadVoiceId };
+      });
+      // Try even when offline: the browser cache and service worker can serve
+      // the voice files already. When the connection returns, retry on error.
+      prepareNeuralVoice(preloadVoiceId).then((ready) => {
+        if (cancelled) return;
+        if (ready) readyVoiceRef.current = preloadVoiceId;
+        setNeuralVoiceState((previous) => (
+          ready
+            ? { status: 'ready', percent: 100, voiceId: preloadVoiceId }
+            : { status: 'error', percent: previous.voiceId === preloadVoiceId ? previous.percent : null, voiceId: preloadVoiceId }
+        ));
+      });
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(start, { timeout: 3000 });
+    } else {
+      timeoutHandle = setTimeout(start, 1200);
+    }
+    return () => {
+      cancelled = true;
+      if (idleHandle !== null && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+    };
     // isOffline is a retry trigger when the connection comes back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preloadVoiceId, isOffline, batterySaver]);
+  }, [preloadVoiceId, isOffline, skipNeuralPreload, isPageVisible]);
 
   const setSelectedVoice = useCallback((key) => {
     if (isNeuralVoiceKey(key)) {
@@ -615,12 +645,11 @@ export function DeviceConditionsProvider({ children }) {
   // Low-frequency sync check only while the app is visible and battery is OK.
   // Lift observations made in the background still try to send right away.
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const timer = setInterval(() => {
+    if (typeof document === 'undefined' || batterySaver) return undefined;
+    return startVisibleTimer(() => {
       if (document.visibilityState === 'hidden') return;
-      if (!isOfflineNow() && !batterySaver) flushPendingObservations();
+      if (!isOfflineNow()) flushPendingObservations();
     }, 45_000);
-    return () => clearInterval(timer);
   }, [batterySaver, flushPendingObservations]);
 
   const value = useMemo(() => ({

@@ -19,6 +19,7 @@ const MIME = {
   '.wasm': 'application/wasm',
   '.data': 'application/octet-stream',
   '.onnx': 'application/octet-stream',
+  '.woff2': 'font/woff2',
 };
 
 let server;
@@ -167,6 +168,109 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   expect(registrationCount).toBe(0);
 });
 
+test('landing device lab runs the real app in iPhone and Android phone frames', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const apiRequests = [];
+  const heavyVoiceRequests = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('/voice/') || /kokoroWorker-/.test(url)) heavyVoiceRequests.push(url);
+  });
+  const board = {
+    generated_at: '2026-12-16T23:30:00.000Z',
+    best_pick_resort_id: 'alpental',
+    resorts: [{
+      id: 'alpental', name: 'Alpental', region: 'Washington', pass_tier: 'ikon',
+      local_hour: 9, snow: null,
+      summary: { open_lifts_count: 4, total_lifts_count: 5, avg_wait_minutes: 12 },
+      lifts: [],
+    }],
+  };
+  const recommendation = {
+    resort_id: 'alpental', resort_name: 'Alpental', goal: 'balanced',
+    primary: {
+      lift_id: 'armstrong-express', lift_name: 'Armstrong Express', resort_id: 'alpental',
+      resort_name: 'Alpental', predicted_arrival_wait_minutes: 9, displayed_wait_minutes: 9,
+      reason: 'Open lifts with the best mix.',
+    },
+    message: '',
+  };
+  await page.route('**/api/v1/**', async (route) => {
+    const url = route.request().url();
+    apiRequests.push(url);
+    if (url.includes('/routing/recommend')) return route.fulfill({ json: recommendation });
+    if (url.includes('/board')) return route.fulfill({ json: board });
+    if (url.includes('/resorts')) return route.fulfill({ json: { resorts: [] } });
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: SUMMARY }));
+
+  await page.goto(`${baseUrl}/`);
+  const lab = page.getByTestId('device-lab');
+  await lab.scrollIntoViewIfNeeded();
+  await expect(lab).toBeVisible();
+  await expect(page.getByTestId('device-lab-meta')).toContainText('iPhone 15 Pro');
+  await expect(page.getByTestId('device-lab-meta')).toContainText('393 × 852');
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-platform', 'ios');
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-cutout', 'island');
+  await expect(page.getByTestId('device-launch')).toBeVisible();
+  // The app is not loaded until the visitor asks for it.
+  await expect(page.getByTestId('device-lab-frame')).toBeHidden();
+  expect(apiRequests.some((url) => url.includes('/routing/recommend'))).toBe(false);
+
+  // Switch to an Android phone before launching.
+  await page.getByTestId('device-option-pixel-8').click();
+  await expect(page.getByTestId('device-lab-meta')).toContainText('Pixel 8');
+  await expect(page.getByTestId('device-lab-meta')).toContainText('412 × 915');
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-platform', 'android');
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-cutout', 'punch');
+
+  await page.getByTestId('device-launch').click();
+  const frame = page.frameLocator('[data-testid="device-lab-frame"]');
+  await expect(page.getByTestId('device-lab-frame')).toBeVisible();
+  await expect(frame.getByTestId('glance-recommendation')).toBeVisible({ timeout: 20_000 });
+  await expect(frame.getByTestId('glance-recommendation-lift')).toHaveText('Armstrong Express');
+  await expect(frame.getByTestId('privacy-modal')).toHaveCount(0);
+  expect(apiRequests.some((url) => url.includes('/app/presence'))).toBe(false);
+  // Preview mode skips the large neural voice download and worker.
+  expect(heavyVoiceRequests).toEqual([]);
+
+  // Parent controls change the real app inside the frame.
+  await page.getByTestId('device-theme-dark').click();
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => frame.locator('html').evaluate((node) => node.classList.contains('dark'))).toBe(true);
+  await page.getByTestId('device-toggle-battery').click();
+  await expect(frame.getByTestId('glance-battery-saver')).toBeVisible();
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-battery-saver', 'true');
+  await page.getByTestId('device-toggle-offline').click();
+  await expect(frame.getByTestId('glance-offline')).toBeVisible();
+  await expect(page.getByTestId('device-toggle-offline')).toHaveAttribute('aria-pressed', 'true');
+
+  // A control inside the app reports back to the phone frame.
+  await frame.getByTestId('theme-toggle').click();
+  await expect.poll(() => frame.locator('html').evaluate((node) => node.classList.contains('dark'))).toBe(false);
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByTestId('device-theme-light')).toHaveAttribute('aria-pressed', 'true');
+
+  // Switch to a compact iPhone while the app is running.
+  await page.getByTestId('device-option-iphone-se').click();
+  await expect(page.getByTestId('device-lab-meta')).toContainText('iPhone SE');
+  await expect(page.getByTestId('device-lab-meta')).toContainText('375 × 667');
+  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-home-button', 'true');
+  await expect(frame.getByTestId('glance-offline')).toBeVisible();
+
+  // Reset returns the demo to a clean light, online state.
+  await page.getByTestId('device-reset').click();
+  await expect(page.getByTestId('device-theme-light')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('device-toggle-offline')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('device-toggle-battery')).toHaveAttribute('aria-pressed', 'false');
+  await expect(frame.getByTestId('glance-recommendation')).toBeVisible({ timeout: 20_000 });
+  await expect(frame.getByTestId('privacy-modal')).toHaveCount(0);
+
+  expect(pageErrors).toEqual([]);
+});
+
 test('landing page fits phones and recovers when live data fails', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -216,6 +320,12 @@ test('/app/ serves the built app, keeps its worker and offline cache, and old pa
   const manifest = await page.evaluate(async () => (await fetch('/app/manifest.webmanifest')).json());
   expect(manifest.scope).toBe('/app/');
   expect(manifest.start_url).toBe('/app/');
+  // The public precache keeps fonts and leaves the big voice worker and admin
+  // chart bundle out of the first install.
+  const swText = await page.evaluate(async () => (await fetch('/app/sw.js')).text());
+  expect(swText).toMatch(/url:"assets\/[^"]+\.woff2"/);
+  expect(swText).not.toContain('url:"assets/kokoroWorker-');
+  expect(swText).not.toContain('url:"assets/Admin-');
   const scope = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     return new URL(registration.scope).pathname;

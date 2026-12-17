@@ -85,13 +85,20 @@ export function serializeWaitState(row) {
 
 export async function buildResortBoard(db, resortRow, { now = new Date() } = {}) {
   const resort = hydrateResortRow(resortRow);
-  const lifts = (await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).map(hydrateLiftRow);
-  const snow = await getLatestSnow(db, resort.id);
+  // Fetch lifts, snow, and all wait states for this resort together instead of
+  // one wait-state query per lift. This keeps board refreshes fast on a remote
+  // database and saves battery and data on the phone.
+  const [lifts, snow, stateRows] = await Promise.all([
+    Promise.resolve(all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).then((rows) => rows.map(hydrateLiftRow)),
+    getLatestSnow(db, resort.id),
+    all(db, 'SELECT ws.* FROM lift_wait_states ws JOIN lifts l ON l.id = ws.lift_id WHERE l.resort_id = ?', resort.id),
+  ]);
+  const statesByLift = new Map(stateRows.map((row) => [row.lift_id, row]));
   const local = getLocalParts(resort.timezone, now);
 
   const liftCards = [];
   for (const lift of lifts) {
-    let stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', lift.id);
+    let stateRow = statesByLift.get(lift.id) || null;
     if (!stateRow) {
       await recalculateLiftWaitState(db, lift.id, { now });
       stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', lift.id);
@@ -164,10 +171,8 @@ export async function buildBoard(db, { resortIds = null, now = new Date(), inclu
   }
 
   const nowDate = now instanceof Date ? now : new Date(now);
-  const resorts = [];
-  for (const row of rows) {
-    resorts.push(await buildResortBoard(db, row, { now: nowDate }));
-  }
+  // Resorts are independent, so build them in parallel and keep caller order.
+  const resorts = await Promise.all(rows.map((row) => buildResortBoard(db, row, { now: nowDate })));
 
   const candidates = resorts.filter((resort) => resort.summary.open_lifts_count > 0);
   const sorted = [...candidates].sort((a, b) =>

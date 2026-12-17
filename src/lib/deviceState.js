@@ -63,6 +63,31 @@ export function isOfflineNow() {
   return false;
 }
 
+// Slow or data-saving connections: slow down background refreshes.
+export function prefersLowData() {
+  try {
+    const connection = typeof navigator !== 'undefined' ? navigator.connection : null;
+    if (!connection) return false;
+    if (connection.saveData) return true;
+    return ['slow-2g', '2g', '3g'].includes(String(connection.effectiveType || ''));
+  } catch {
+    return false;
+  }
+}
+
+// Skip large automatic downloads (the voice model) on mobile data, slow links,
+// or when the browser asks to save data. User taps still load the voice.
+export function prefersMeteredNetwork() {
+  try {
+    const connection = typeof navigator !== 'undefined' ? navigator.connection : null;
+    if (!connection) return false;
+    if (prefersLowData()) return true;
+    return connection.type === 'cellular';
+  } catch {
+    return false;
+  }
+}
+
 export class OfflineError extends Error {
   constructor(message = 'You are offline. Cached mountain data will be used.') {
     super(message);
