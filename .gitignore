@@ -27,6 +27,8 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/e2e*
+data/social-uploads/
+backend/data/
 
 # Logs
 logs

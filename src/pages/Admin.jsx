@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, BarChart3, BookOpen, Check, ChevronDown, CloudSnow, Copy, KeyRound, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, BookOpen, CalendarDays, Check, ChevronDown, CloudSnow, Copy, KeyRound, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
   Save, ShieldCheck, Snowflake, ThermometerSnowflake, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -15,6 +15,7 @@ import LiftActivityPanel from '@/components/LiftActivityPanel';
 import ResortEditorForm from '@/components/ResortEditorForm';
 import LiftEditorForm from '@/components/LiftEditorForm';
 import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from '@/components/LiftConnectionPicker';
+import AdminSocialSection from './AdminSocial';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
 
@@ -532,7 +533,7 @@ function AdminApiKeysSection({ onNotice }) {
       const payload = {
         name: form.name.trim(),
         plan: form.plan,
-        scopes: [form.scope],
+        scopes: form.scope.split(',').filter(Boolean),
         rate_limit_per_minute: Number(form.rate) || 60,
       };
       if (form.expires.trim()) payload.expires_in_days = Number(form.expires);
@@ -614,6 +615,8 @@ function AdminApiKeysSection({ onNotice }) {
             <select data-testid="admin-api-key-scope" value={form.scope} onChange={(event) => setForm((p) => ({ ...p, scope: event.target.value }))} className="field mt-1">
               <option value="read">read — board and routing</option>
               <option value="ingest">ingest — wait and presence reports</option>
+              <option value="read,social">read + social — board and scheduled posts</option>
+              <option value="social">social — scheduled posts and results</option>
             </select>
           </label>
           <label className="text-xs font-bold text-ink">
@@ -735,6 +738,10 @@ const ADMIN_PAGE_META = {
     title: 'Docs & API',
     subtitle: 'Internal guide for super admins and approved API clients. This page is not public.',
   },
+  social: {
+    title: 'Social posts',
+    subtitle: 'Edit upcoming Facebook and Instagram posts, set their times, and turn a scripted video into a reel.',
+  },
 };
 
 function AdminHomeContent() {
@@ -743,15 +750,17 @@ function AdminHomeContent() {
   const cleanPath = location.pathname.replace(/\/+$/, '') || '/admin';
   const activePage = cleanPath.endsWith('/analytics')
     ? 'analytics'
-    : cleanPath.endsWith('/contact')
-      ? 'contact'
-      : cleanPath.endsWith('/accounts')
-        ? 'accounts'
-        : cleanPath.endsWith('/docs')
-          ? 'docs'
-          : cleanPath === '/admin'
-            ? 'mountains'
-            : 'notFound';
+    : cleanPath.endsWith('/social')
+      ? 'social'
+      : cleanPath.endsWith('/contact')
+        ? 'contact'
+        : cleanPath.endsWith('/accounts')
+          ? 'accounts'
+          : cleanPath.endsWith('/docs')
+            ? 'docs'
+            : cleanPath === '/admin'
+              ? 'mountains'
+              : 'notFound';
   const [resorts, setResorts] = useState([]);
   const [selectedResortId, setSelectedResortId] = useState('');
   const [insight, setInsight] = useState(null);
@@ -1142,7 +1151,7 @@ function AdminHomeContent() {
   const outlierItems = Array.isArray(outlierInfo.items) ? outlierInfo.items : [];
   const outlierCount = Number(outlierInfo.count) || 0;
 
-  if (activePage === 'notFound' || ((activePage === 'contact' || activePage === 'accounts' || activePage === 'docs') && !isSuperAdmin)) {
+  if (activePage === 'notFound' || (['social', 'contact', 'accounts', 'docs'].includes(activePage) && !isSuperAdmin)) {
     return <Navigate to="/admin" replace />;
   }
 
@@ -1151,6 +1160,7 @@ function AdminHomeContent() {
     { key: 'mountains', to: '/admin', end: true, label: 'Mountains & lifts', icon: Mountain, testId: 'admin-nav-lifts' },
     { key: 'analytics', to: '/admin/analytics', label: 'Analytics', icon: Activity, testId: 'admin-nav-analytics' },
     ...(isSuperAdmin ? [
+      { key: 'social', to: '/admin/social', label: 'Social posts', icon: CalendarDays, testId: 'admin-nav-social' },
       { key: 'contact', to: '/admin/contact', label: 'Contact messages', icon: Mail, testId: 'admin-nav-contact' },
       { key: 'accounts', to: '/admin/accounts', label: 'Admin accounts', icon: Users, testId: 'admin-nav-accounts' },
       { key: 'docs', to: '/admin/docs', label: 'Docs & API', icon: BookOpen, testId: 'admin-nav-docs' },
@@ -1351,6 +1361,10 @@ function AdminHomeContent() {
             Dismiss
           </button>
         </div>
+      )}
+
+      {activePage === 'social' && isSuperAdmin && (
+        <AdminSocialSection onNotice={setNotice} />
       )}
 
       {activePage === 'accounts' && isSuperAdmin && (

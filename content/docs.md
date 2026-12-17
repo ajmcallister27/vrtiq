@@ -22,9 +22,9 @@ Open [vrtiq.com/app](https://vrtiq.com/app/). No install and no sign-up are need
 
 Installed web apps open straight to **At a glance**, not the landing page.
 
-### Try it without a phone
+### Open the app
 
-The [landing page](https://vrtiq.com/#try) has a device lab. It runs the real app inside accurate phone frames for iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE. You can switch light and dark mode, test offline mode and battery saver, and reset the demo. Demo settings use separate in-memory storage and do not change your real app settings.
+Open the app at [vrtiq.com/app](https://vrtiq.com/app/). It runs in any modern phone or computer browser and can be installed on your phone. The old landing-page voice tester and phone simulator were removed; the app itself has the full board, voice controls, and settings.
 
 ## Using the app
 
@@ -66,7 +66,7 @@ From a lift you just rode, vrtIQ only suggests lifts you can reach through the m
 
 ### Offline mode
 
-When the connection drops, or when you switch on **Offline mode** in the device lab:
+When the connection drops:
 
 - The board uses the last saved snapshot for your selected mountains.
 - The offline label shows when the snapshot was saved.
@@ -78,7 +78,7 @@ A saved board is a snapshot, not live data. It cannot know about a closure that 
 
 ### Battery saver
 
-Battery saver starts when the battery drops below 20%. It can also be simulated in the device lab.
+Battery saver starts when the battery drops below 20% or when the phone's battery saver is on.
 
 In battery saver, vrtIQ:
 
@@ -146,7 +146,7 @@ Voice cues and next-lift notifications are off until you turn them on.
 
 The built-in voices are **Heart** and **Michael**, part of the open-source Kokoro-82M model running on your device with ONNX Runtime. Cue text and audio stay on the phone. After the voice files are downloaded, cues work offline. Clips are cached so repeated cues play at once.
 
-The voice loads after the first screen settles on a suitable connection. It does not load automatically on battery saver, Data Saver, cellular or slow connections, hidden pages, or the landing-page device demo. Tapping **Start voice cues** or **Test voice** still loads it on demand. You can choose a device voice as a fallback or as your main voice.
+The voice loads after the first screen settles on a suitable connection. It does not load automatically on battery saver, Data Saver, cellular or slow connections, hidden pages, or the landing page. Tapping **Start voice cues** or **Test voice** still loads it on demand. You can choose a device voice as a fallback or as your main voice.
 
 ### Notifications
 
@@ -247,6 +247,12 @@ No. The public app has no sign-up, and riders do not log in.
 ### Does vrtIQ work without location?
 
 Yes. Choose **Browse without location** and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions.
+
+### How do super admins schedule social posts and edit reels?
+
+Super admins open `/admin/social`. The page lists upcoming Facebook and Instagram posts. You can edit a caption, change the date and time, pick platforms, add an image post, delete a draft, publish now, or retry a failed post.
+
+The Reel studio turns a scripted video into a vertical Reel. Pick a script template, follow the lines on camera, choose a style, and upload the clip. The editor cuts long pauses and dead air, frames the video at 1080×1920, and adds a hook title, captions, a call to action, and the vrtIQ watermark. Clips must be 3 to 90 seconds after cuts. The finished reel joins the schedule and posts automatically at its time. See `marketing/README.md` for the posting setup.
 
 ### Does it work offline?
 

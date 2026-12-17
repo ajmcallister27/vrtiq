@@ -117,4 +117,4 @@ Site-wide files:
 
 ## Social images and posts
 
-`marketing/config.json` holds the 14 daily social posts and their images. `npm run social:images` renders `landing/social/*.jpg` at 1080×1350; commit those JPEGs so the daily workflow does not need a browser. Copy changes in `config.json` need a fresh `npm run social:images` and a push to `master` before the next scheduled run. See [`marketing/README.md`](../marketing/README.md).
+`marketing/config.json` holds the 14 social post templates and their images, and `marketing/reel-scripts.json` holds the reel studio scripts. `npm run build:content` writes `backend/private/social-defaults.json`, which seeds the initial schedule and fills the reel studio menus, so run it after editing those files. Existing scheduled posts are edited on `/admin/social` and are not overwritten by the seed. `npm run social:images` renders `landing/social/*.jpg` at 1080×1350; commit those JPEGs so the publishing workflow does not need a browser. See [`marketing/README.md`](../marketing/README.md).

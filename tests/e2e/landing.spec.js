@@ -124,7 +124,15 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   await expect(page.locator('footer').getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app/');
   await expect(page.locator('footer').getByRole('link', { name: 'Mountain staff' })).toHaveAttribute('href', '/app/admin');
   await expect(page.locator('body')).toContainText('vrtiq.com/app');
-  await expect(page.locator('body')).toContainText('Kokoro neural voices');
+  // The voice tester and the phone simulator were removed: visitors open the app.
+  await expect(page.locator('#voices')).toHaveCount(0);
+  await expect(page.locator('#try')).toHaveCount(0);
+  await expect(page.getByTestId('device-lab')).toHaveCount(0);
+  await expect(page.locator('script[src="/emulator.js"]')).toHaveCount(0);
+  await expect(page.locator('.nav-links')).not.toContainText('Voices');
+  await expect(page.locator('.nav-links')).not.toContainText('Try it');
+  await expect(page.locator('body')).not.toContainText('Kokoro neural voices');
+  await expect(page.locator('body')).not.toContainText('Try the real app on iPhone and Android');
   await expect(page.locator('body')).toContainText('At a glance');
   await expect(page.locator('body')).not.toContainText('ElevenLabs');
   await expect(page.locator('body')).not.toContainText('Piper');
@@ -138,7 +146,7 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
     width: img.naturalWidth,
     alt: img.getAttribute('alt') || '',
   })));
-  for (const src of ['/assets/lift-line-hero.webp', '/assets/lift-line-crowd.webp', '/assets/app-board-wide.webp', '/assets/app-board-phone.webp', '/assets/app-glance-phone.webp', '/assets/app-voice-panel.webp']) {
+  for (const src of ['/assets/lift-line-hero.webp', '/assets/lift-line-crowd.webp', '/assets/app-board-wide.webp', '/assets/app-board-phone.webp', '/assets/app-glance-phone.webp']) {
     expect(images.some((image) => image.src === src)).toBe(true);
   }
   // Scroll each lazy image into view so the browser fetches it, then check
@@ -182,110 +190,6 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
     return (await navigator.serviceWorker.getRegistrations()).length;
   });
   expect(registrationCount).toBe(0);
-});
-
-test('landing device lab runs the real app in iPhone and Android phone frames', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  const apiRequests = [];
-  const heavyVoiceRequests = [];
-  page.on('request', (request) => {
-    const url = request.url();
-    if (url.includes('/voice/') || /kokoroWorker-/.test(url)) heavyVoiceRequests.push(url);
-  });
-  const board = {
-    generated_at: '2026-12-16T23:30:00.000Z',
-    best_pick_resort_id: 'alpental',
-    resorts: [{
-      id: 'alpental', name: 'Alpental', region: 'Washington', pass_tier: 'ikon',
-      local_hour: 9, snow: null,
-      summary: { open_lifts_count: 4, total_lifts_count: 5, avg_wait_minutes: 12 },
-      lifts: [],
-    }],
-  };
-  const recommendation = {
-    resort_id: 'alpental', resort_name: 'Alpental', goal: 'balanced',
-    primary: {
-      lift_id: 'armstrong-express', lift_name: 'Armstrong Express', resort_id: 'alpental',
-      resort_name: 'Alpental', predicted_arrival_wait_minutes: 9, displayed_wait_minutes: 9,
-      reason: 'Open lifts with the best mix.',
-    },
-    message: '',
-  };
-  await page.route('**/api/v1/**', async (route) => {
-    const url = route.request().url();
-    apiRequests.push(url);
-    if (url.includes('/app/session')) return route.fulfill({ json: { token: 'device-app-token', expires_in: 1800 } });
-    if (url.includes('/routing/recommend')) return route.fulfill({ json: recommendation });
-    if (url.includes('/board')) return route.fulfill({ json: board });
-    if (url.includes('/resorts')) return route.fulfill({ json: { resorts: [] } });
-    return route.fulfill({ json: {} });
-  });
-  await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: SUMMARY }));
-
-  await page.goto(`${baseUrl}/`);
-  const lab = page.getByTestId('device-lab');
-  await lab.scrollIntoViewIfNeeded();
-  await expect(lab).toBeVisible();
-  await expect(page.getByTestId('device-lab-meta')).toContainText('iPhone 15 Pro');
-  await expect(page.getByTestId('device-lab-meta')).toContainText('393 × 852');
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-platform', 'ios');
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-cutout', 'island');
-  await expect(page.getByTestId('device-launch')).toBeVisible();
-  // The app is not loaded until the visitor asks for it.
-  await expect(page.getByTestId('device-lab-frame')).toBeHidden();
-  expect(apiRequests.some((url) => url.includes('/routing/recommend'))).toBe(false);
-
-  // Switch to an Android phone before launching.
-  await page.getByTestId('device-option-pixel-8').click();
-  await expect(page.getByTestId('device-lab-meta')).toContainText('Pixel 8');
-  await expect(page.getByTestId('device-lab-meta')).toContainText('412 × 915');
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-platform', 'android');
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-cutout', 'punch');
-
-  await page.getByTestId('device-launch').click();
-  const frame = page.frameLocator('[data-testid="device-lab-frame"]');
-  await expect(page.getByTestId('device-lab-frame')).toBeVisible();
-  await expect(frame.getByTestId('glance-recommendation')).toBeVisible({ timeout: 20_000 });
-  await expect(frame.getByTestId('glance-recommendation-lift')).toHaveText('Armstrong Express');
-  await expect(frame.getByTestId('privacy-modal')).toHaveCount(0);
-  expect(apiRequests.some((url) => url.includes('/app/presence'))).toBe(false);
-  // Preview mode skips the large neural voice download and worker.
-  expect(heavyVoiceRequests).toEqual([]);
-
-  // Parent controls change the real app inside the frame.
-  await page.getByTestId('device-theme-dark').click();
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(() => frame.locator('html').evaluate((node) => node.classList.contains('dark'))).toBe(true);
-  await page.getByTestId('device-toggle-battery').click();
-  await expect(frame.getByTestId('glance-battery-saver')).toBeVisible();
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-battery-saver', 'true');
-  await page.getByTestId('device-toggle-offline').click();
-  await expect(frame.getByTestId('glance-offline')).toBeVisible();
-  await expect(page.getByTestId('device-toggle-offline')).toHaveAttribute('aria-pressed', 'true');
-
-  // A control inside the app reports back to the phone frame.
-  await frame.getByTestId('theme-toggle').click();
-  await expect.poll(() => frame.locator('html').evaluate((node) => node.classList.contains('dark'))).toBe(false);
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByTestId('device-theme-light')).toHaveAttribute('aria-pressed', 'true');
-
-  // Switch to a compact iPhone while the app is running.
-  await page.getByTestId('device-option-iphone-se').click();
-  await expect(page.getByTestId('device-lab-meta')).toContainText('iPhone SE');
-  await expect(page.getByTestId('device-lab-meta')).toContainText('375 × 667');
-  await expect(page.getByTestId('device-shell')).toHaveAttribute('data-home-button', 'true');
-  await expect(frame.getByTestId('glance-offline')).toBeVisible();
-
-  // Reset returns the demo to a clean light, online state.
-  await page.getByTestId('device-reset').click();
-  await expect(page.getByTestId('device-theme-light')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('device-toggle-offline')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('device-toggle-battery')).toHaveAttribute('aria-pressed', 'false');
-  await expect(frame.getByTestId('glance-recommendation')).toBeVisible({ timeout: 20_000 });
-  await expect(frame.getByTestId('privacy-modal')).toHaveCount(0);
-
-  expect(pageErrors).toEqual([]);
 });
 
 test('landing page fits phones and recovers when live data fails', async ({ browser }) => {

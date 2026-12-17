@@ -39,7 +39,6 @@
     </script>
     <script src="/registerSW.js" defer></script>
     <script src="/app.js" defer></script>
-    <script src="/emulator.js" defer></script>
   </head>
   <body data-testid="landing-page">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -54,8 +53,6 @@
           <a href="#live">Live waits</a>
           <a href="#why">Why vrtIQ</a>
           <a href="#app">Inside the app</a>
-          <a href="#try">Try it</a>
-          <a href="#voices">Voices</a>
         </nav>
         <a class="btn btn-small btn-primary" data-testid="landing-nav-open-app" href="/app/">Open the app</a>
       </div>
@@ -231,128 +228,6 @@
                 Compare mountains side by side. Average wait, open lifts, and fresh snow at a glance.
               </figcaption>
             </figure>
-          </div>
-        </div>
-      </section>
-
-      <section class="device-section section" id="try" aria-labelledby="try-title">
-        <div class="container">
-          <div class="section-head center">
-            <p class="eyebrow">Test it right here</p>
-            <h2 id="try-title">Try the real app on iPhone and Android without a phone.</h2>
-            <p class="section-lede">This is the live vrtIQ app inside a phone-sized frame. Pick a phone, switch to dark mode, test battery saver, or go offline. No install or account is needed.</p>
-          </div>
-
-          <div class="device-lab" data-testid="device-lab">
-            <div class="device-lab-panel">
-              <fieldset class="lab-fieldset">
-                <legend>Phone model</legend>
-                <div class="device-options" role="group" aria-label="Phone model">
-                  <button type="button" class="device-option is-active" data-device="iphone-15-pro" data-testid="device-option-iphone-15-pro" aria-pressed="true">
-                    <span class="device-option-name">iPhone 15 Pro</span>
-                    <span class="device-option-meta">iPhone · 393 × 852</span>
-                  </button>
-                  <button type="button" class="device-option" data-device="pixel-8" data-testid="device-option-pixel-8" aria-pressed="false">
-                    <span class="device-option-name">Pixel 8</span>
-                    <span class="device-option-meta">Android · 412 × 915</span>
-                  </button>
-                  <button type="button" class="device-option" data-device="galaxy-s24" data-testid="device-option-galaxy-s24" aria-pressed="false">
-                    <span class="device-option-name">Galaxy S24</span>
-                    <span class="device-option-meta">Android · 360 × 780</span>
-                  </button>
-                  <button type="button" class="device-option" data-device="iphone-se" data-testid="device-option-iphone-se" aria-pressed="false">
-                    <span class="device-option-name">iPhone SE</span>
-                    <span class="device-option-meta">iPhone · 375 × 667</span>
-                  </button>
-                </div>
-              </fieldset>
-
-              <fieldset class="lab-fieldset">
-                <legend>Theme</legend>
-                <div class="lab-segment" role="group" aria-label="Theme">
-                  <button type="button" data-theme-choice="light" data-testid="device-theme-light" aria-pressed="true">Light</button>
-                  <button type="button" data-theme-choice="dark" data-testid="device-theme-dark" aria-pressed="false">Dark</button>
-                </div>
-              </fieldset>
-
-              <fieldset class="lab-fieldset">
-                <legend>Phone conditions</legend>
-                <div class="lab-switches">
-                  <button type="button" class="lab-switch" data-action="offline" data-testid="device-toggle-offline" aria-pressed="false">
-                    <span class="lab-switch-dot" aria-hidden="true"></span>
-                    <span><strong>Offline mode</strong><small>Use the saved board</small></span>
-                  </button>
-                  <button type="button" class="lab-switch" data-action="battery" data-testid="device-toggle-battery" aria-pressed="false">
-                    <span class="lab-switch-dot" aria-hidden="true"></span>
-                    <span><strong>Battery saver</strong><small>15% battery</small></span>
-                  </button>
-                </div>
-              </fieldset>
-
-              <div class="lab-actions">
-                <button type="button" class="btn btn-small btn-outline-dark" data-action="reset" data-testid="device-reset">Reset demo</button>
-                <a class="btn btn-small btn-outline-dark" href="/app/" target="_blank" rel="noopener" data-testid="device-open-full">Open full app</a>
-              </div>
-
-              <p class="lab-meta" data-testid="device-lab-meta">iPhone 15 Pro · 393 × 852 CSS px · 3× display · iOS 18</p>
-              <p class="lab-note">Tap and scroll inside the phone screen. Location prompts, notifications, background timing, and real voice audio can differ on a real phone. The first voice test downloads the offline voice.</p>
-            </div>
-
-            <div class="device-lab-stage" data-testid="device-lab-stage">
-              <div class="device-scaler" data-testid="device-scaler">
-                <div class="device-shell" data-platform="ios" data-device="iphone-15-pro" data-theme="light" data-cutout="island" data-testid="device-shell">
-                  <div class="device-screen">
-                    <div class="device-status" aria-hidden="true">
-                      <span class="device-time">9:41</span>
-                      <span class="device-cutout"></span>
-                      <span class="device-status-icons">
-                        <svg class="device-icon device-signal" viewBox="0 0 18 12" width="17" height="12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
-                        <svg class="device-icon device-wifi" viewBox="0 0 18 14" width="16" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 5.5a10.5 10.5 0 0 1 14 0"/><path d="M5 8.5a6.2 6.2 0 0 1 8 0"/><circle cx="9" cy="11.8" r="1.1" fill="currentColor" stroke="none"/></svg>
-                        <span class="device-battery"><i></i></span>
-                      </span>
-                    </div>
-                    <div class="device-viewport">
-                      <div class="device-poster" data-testid="device-lab-poster">
-                        <img src="/assets/app-glance-phone.webp" alt="" width="780" height="1688" loading="lazy" />
-                        <div class="device-poster-overlay">
-                          <span class="device-poster-badge">Live demo</span>
-                          <strong>Try vrtIQ on this phone</strong>
-                          <p>Tap to load the real app inside this frame.</p>
-                          <button type="button" class="btn btn-primary" data-action="launch" data-testid="device-launch">Launch live app</button>
-                        </div>
-                      </div>
-                      <iframe class="device-frame" data-testid="device-lab-frame" title="Live vrtIQ app preview" hidden></iframe>
-                    </div>
-                    <div class="device-homebar" aria-hidden="true"></div>
-                  </div>
-                  <div class="device-home-button" aria-hidden="true"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="voice-section section" id="voices" aria-labelledby="voices-title">
-        <div class="container split split-center">
-          <div class="voice-shot">
-            <div class="voice-shot-frame">
-              <img src="/assets/app-voice-panel.webp" alt="vrtIQ voice cues panel with the offline neural voice selected, a test button, and the next-lift cue text" width="648" height="940" loading="lazy" />
-            </div>
-          </div>
-          <div class="section-copy section-copy-dark">
-            <p class="eyebrow eyebrow-light">Hands-free help</p>
-            <h2 id="voices-title">Your next lift, spoken in a real voice.</h2>
-            <p class="section-lede">When you unload, vrtIQ calls out the next lift you can actually reach, with its wait time. Pick Heart or Michael, our built-in Kokoro neural voices: natural, free, unlimited, and on your phone even with no signal. Device voices stay as a backup.</p>
-            <ul class="pill-list" aria-label="Voice features">
-              <li>Two natural offline neural voices</li>
-              <li>Only suggests lifts you can reach</li>
-              <li>Free and unlimited</li>
-              <li>Test the cues first</li>
-              <li>Device voice fallback</li>
-              <li>Off until you start it</li>
-            </ul>
-            <a class="btn btn-primary btn-large" href="/app/">Try the voices in the app</a>
           </div>
         </div>
       </section>

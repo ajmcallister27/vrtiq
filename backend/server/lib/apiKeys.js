@@ -6,7 +6,7 @@ import { hashApiKey, safeKeyEquals } from './auth.js';
 import { httpError } from './admin.js';
 import { nowIso, uuid } from './util.js';
 
-export const API_KEY_SCOPES = ['read', 'ingest'];
+export const API_KEY_SCOPES = ['read', 'ingest', 'social'];
 export const API_PLANS = ['partner', 'internal', 'paid'];
 
 function parseScopes(raw) {

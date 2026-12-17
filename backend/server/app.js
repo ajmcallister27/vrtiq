@@ -12,6 +12,7 @@ import { attachUser } from './middleware.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createSocialPublicRouter } from './routes/social.js';
 import { get } from './lib/db.js';
 import { createContactService, DEFAULT_CONTACT_EMAIL_TO, DEFAULT_CONTACT_EMAIL_FROM } from './lib/contact.js';
 
@@ -32,6 +33,7 @@ export function createApp({
   resendApiKey = process.env.RESEND_API_KEY || '',
   contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
   contactEmailFrom = process.env.CONTACT_EMAIL_FROM || DEFAULT_CONTACT_EMAIL_FROM,
+  socialUploadDir = process.env.SOCIAL_UPLOAD_DIR ? path.resolve(String(process.env.SOCIAL_UPLOAD_DIR)) : null,
 } = {}) {
   if (!db) throw new Error('createApp requires a database connection.');
   const app = express();
@@ -39,6 +41,7 @@ export function createApp({
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
   app.locals.snowFetch = snowFetch;
   app.locals.geocodeFetch = geocodeFetch;
+  app.locals.socialUploadDir = socialUploadDir;
   app.locals.contactService = createContactService({
     apiKey: resendApiKey,
     emailTo: contactEmailTo,
@@ -138,6 +141,7 @@ export function createApp({
 
   app.use('/api/v1/auth', createAuthRouter(db));
   app.use('/api/v1/admin', createAdminRouter(db));
+  app.use('/api/v1', createSocialPublicRouter(db));
   app.use('/api/v1', createPublicRouter(db));
 
   app.use('/api', (req, res) => {

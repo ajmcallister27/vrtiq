@@ -16,7 +16,7 @@ const dryRun = process.argv.includes('--dry-run');
 const repo = process.env.GITHUB_REPOSITORY || 'ajmcallister27/vrtiq';
 
 const REQUIRED = ['FACEBOOK_PAGE_ID', 'FACEBOOK_PAGE_ACCESS_TOKEN', 'INSTAGRAM_USER_ID'];
-const OPTIONAL = ['GRAPH_API_VERSION', 'MARKETING_API_KEY'];
+const OPTIONAL = ['GRAPH_API_VERSION', 'MARKETING_API_KEY', 'MARKETING_API_URL'];
 
 function fail(message) {
   console.error(message);
@@ -63,4 +63,7 @@ for (const name of names) {
   }
   console.log(`Set ${name}`);
 }
-console.log('\nDone. Open the repo on GitHub → Actions → "Daily social posts" and run the workflow once with dry_run off to confirm live posting.');
+if (!values.MARKETING_API_KEY) {
+  console.warn('\nNote: MARKETING_API_KEY is not in .env.social. The scheduler needs an API key with read + social scopes. Create one in Admin → Admin accounts, add it to .env.social, and run this command again.');
+}
+console.log('\nDone. Open the repo on GitHub → Actions → "Scheduled social posts (Alpental + Snoqualmie West)" and run the workflow once with dry_run checked, then once with dry_run off.');

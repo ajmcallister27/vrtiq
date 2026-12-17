@@ -112,6 +112,12 @@ const routeSeo = {
     robots: NOINDEX_NOFOLLOW,
     canonical: null,
   },
+  'admin/social': {
+    title: 'Social posts — vrtIQ mountain staff',
+    description: 'Edit and schedule Facebook and Instagram posts and edit reels from uploaded video.',
+    robots: NOINDEX_NOFOLLOW,
+    canonical: null,
+  },
   login: {
     title: 'Staff sign in — vrtIQ',
     description: 'Sign in to manage mountains and lifts.',

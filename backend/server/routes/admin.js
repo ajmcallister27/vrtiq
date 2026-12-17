@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { all, get, run, transaction } from '../lib/db.js';
+import { all, get, parseJsonColumn, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
 import { getLatestSnow, serializeSnow } from '../lib/board.js';
 import { buildSnowDemandInsights, loadResortSnowSamples, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
@@ -36,6 +36,24 @@ import { assertResortAccess, requireAuth, requireCapability, requireRoles } from
 import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
 import { API_KEY_SCOPES, API_PLANS, createApiClient, listApiClients, revokeApiClient } from '../lib/apiKeys.js';
+import {
+  MAX_UPLOAD_BYTES,
+  REEL_EXTENSIONS,
+  createImagePost,
+  createReelPost,
+  deleteSocialPost,
+  getPostWithReel,
+  getReelRow,
+  getSocialPostRow,
+  listSocialPosts,
+  publishSocialPostNow,
+  retrySocialPost,
+  serializePost,
+  serializeReel,
+  updateSocialPost,
+} from '../lib/socialPosts.js';
+import { loadSocialDefaults } from '../lib/socialDefaults.js';
+import { resolveUploadDir, sourcePathFor } from '../lib/reelWorker.js';
 
 const PRIVATE_DOCS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../private/docs.json');
 
@@ -572,6 +590,232 @@ export function createAdminRouter(db) {
       if (!existing) throw httpError(404, 'Connection not found.');
       assertResortAccess(req.user, existing.from_resort_id);
       res.json(await deleteConnection(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ---- Social schedule and reel studio (super admin only) ----
+  const mediaBaseFor = (req) => `${req.protocol}://${req.get('host')}/api/v1/social/media`;
+
+  router.get('/social/posts', requireSuperAdmin, async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(await listSocialPosts(db, req));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/social/posts', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const post = await createImagePost(db, req.body || {}, { actorId: req.user.id });
+      res.status(201).json({ post });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/social/posts/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const { row, reel } = await updateSocialPost(db, req.params.id, req.body || {});
+      res.json({
+        post: serializePost(row, { reel, defaults: loadSocialDefaults(), mediaBase: mediaBaseFor(req) }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/social/posts/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const { row, reel } = await getPostWithReel(db, req.params.id);
+      const result = await deleteSocialPost(db, row.id);
+      if (reel) {
+        const uploadDir = resolveUploadDir(req.app);
+        for (const ext of REEL_EXTENSIONS) {
+          fs.rmSync(path.join(uploadDir, `${reel.id}.${ext}`), { force: true });
+        }
+      }
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/social/posts/:id/publish-now', requireSuperAdmin, async (req, res, next) => {
+    try {
+      await publishSocialPostNow(db, req.params.id);
+      res.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/social/posts/:id/retry', requireSuperAdmin, async (req, res, next) => {
+    try {
+      await retrySocialPost(db, req.params.id);
+      res.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/social/reels', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const { post, reel } = await createReelPost(db, req.body || {}, { actorId: req.user.id });
+      res.status(201).json({
+        post: serializePost(post, { reel, defaults: loadSocialDefaults(), mediaBase: mediaBaseFor(req) }),
+        reel: serializeReel(reel, { mediaBase: mediaBaseFor(req) }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/social/reels/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const reel = await getReelRow(db, req.params.id);
+      const post = await getSocialPostRow(db, reel.post_id);
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        reel: serializeReel(reel, { mediaBase: mediaBaseFor(req) }),
+        post: serializePost(post, { reel, defaults: loadSocialDefaults(), mediaBase: mediaBaseFor(req) }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Stream the raw video to a temp file, then let the background worker edit it.
+  router.put('/social/reels/:id/video', requireSuperAdmin, async (req, res) => {
+    let reel;
+    try {
+      reel = await getReelRow(db, req.params.id);
+      const post = await get(db, 'SELECT * FROM social_posts WHERE id = ?', reel.post_id);
+      if (!post) return res.status(404).json({ error: 'Social post not found.' });
+      const results = parseJsonColumn(post.results, {});
+      if (post.status === 'published' || Object.values(results).some((item) => item?.status === 'published')) {
+        return res.status(400).json({ error: 'This post already has a published platform. Create a new reel instead.' });
+      }
+
+      let fileName = String(req.headers['x-file-name'] || 'clip.mp4');
+      try { fileName = decodeURIComponent(fileName); } catch { /* keep the raw name */ }
+      fileName = fileName.split(/[\\/]/).pop().slice(0, 160) || 'clip.mp4';
+      const nameExt = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      let ext = null;
+      if (contentType === 'video/mp4') ext = nameExt === 'm4v' ? 'm4v' : 'mp4';
+      else if (contentType === 'video/quicktime') ext = 'mov';
+      else if (contentType === 'video/webm') ext = 'webm';
+      else if (contentType === 'video/x-matroska') ext = 'mkv';
+      else if (contentType === 'video/x-m4v') ext = 'm4v';
+      else if (contentType === 'application/octet-stream' && REEL_EXTENSIONS.includes(nameExt)) ext = nameExt;
+      if (!ext) return res.status(415).json({ error: 'Upload an MP4, MOV, M4V, WebM, or MKV video.' });
+
+      const declared = Number(req.headers['content-length'] || 0);
+      if (!Number.isFinite(declared) || declared <= 0) return res.status(411).json({ error: 'The upload size is missing.' });
+      if (declared > MAX_UPLOAD_BYTES) {
+        return res.status(413).json({ error: `Videos can be up to ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.` });
+      }
+
+      const uploadDir = resolveUploadDir(req.app);
+      fs.mkdirSync(uploadDir, { recursive: true });
+      for (const other of REEL_EXTENSIONS) {
+        const otherPath = path.join(uploadDir, `${reel.id}.${other}`);
+        if (other !== ext) fs.rmSync(otherPath, { force: true });
+      }
+      const targetPath = sourcePathFor({ ...reel, source_ext: ext }, uploadDir);
+      const tempPath = `${targetPath}.uploading`;
+      fs.rmSync(tempPath, { force: true });
+      const output = fs.createWriteStream(tempPath);
+      let received = 0;
+      let aborted = false;
+
+      const abortUpload = (status, message) => {
+        if (aborted) return;
+        aborted = true;
+        req.unpipe(output);
+        output.destroy();
+        fs.rmSync(tempPath, { force: true });
+        req.resume();
+        if (!res.headersSent) res.status(status).json({ error: message });
+      };
+
+      req.on('aborted', () => {
+        aborted = true;
+        output.destroy();
+        fs.rmSync(tempPath, { force: true });
+      });
+      output.on('error', (error) => {
+        console.error('[vrtiq] reel upload write failed:', error.message);
+        abortUpload(500, 'Could not save the upload.');
+      });
+      output.on('finish', async () => {
+        if (aborted) return;
+        received = output.bytesWritten;
+        try {
+          if (received > MAX_UPLOAD_BYTES) {
+            fs.rmSync(tempPath, { force: true });
+            if (!res.headersSent) res.status(413).json({ error: 'The video is too large.' });
+            return;
+          }
+          if (received < 1024) {
+            fs.rmSync(tempPath, { force: true });
+            if (!res.headersSent) res.status(400).json({ error: 'That file looks empty. Upload a video file.' });
+            return;
+          }
+          fs.renameSync(tempPath, targetPath);
+          const timestamp = nowIso();
+          await run(
+            db,
+            `UPDATE social_reels
+                SET status = 'uploaded', progress = ?, error = NULL, source_filename = ?, source_ext = ?, source_bytes = ?, updated_at = ?
+              WHERE id = ?`,
+            'Uploaded. Waiting for the editor.', fileName, ext, received, timestamp, reel.id
+          );
+          await run(
+            db,
+            `UPDATE social_posts
+                SET status = 'processing', last_error = NULL, attempts = 0, results = '{}', updated_at = ?
+              WHERE id = ?`,
+            timestamp, post.id
+          );
+          const updated = await getReelRow(db, reel.id);
+          res.status(202).json({ reel: serializeReel(updated, { mediaBase: mediaBaseFor(req) }) });
+        } catch (error) {
+          console.error('[vrtiq] reel upload save failed:', error.message);
+          fs.rmSync(tempPath, { force: true });
+          if (!res.headersSent) res.status(500).json({ error: 'Could not save the upload.' });
+        }
+      });
+      req.pipe(output);
+    } catch (error) {
+      if (!res.headersSent) res.status(Number(error.statusCode) || 500).json({ error: error.message || 'Could not start the upload.' });
+    }
+  });
+
+  // Re-run the editor for a failed reel when the original upload is still saved.
+  router.post('/social/reels/:id/retry', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const reel = await getReelRow(db, req.params.id);
+      if (reel.status !== 'failed') throw httpError(400, 'Only a failed reel can be retried.');
+      const uploadDir = resolveUploadDir(req.app);
+      if (!fs.existsSync(sourcePathFor(reel, uploadDir))) {
+        throw httpError(400, 'The original upload is no longer on the server. Upload the video again.');
+      }
+      const timestamp = nowIso();
+      await run(
+        db,
+        "UPDATE social_reels SET status = 'uploaded', progress = 'Queued to try again', error = NULL, updated_at = ? WHERE id = ?",
+        timestamp, reel.id
+      );
+      await run(
+        db,
+        "UPDATE social_posts SET status = 'processing', last_error = NULL, updated_at = ? WHERE id = ?",
+        timestamp, reel.post_id
+      );
+      res.json({ ok: true, reel: serializeReel(await getReelRow(db, reel.id), { mediaBase: mediaBaseFor(req) }) });
     } catch (error) {
       next(error);
     }

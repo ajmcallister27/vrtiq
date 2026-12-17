@@ -76,7 +76,9 @@ Check: open the Facebook Page as a visitor. The Instagram username should appear
    npm run social:dry
    ```
 
-   This prints both captions, tries the live board line, and writes `.social-outbox/YYYY-MM-DD.json`. Nothing is sent to Meta.
+   This asks the API for due posts and prints each caption and media link. Nothing is sent to Meta.
+
+   The scheduled publisher needs a vrtIQ API key with the **read** and **social** scopes. Create it on `/admin/accounts`, add it to `.env.social` as `MARKETING_API_KEY`, and push it with `npm run social:secrets`.
 
 2. Add the secrets to GitHub. The easy way (needs the GitHub CLI, `gh auth login` once):
 
@@ -92,13 +94,14 @@ Check: open the Facebook Page as a visitor. The Instagram username should appear
    | `FACEBOOK_PAGE_ACCESS_TOKEN` | `FACEBOOK_PAGE_ACCESS_TOKEN` in `.env.social` | Yes |
    | `INSTAGRAM_USER_ID` | `INSTAGRAM_USER_ID` in `.env.social` | Yes |
    | `GRAPH_API_VERSION` | `v27.0` | No |
-   | `MARKETING_API_KEY` | Read-scope key from vrtIQ `/admin/accounts` | No, but recommended |
+   | `MARKETING_API_KEY` | Key with **read** + **social** scopes from vrtIQ `/admin/accounts` | Yes |
+   | `MARKETING_API_URL` | `https://vrtiq.onrender.com/api/v1` | No |
 
-   For the live caption line, create an API key on `/admin/accounts` with scope **read** and copy it into `.env.social` as `MARKETING_API_KEY` before running `npm run social:secrets`. If you skip the key, the workflow asks for a first-party app session with the `https://vrtiq.com` Origin instead. That works while app sessions are enabled, but an issued key is cleaner for a scheduled job and can be revoked on its own.
+   The key needs **social** to read the due queue and report publish results. Add **read** too so the publisher can fetch the live board line for captions. Without the key the workflow cannot see the schedule. Create one key for both scopes on `/admin/accounts` and copy it into `.env.social` as `MARKETING_API_KEY` before running `npm run social:secrets`. Revoke it at any time on that page.
 
 3. In GitHub: **Actions → Daily social posts (Alpental + Snoqualmie West) → Run workflow**.
-   - First run: check **Dry run only**. Open the workflow log and the `social-outbox-*` artifact. Confirm both captions and `social/<file>.jpg` look right.
-   - Second run: leave **Dry run only** unchecked. Confirm the workflow log shows `facebook: published` and `instagram: published`, then open both profiles and check the live posts.
+   - First run: check **Dry run only**. Open the workflow log and confirm the due captions and media links look right. Nothing is posted and nothing leaves the queue.
+   - Second run: leave **Dry run only** unchecked. Confirm the workflow log shows published results, then open both profiles and check the live posts. The post moves to Published on `/admin/social`.
 4. If the workflow is disabled, open the Actions tab and enable it. Scheduled runs use the default branch (`master`).
 
 ## Permissions requested
@@ -107,16 +110,18 @@ Check: open the Facebook Page as a visitor. The Instagram username should appear
 | --- | --- |
 | `pages_show_list` | List the Pages your Facebook login can manage. |
 | `pages_read_engagement` | Read basic Page information. |
-| `pages_manage_posts` | Publish photo posts to the Page. |
+| `pages_manage_posts` | Publish photo and Reel posts to the Page. |
 | `instagram_basic` | Find the Instagram business account linked to the Page. |
-| `instagram_content_publish` | Create and publish Instagram image posts. |
+| `instagram_content_publish` | Create and publish Instagram image and Reel posts. |
 
 No permission is requested for reading messages, posting comments, or managing ads. The helper does not request `ads_management` or `instagram_manage_messages`.
 
 ## How posting works
 
-- **Facebook:** `POST https://graph.facebook.com/v27.0/{page-id}/photos` with `url`, `caption`, and the Page access token. The image URL is `https://vrtiq.com/social/<file>.jpg`.
-- **Instagram:** `POST /{ig-user-id}/media` with `image_url` and `caption` creates a container. The script polls `GET /{container-id}?fields=status_code,status` until `FINISHED`, then calls `POST /{ig-user-id}/media_publish` with `creation_id`. It reads the permalink for the outbox log.
+- **Facebook photos:** `POST https://graph.facebook.com/v27.0/{page-id}/photos` with `url`, `caption`, and the Page access token. The image URL is `https://vrtiq.com/social/<file>.jpg`.
+- **Facebook Reels:** `POST /{page-id}/video_reels` with `upload_phase=start`, upload the video to `https://rupload.facebook.com/video-upload/v27.0/{video_id}`, poll the video status until ready, then call `POST /{page-id}/video_reels` with `upload_phase=finish`, `video_state=PUBLISHED`, `description`, and `title`.
+- **Instagram photos and Reels:** `POST /{ig-user-id}/media` with `image_url`, or `media_type=REELS`, `video_url`, and an optional `cover_url`, plus `caption`. The script polls `GET /{container-id}?fields=status_code,status` until `FINISHED`, then calls `POST /{ig-user-id}/media_publish` with `creation_id`. Reel files come from the backend's public media links (`/api/v1/social/media/...`).
+- **Results:** each platform result is sent to `POST /api/v1/social/posts/{id}/results`. Partial failures keep the published platform and retry only the failed one.
 - **Image format:** JPEG, 1080×1350 (4:5), sRGB. Instagram feed accepts this ratio. Keep images below 8 MB; the committed files are about 130 KB each.
 - **Rate limits:** One Facebook post and one Instagram post per day is far below the Graph API limits. Instagram allows up to 50 API-published posts per rolling 24 hours.
 
@@ -134,7 +139,10 @@ No permission is requested for reading messages, posting comments, or managing a
 | `Instagram account is not a business account` | The linked account is Creator or Personal, or not linked. | Convert to Business, link it to the Page, reconnect. |
 | Workflow run says dry run and no posts appear | Repo secrets are missing or empty. | Add `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `INSTAGRAM_USER_ID` in Actions secrets. Rerun. |
 | Workflow succeeds but no live line in captions | `MARKETING_API_KEY` is missing and the app-session fallback failed, both mountains are closed, or the API was down. | Check the workflow log for the warning. Add a read-scope API key as `MARKETING_API_KEY`. |
-| No scheduled run at 15:10 UTC | GitHub disables schedules after 60 days without repo activity, or Actions are disabled for the repo. | Run the workflow by hand or push a commit. Each in-season content update keeps the schedule active. |
+| No scheduled run near the post time | GitHub disables schedules after 60 days without repo activity, Actions are disabled, or the workflow is waiting on the next 15-minute tick. | Run the workflow by hand or push a commit. Check that the post time on `/admin/social` has passed. |
+| Reel editor says the video is too long or too short | The clip is under 3 or over 90 seconds after pause cuts. | Follow the script pacing, keep the clip inside the limit, and start a new reel. Raw uploads over 420 seconds are rejected before editing. |
+| Meta cannot fetch a Reel video | The backend URL is not reachable over public HTTPS. | Confirm the post preview link opens from a private browser window outside your network. |
+| Post says Failed with `facebook: ...` or `instagram: ...` | A publish attempt failed 3 times. | Read the error on `/admin/social`, fix the token or Meta issue, then press **Retry** on the post. |
 
 ## Token lifecycle and security
 

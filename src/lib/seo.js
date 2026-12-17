@@ -82,6 +82,9 @@ export function seoForPath(pathname) {
   if (path === '/admin/docs') {
     return { ...ROUTE_SEO['/admin'], title: 'Docs & API — vrtIQ mountain staff' };
   }
+  if (path === '/admin/social') {
+    return { ...ROUTE_SEO['/admin'], title: 'Social posts — vrtIQ mountain staff' };
+  }
   if (path.startsWith('/admin/')) return ROUTE_SEO['/admin'];
   return NOT_FOUND_SEO;
 }

@@ -96,15 +96,14 @@ The daily automation already rotates this mix through the 14-post cycle. Use man
 
 | Time | Step | File |
 | --- | --- | --- |
-| 15:10 UTC daily | GitHub Actions checks out the repo on Node 24. | `.github/workflows/social-daily.yml` |
-| | Chooses the post for today's Pacific date from the 14-post cycle. | `scripts/social.mjs`, `marketing/config.json` |
-| | Pauses if today is outside the ski season dates. | `config.json → season` |
+| Every 15 minutes | GitHub Actions checks out the repo on Node 24 and asks the backend for due posts. | `.github/workflows/social-daily.yml` |
+| | Seed cycle starts 14 image posts from `config.json`; edit times, captions, and platforms on `/admin/social`. | `scripts/social.mjs`, backend schedule |
 | | Reads the live board with `MARKETING_API_KEY` (or a first-party app session) and adds a short live line if at least one focus lift is open. | `scripts/social.mjs` |
 | | Builds a Facebook caption with a full UTM link and an Instagram caption with "link in bio". | `scripts/social.mjs` |
 | | Posts the 1080×1350 JPEG to the Page with `POST /{page-id}/photos`. | Graph API `v27.0` |
 | | Creates an Instagram media container, waits for `FINISHED`, then publishes it. | Graph API `v27.0` |
-| | Writes `.social-outbox/YYYY-MM-DD.json` and uploads it as a 14-day artifact. | workflow |
-| If secrets are missing | Prints captions and writes a dry-run outbox. Posts nothing. Exits green. | `scripts/social.mjs` |
+| | Reports each platform result to the backend and records it on `/admin/social`. | workflow |
+| If secrets are missing | Prints captions and posts nothing. The post stays scheduled. | `scripts/social.mjs` |
 
 **Captions:** On Facebook, the app link includes `utm_source=facebook&utm_medium=organic_social&utm_campaign=daily_<post-id>`. On Instagram, captions show `vrtiq.com/app` with "link in bio" because caption links are not clickable. The bio link uses `utm_source=instagram&utm_medium=profile_bio`.
 
@@ -161,7 +160,7 @@ Review every Monday for 10 minutes. Fill one row per week:
 
 | Metric | How to read it | Why it matters |
 | --- | --- | --- |
-| Posts published | Count of successful outbox `published` results | Consistency. Target: 7 of 7 days in season. |
+| Posts published | Count of successful published results on `/admin/social` | Consistency. Target: 7 of 7 days in season. |
 | Reach (accounts) | Meta Business Suite, both platforms combined | Are we reaching new local riders? |
 | Saves + shares | Instagram saves, Facebook shares | The strongest signal that the tip is useful. |
 | Profile visits and bio clicks | Instagram Insights | Does the post make people curious? |
@@ -316,10 +315,10 @@ When the gates are met, add the mountain to `marketing/config.json → focus.res
 | Both mountains closed | The live line is omitted. The evergreen post still runs in season. On a full resort closure day, consider pausing or replacing with a useful status Story. |
 | Off-season posts | Automatic pause between `season.start` and `season.end`. Update dates each year. |
 | GitHub schedule disabled after 60 days of no repo activity | Push any commit or run the workflow manually. A monthly content update keeps it active. |
-| Duplicate post on manual rerun | The outbox prevents duplicates on the same machine only. Check the Page and Instagram before forcing a rerun. |
+| Duplicate post on manual publish | Publish results leave the due queue only after they are reported. Check the Page and Instagram before pressing Publish now or rerunning a failed publish. |
 | Platform rule violation | No automated likes, comments, follows, DMs, or engagement pods. No misleading claims. Label vrtIQ as independent. |
 | Resort trademark concerns | Use resort names only to describe coverage and local guides. Do not use resort logos, trail maps, or imply endorsement. |
-| Season dates and daylight saving | The workflow runs at a fixed UTC time. It shifts by one hour between PST and PDT. Acceptable for both; adjust the cron only if you want a fixed local clock. |
+| Season dates and daylight saving | Post times are saved in UTC. The admin page shows them in Pacific time, so 15:10 UTC is 7:10 a.m. PST or 8:10 a.m. PDT. Change a post time in the admin page if you want a different local hour. |
 
 ## 14. Budget
 

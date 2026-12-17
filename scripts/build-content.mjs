@@ -24,6 +24,7 @@ const CONTENT_DIR = path.join(ROOT, 'content');
 const BLOG_CONTENT_DIR = path.join(CONTENT_DIR, 'blog');
 const LANDING_DIR = path.join(ROOT, 'landing');
 const BACKEND_PRIVATE_DIR = path.join(ROOT, 'backend', 'private');
+const MARKETING_DIR = path.join(ROOT, 'marketing');
 
 const SITE_ORIGIN = 'https://vrtiq.com';
 const SITE_NAME = 'vrtIQ';
@@ -1924,6 +1925,25 @@ function writePrivateFile(relativePath, contents) {
   return 'backend/private/' + relativePath;
 }
 
+// Merge the public marketing templates and reel scripts into one private file
+// for the backend. The admin social page and the backend API read this copy.
+function buildSocialDefaults() {
+  const config = JSON.parse(fs.readFileSync(path.join(MARKETING_DIR, 'config.json'), 'utf8'));
+  const reels = JSON.parse(fs.readFileSync(path.join(MARKETING_DIR, 'reel-scripts.json'), 'utf8'));
+  return {
+    timezone: config.timezone || 'America/Los_Angeles',
+    siteUrl: String(config.siteUrl || SITE_ORIGIN).replace(/\/+$/, ''),
+    startDate: config.startDate || null,
+    scheduleTimeUtc: config.scheduleTimeUtc || '15:10',
+    focus: config.focus || null,
+    hashtags: config.hashtags || { facebook: [], instagram: [] },
+    templates: Array.isArray(config.posts) ? config.posts : [],
+    styles: Array.isArray(reels.styles) ? reels.styles : [],
+    maxReelSeconds: Number(reels.maxSeconds) || 90,
+    reelScripts: Array.isArray(reels.scripts) ? reels.scripts : [],
+  };
+}
+
 export function buildContent() {
   const docs = loadDocs();
   const posts = loadPosts();
@@ -1935,6 +1955,9 @@ export function buildContent() {
   // super-admin API route. They never appear in the static site artifact.
   const privateDocs = buildPrivateDocs(docs);
   written.push(writePrivateFile('docs.json', JSON.stringify(privateDocs, null, 2) + '\n'));
+  // The backend serves the admin social page and the due-post scheduler from
+  // this private copy. Nothing here is published to the static site.
+  written.push(writePrivateFile('social-defaults.json', JSON.stringify(buildSocialDefaults(), null, 2) + '\n'));
 
   for (const guide of LOCAL_GUIDE_PAGES) {
     written.push(writeFile(guide.file, buildLocalGuidePage(guide)));

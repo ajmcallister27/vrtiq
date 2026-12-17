@@ -3,6 +3,7 @@
   "timezone": "America/Los_Angeles",
   "siteUrl": "https://vrtiq.com",
   "startDate": "2026-12-18",
+  "scheduleTimeUtc": "15:10",
   "season": {
     "start": "2026-11-15",
     "end": "2027-05-15",
