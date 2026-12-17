@@ -52,7 +52,7 @@ The default voice is bundled with the app; there is nothing to buy, connect, or 
 - **Privacy:** cue text is processed on the device and is not sent to a server or a voice provider. There is no server voice route and no API key.
 - **Offline:** the service worker caches the model and runtime after the first voice use in the `/app/` PWA. Native apps bundle the files locally. The app falls back to the device voice if the neural voice fails or cannot load.
 - **Size:** the voice is about 89 MB on first use; it is cached once and works offline after that. Keep `public/voice/` in the build and keep the `vrtiq-voice-assets-v1` cache when editing the landing cleanup scripts.
-- **Test in the app:** open **Voice settings** from At a glance or the board. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. Tap **Test next lift**; the first test can take a few seconds while the voice loads, then plays. On the web app, after that first test switch off the network and test again.
+- **Test in the app:** open **Voice settings** from the control card on Lift times. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. Tap **Test next lift**; the first test can take a few seconds while the voice loads, then plays. On the web app, after that first test switch off the network and test again.
 
 ---
 

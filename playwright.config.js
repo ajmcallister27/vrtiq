@@ -9,6 +9,9 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
+    // Use full Chromium in new headless mode. The stripped headless shell can
+    // drop text input in React controlled fields on recent Chromium builds.
+    channel: 'chromium',
     baseURL: 'http://127.0.0.1:3100',
     viewport: { width: 1440, height: 1000 },
     trace: 'retain-on-failure',

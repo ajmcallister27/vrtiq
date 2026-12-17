@@ -128,6 +128,12 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   for (const src of ['/assets/lift-line-hero.webp', '/assets/lift-line-crowd.webp', '/assets/app-board-wide.webp', '/assets/app-board-phone.webp', '/assets/app-glance-phone.webp', '/assets/app-voice-panel.webp']) {
     expect(images.some((image) => image.src === src)).toBe(true);
   }
+  // Scroll each lazy image into view so the browser fetches it, then check
+  // that every image (including the footer logo) finished loading.
+  const lazyImages = page.locator('img[loading="lazy"]');
+  for (let index = 0; index < await lazyImages.count(); index += 1) {
+    await lazyImages.nth(index).scrollIntoViewIfNeeded();
+  }
   await page.locator('footer').scrollIntoViewIfNeeded();
   await expect.poll(async () => page.locator('img').evaluateAll((nodes) => nodes.every((img) => img.complete && img.naturalWidth > 0))).toBe(true);
   const crowdAlt = images.find((image) => image.src === '/assets/lift-line-crowd.webp').alt;

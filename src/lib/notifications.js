@@ -1,5 +1,6 @@
 // Local next-lift notifications. Everything stays on the device; no push
-// server or account is involved. Users turn them on from the at-a-glance page.
+// server or account is involved. Users turn them on from the controls on the
+// Lift times page.
 import { buildNotificationBody, notificationTitle } from './cues';
 
 export const NOTIFICATIONS_ENABLED_KEY = 'vrtiq_notifications_enabled';

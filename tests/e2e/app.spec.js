@@ -22,11 +22,16 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('privacy-modal')).toHaveCount(0);
   await expect(page.getByTestId('glance-recommendation')).toBeVisible();
   await expect(page.getByTestId('glance-recommendation-lift')).toBeVisible();
-  await expect(page.getByTestId('home-resort-select')).toHaveValue('alpental');
-  await expect(page.getByTestId('home-voice-toggle')).toContainText('Start voice cues');
-  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
-  await expect(page.getByTestId('home-enable-location')).toBeVisible();
-  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Alpental');
+  // At a glance is only the big best lift, pinned lifts, the clock, and one
+  // large link to Lift times. All the extra controls live on Lift times.
+  await expect(page.getByTestId('glance-controls-link')).toBeVisible();
+  await expect(page.getByTestId('home-resort-select')).toHaveCount(0);
+  await expect(page.getByTestId('controls-voice-card')).toHaveCount(0);
+  await expect(page.getByTestId('controls-notifications-card')).toHaveCount(0);
+  await expect(page.getByTestId('controls-location-card')).toHaveCount(0);
+  await expect(page.getByTestId('install-prompt')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-install-button')).toBeVisible();
   const header = page.locator('header');
   await expect(header.getByRole('link', { name: 'At a glance' })).toBeVisible();
   await expect(header.getByRole('link', { name: 'Lift times' })).toBeVisible();
@@ -49,6 +54,13 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   // Open the full board.
   await header.getByRole('link', { name: 'Lift times' }).click();
   await expect(page).toHaveURL(/\/lifts/);
+
+  // Voice, notification, location, and install controls live on Lift times.
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
+  await expect(page.getByTestId('controls-voice-card')).toContainText('Start voice cues');
+  await expect(page.getByTestId('controls-notifications-card')).toContainText('Turn on notifications');
+  await expect(page.getByTestId('controls-location-card')).toContainText('Turn on location');
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
 
   // Both launch mountains load with lift cards, comparison, and snow reports.
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
@@ -111,11 +123,12 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('glance-recommendation')).toBeVisible();
   await expect(page.getByTestId('glance-lift-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('glance-lift-armstrong-express')).toContainText('Armstrong Express');
-  await header.getByRole('link', { name: 'Lift times' }).click();
+  await page.getByTestId('glance-controls-link').click();
+  await expect(page).toHaveURL(/\/lifts/);
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
 
-  // Location settings can be reopened and closed on the board.
-  await page.getByTestId('location-settings').click();
+  // Location settings can be reopened and closed on Lift times.
+  await page.getByTestId('controls-enable-location').click();
   await expect(page.getByTestId('privacy-modal')).toBeVisible();
   await expect(page.getByTestId('background-location-prompt')).toBeVisible();
   await page.getByRole('button', { name: 'Close location settings' }).click();
@@ -162,14 +175,25 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('glance-recommendation')).toBeVisible();
   await expect(page.getByTestId('glance-recommendation-lift')).toBeVisible();
-  await expect(page.getByTestId('home-voice-card')).toBeVisible();
-  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  // At a glance stays simple and glove friendly: no small controls, huge text,
+  // and one large target to open Lift times.
+  await expect(page.getByTestId('controls-voice-card')).toHaveCount(0);
+  await expect(page.getByTestId('install-prompt')).toHaveCount(0);
+  const glanceCta = page.getByTestId('glance-controls-link');
+  await expect(glanceCta).toBeVisible();
+  const ctaBox = await glanceCta.boundingBox();
+  expect(ctaBox.height).toBeGreaterThanOrEqual(60);
+  const liftFontSize = await page.getByTestId('glance-recommendation-lift').evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  expect(liftFontSize).toBeGreaterThanOrEqual(40);
   await expect(page.getByTestId('topbar-install-button')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
-  // Without a browser install event, the Install help explains the manual steps.
-  await page.getByTestId('install-button').click();
+  // Without a browser install event, the top bar Install button goes to the
+  // install card on Lift times and explains the manual steps.
+  await page.getByTestId('topbar-install-button').click();
+  await expect(page).toHaveURL(/\/lifts/);
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
   await expect(page.getByTestId('install-help')).toBeVisible();
   await expect(page.getByTestId('install-help')).toContainText(/Install app|Add to Home Screen/);
 
@@ -192,7 +216,7 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   await context.close();
 });
 
-test('home: at a glance controls, install prompt, theme switch, notifications, voice settings, and footer contact and privacy', async ({ page }) => {
+test('at a glance and lift times controls: theme switch, install, notifications, voice settings, location, and footer contact and privacy', async ({ page }) => {
   await page.addInitScript(() => {
     window.__notifications = [];
     window.__installPrompted = false;
@@ -244,7 +268,17 @@ test('home: at a glance controls, install prompt, theme switch, notifications, v
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_theme'))).toBe('light');
 
-  // Install prompt appears on the home page and calls the browser prompt when offered.
+  // At a glance has no extra controls. Open Lift times with its large link.
+  await expect(page.getByTestId('controls-voice-card')).toHaveCount(0);
+  await expect(page.getByTestId('controls-notifications-card')).toHaveCount(0);
+  await expect(page.getByTestId('controls-location-card')).toHaveCount(0);
+  await expect(page.getByTestId('home-resort-select')).toHaveCount(0);
+  await expect(page.getByTestId('install-prompt')).toHaveCount(0);
+  await page.getByTestId('glance-controls-link').click();
+  await expect(page).toHaveURL(/\/lifts/);
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
+
+  // Install prompt appears on Lift times and calls the browser prompt when offered.
   await expect(page.getByTestId('install-prompt')).toBeVisible();
   await page.getByTestId('install-button').click();
   await expect(page.getByTestId('install-help')).toBeVisible();
@@ -262,40 +296,40 @@ test('home: at a glance controls, install prompt, theme switch, notifications, v
   await expect(page.getByTestId('install-status')).toContainText('Installing');
   expect(await page.evaluate(() => window.__installPrompted)).toBe(true);
 
-  // Voice cues start from the home card with the new Kokoro voices.
-  await expect(page.getByTestId('home-voice-toggle')).toContainText('Start voice cues');
-  await expect(page.getByTestId('home-voice-toggle')).toHaveAttribute('aria-pressed', 'false');
-  await page.getByTestId('home-voice-settings').click();
-  const homeVoiceSelect = page.getByTestId('voice-select');
-  await expect(homeVoiceSelect).toBeVisible();
-  await expect(homeVoiceSelect).toHaveValue('kokoro:af_heart');
-  await expect(homeVoiceSelect.locator('option')).toHaveCount(2);
-  await expect(homeVoiceSelect.locator('option[value="kokoro:af_heart"]')).toContainText('Heart');
-  await expect(homeVoiceSelect.locator('option[value="kokoro:am_michael"]')).toContainText('Michael');
-  await homeVoiceSelect.selectOption('kokoro:am_michael');
+  // Voice cues start from the Lift times control card with the new Kokoro voices.
+  await expect(page.getByTestId('audio-toggle')).toContainText('Start voice cues');
+  await expect(page.getByTestId('audio-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('voice-settings-toggle').click();
+  const liftVoiceSelect = page.getByTestId('voice-select');
+  await expect(liftVoiceSelect).toBeVisible();
+  await expect(liftVoiceSelect).toHaveValue('kokoro:af_heart');
+  await expect(liftVoiceSelect.locator('option')).toHaveCount(2);
+  await expect(liftVoiceSelect.locator('option[value="kokoro:af_heart"]')).toContainText('Heart');
+  await expect(liftVoiceSelect.locator('option[value="kokoro:am_michael"]')).toContainText('Michael');
+  await liftVoiceSelect.selectOption('kokoro:am_michael');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('kokoro');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('am_michael');
-  await homeVoiceSelect.selectOption('kokoro:af_heart');
+  await liftVoiceSelect.selectOption('kokoro:af_heart');
   await page.getByTestId('voice-panel-close').click();
-  await page.getByTestId('home-voice-toggle').click();
-  await expect(page.getByTestId('home-voice-toggle')).toContainText('Voice cues on');
-  await expect(page.getByTestId('home-voice-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('audio-toggle').click();
+  await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues on');
+  await expect(page.getByTestId('audio-toggle')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_audio_enabled'))).toBe('1');
 
-  // Notifications turn on from the home card and stay local.
-  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
-  await page.getByTestId('home-notifications-toggle').click();
-  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Notifications on');
-  await expect(page.getByTestId('home-notifications-status')).toContainText('Next-lift notifications are on');
+  // Notifications turn on from the Lift times control card and stay local.
+  await expect(page.getByTestId('controls-notifications-toggle')).toContainText('Turn on notifications');
+  await page.getByTestId('controls-notifications-toggle').click();
+  await expect(page.getByTestId('controls-notifications-toggle')).toContainText('Notifications on');
+  await expect(page.getByTestId('controls-notifications-status')).toContainText('Next-lift notifications are on');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('1');
   await expect.poll(() => page.evaluate(() => (window.__notifications || []).length)).toBeGreaterThan(0);
-  await page.getByTestId('home-notifications-toggle').click();
-  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
+  await page.getByTestId('controls-notifications-toggle').click();
+  await expect(page.getByTestId('controls-notifications-toggle')).toContainText('Turn on notifications');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('0');
 
   // Browser location settings explain the background limit honestly.
-  await expect(page.getByTestId('home-background-enable')).toHaveCount(0);
-  await page.getByTestId('home-enable-location').click();
+  await expect(page.getByTestId('controls-background-enable')).toHaveCount(0);
+  await page.getByTestId('controls-enable-location').click();
   await expect(page.getByTestId('privacy-modal')).toBeVisible();
   await expect(page.getByTestId('background-location-prompt')).toContainText('Allow location all the time');
   await expect(page.getByTestId('background-location-prompt')).toContainText('only share location while the app is open');
@@ -736,7 +770,7 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await page.goto('/lifts');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
-  await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues off');
+  await expect(page.getByTestId('audio-toggle')).toContainText('Start voice cues');
   await page.getByTestId('audio-toggle').click();
   await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues on');
   await page.getByTestId('voice-settings-toggle').click();

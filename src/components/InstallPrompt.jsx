@@ -1,17 +1,26 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Download, Share2, Smartphone } from 'lucide-react';
 import { promptPwaInstall } from '@/lib/pwa';
 import { usePwaInstall } from '@/lib/usePwaInstall';
 
 export default function InstallPrompt({ compact = false }) {
+  const navigate = useNavigate();
   const { canInstall, installed, ios } = usePwaInstall();
   const [message, setMessage] = useState('');
   const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.hash === '#install-card') {
-      setShowHelp(true);
+    const openHelp = () => setShowHelp(true);
+    window.addEventListener('vrtiq:install-help', openHelp);
+    if (window.location.hash === '#install-card') {
+      openHelp();
+      const timer = setTimeout(() => {
+        document.getElementById('install-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 0);
+      return () => { clearTimeout(timer); window.removeEventListener('vrtiq:install-help', openHelp); };
     }
+    return () => window.removeEventListener('vrtiq:install-help', openHelp);
   }, []);
 
   if (installed) {
@@ -51,10 +60,11 @@ export default function InstallPrompt({ compact = false }) {
       }
       const card = document.getElementById('install-card');
       if (card) {
-        setShowHelp(true);
+        window.dispatchEvent(new Event('vrtiq:install-help'));
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
-        window.location.assign(`${import.meta.env.BASE_URL || '/'}#install-card`);
+        // The full install card now lives with the other controls on Lift times.
+        navigate('/lifts#install-card');
       }
     };
     return (
@@ -62,7 +72,7 @@ export default function InstallPrompt({ compact = false }) {
         type="button"
         data-testid="topbar-install-button"
         onClick={handleCompact}
-        className="btn-primary !min-h-[40px] !px-3.5 !py-2 !text-xs"
+        className="btn-primary !min-h-[44px] !px-3.5 !py-2 !text-xs"
       >
         <Download className="h-3.5 w-3.5" />
         Install
@@ -82,7 +92,7 @@ export default function InstallPrompt({ compact = false }) {
             Add vrtIQ to your home screen. It opens straight to your at-a-glance board like an app and works offline.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="install-button" onClick={handleInstall} className="btn-primary !min-h-[40px] !px-4 !py-2">
+            <button type="button" data-testid="install-button" onClick={handleInstall} className="btn-primary !min-h-[44px] !px-4 !py-2">
               <Download className="h-4 w-4" />
               {canInstall ? 'Install vrtIQ' : ios ? 'How to install on iPhone' : 'How to install'}
             </button>

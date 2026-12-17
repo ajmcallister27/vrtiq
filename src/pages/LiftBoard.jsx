@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Activity, BellRing, CloudSnow, Loader2, LocateFixed, MapPin, RefreshCw,
+  Activity, BellOff, BellRing, CloudSnow, Loader2, LocateFixed, MapPin, RefreshCw,
   Search, Settings2, Volume2, VolumeX, X, Route, BatteryWarning, WifiOff, Radio,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -13,10 +13,18 @@ import { getOnboardingMode, setOnboardingMode, getRoutingGoal, setRoutingGoal } 
 import { computePinnedAlerts, getPinnedLiftIds, setAlertLevels, togglePinnedLift } from '@/lib/pins';
 import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, formatShortDate, resortAverageWaitText, waitBadgeClass } from '@/lib/format';
 import { cacheLatestBoard } from '@/lib/offlineStore';
+import {
+  enableNotifications, getNotificationPermission, notificationsSupported, readNotificationsEnabled,
+  showTestNotification, writeNotificationsEnabled,
+} from '@/lib/notifications';
+import {
+  getBackgroundLocationState, isNativeBackgroundSupported, requestBackgroundLocationAccess,
+} from '@/lib/backgroundLocation';
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
 import VoicePanel from '@/components/VoicePanel';
+import InstallPrompt from '@/components/InstallPrompt';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
 const SELECTED_KEY = 'vrtiq_selected_resorts';
@@ -88,8 +96,8 @@ function SnowReport({ resort }) {
 export default function LiftBoard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
-    isOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled, audioAllowed,
-    pendingCount,
+    isOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled,
+    pendingCount, stopSpeaking, neuralVoiceState, selectedVoice, selectedProvider, neuralSupported,
   } = useDeviceConditions();
   const tracking = useTracking();
 
@@ -110,6 +118,12 @@ export default function LiftBoard() {
   const [onboarding, setOnboardingState] = useState(getOnboardingMode);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showVoicePanel, setShowVoicePanel] = useState(false);
+  const [notificationsOn, setNotificationsOn] = useState(() => readNotificationsEnabled());
+  const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
+  const [notificationMessage, setNotificationMessage] = useState('');
+  const [bgState, setBgState] = useState({ native: isNativeBackgroundSupported(), granted: false, mode: 'browser' });
+  const [bgMessage, setBgMessage] = useState('');
+  const nativeBackground = bgState.native;
 
   // Persist resort selection and keep it in the URL.
   useEffect(() => {
@@ -218,6 +232,46 @@ export default function LiftBoard() {
     return () => window.removeEventListener('vrtiq:onboarding', handler);
   }, []);
 
+  // Keep local notification state current when the rider returns to the app.
+  useEffect(() => {
+    const syncNotifications = () => {
+      setNotificationsOn(readNotificationsEnabled());
+      setNotificationPermission(getNotificationPermission());
+    };
+    window.addEventListener('vrtiq:notifications', syncNotifications);
+    window.addEventListener('focus', syncNotifications);
+    document.addEventListener('visibilitychange', syncNotifications);
+    return () => {
+      window.removeEventListener('vrtiq:notifications', syncNotifications);
+      window.removeEventListener('focus', syncNotifications);
+      document.removeEventListener('visibilitychange', syncNotifications);
+    };
+  }, []);
+
+  const refreshBackgroundState = useCallback(async () => {
+    if (!isNativeBackgroundSupported()) {
+      setBgState({ native: false, granted: false, mode: 'browser' });
+      return;
+    }
+    const state = await getBackgroundLocationState();
+    setBgState({ native: true, granted: Boolean(state.granted), mode: state.mode || 'unknown' });
+    if (state.granted) setBgMessage('Background location is on. vRTIQ can time lifts while the app is closed.');
+  }, []);
+
+  useEffect(() => {
+    if (tracking.onboardingMode === 'location' && nativeBackground) refreshBackgroundState();
+  }, [tracking.onboardingMode, nativeBackground, refreshBackgroundState]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && tracking.onboardingMode === 'location' && nativeBackground) {
+        refreshBackgroundState();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [tracking.onboardingMode, nativeBackground, refreshBackgroundState]);
+
   // Pinned lift state + threshold alerts.
   useEffect(() => {
     const handler = (event) => setPinned(Array.isArray(event.detail) ? event.detail : getPinnedLiftIds());
@@ -324,15 +378,60 @@ export default function LiftBoard() {
     setOnboardingMode(choice);
     setOnboardingState(choice);
     setShowPrivacy(false);
+    setBgMessage('');
   };
 
   const handleManualRefresh = () => {
     loadBoard();
   };
 
+  const handleVoiceToggle = () => {
+    const next = !audioEnabled;
+    setAudioEnabled(next);
+    if (!next) stopSpeaking();
+  };
+
+  const handleNotificationsToggle = async () => {
+    setNotificationMessage('');
+    if (notificationsOn && notificationPermission === 'granted') {
+      writeNotificationsEnabled(false);
+      setNotificationsOn(false);
+      return;
+    }
+    const result = await enableNotifications();
+    setNotificationPermission(result.permission);
+    if (result.enabled) {
+      setNotificationsOn(true);
+      setNotificationMessage('Next-lift notifications are on for this device.');
+      showTestNotification();
+    } else if (result.permission === 'unsupported') {
+      setNotificationMessage('This browser does not support notifications. Voice cues still work.');
+    } else if (result.permission === 'denied') {
+      setNotificationMessage('Notifications are blocked. Allow them in your browser site settings and try again.');
+    } else {
+      setNotificationMessage('Notification permission was not granted.');
+    }
+  };
+
+  const handleBackgroundPrompt = async () => {
+    setBgMessage('');
+    const result = await requestBackgroundLocationAccess();
+    if (result.native) {
+      setBgState((previous) => ({ ...previous, granted: Boolean(result.granted), mode: result.mode || previous.mode }));
+      if (result.granted) setBgMessage('Background location is on. vRTIQ can time lifts while the app is closed.');
+      else if (result.opened_settings) setBgMessage('In phone settings, open Location and choose Allow all the time, then come back to vRTIQ.');
+      else if (result.error) setBgMessage(result.error);
+      else setBgMessage('Choose Allow all the time (Always Allow on iPhone). You can check again after returning to vRTIQ.');
+    } else {
+      setBgMessage('Open the vRTIQ phone app for all-the-time background timing. In this browser, location works while the page is open.');
+    }
+  };
+
   const boardResorts = board?.resorts || [];
   const totalOpenLifts = boardResorts.reduce((sum, resort) => sum + resort.summary.open_lifts_count, 0);
   const modalOpen = onboarding === null || showPrivacy;
+  const notificationsActive = notificationsOn && notificationPermission === 'granted';
+  const voiceLoading = selectedProvider === 'kokoro' && neuralVoiceState.status === 'loading';
 
   return (
     <div className="pb-10">
@@ -346,13 +445,13 @@ export default function LiftBoard() {
       <div className="mx-auto max-w-6xl px-4 pt-5 lg:px-6">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Lift wait times</h1>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Lift times &amp; controls</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted">
-              Live waits, forecasts, and snow conditions for your mountains. Free, with no account needed.
+              Live waits, forecasts, snow, and all the app controls: voice cues, notifications, location, and install.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/" className="btn-secondary !min-h-[40px] !px-3.5 !py-2" data-testid="lifts-home-link">
+            <Link to="/" className="btn-secondary !min-h-[44px] !px-3.5 !py-2" data-testid="lifts-home-link">
               <Activity className="h-4 w-4" />
               At a glance
             </Link>
@@ -361,7 +460,7 @@ export default function LiftBoard() {
               data-testid="refresh-board"
               onClick={handleManualRefresh}
               disabled={loading || isOffline}
-              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+              className="btn-secondary !min-h-[44px] !px-3.5 !py-2"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -384,17 +483,6 @@ export default function LiftBoard() {
               <LocateFixed className="h-3.5 w-3.5" />
               Location off
             </span>
-          )}
-          {onboarding !== null && (
-            <button
-              type="button"
-              data-testid="location-settings"
-              onClick={() => setShowPrivacy(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted transition hover:text-ink"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              Location settings
-            </button>
           )}
           {batterySaver && (
             <span data-testid="battery-saver-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-modfill px-3 py-1.5 text-xs font-semibold text-modtext">
@@ -438,6 +526,168 @@ export default function LiftBoard() {
             ))}
           </div>
         )}
+
+        {/* All extra controls live here, keeping At a glance simple and large. */}
+        <section id="controls" className="mb-5 scroll-mt-24" aria-label="App controls" data-testid="lift-controls">
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
+            Voice, alerts, location &amp; install
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {/* Voice cues */}
+            <div className="card p-4 sm:p-5" data-testid="controls-voice-card">
+              <div className="flex items-start gap-3">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${audioEnabled && !batterySaver ? 'bg-skyfill text-skytext' : 'bg-canvas text-muted'}`}>
+                  {audioEnabled && !batterySaver ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+                </span>
+                <div>
+                  <div className="text-sm font-bold text-ink">Voice cues</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    When you get off a lift, vrtIQ calls out the best next lift you can reach.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="audio-toggle"
+                  aria-pressed={audioEnabled}
+                  onClick={handleVoiceToggle}
+                  className={audioEnabled ? 'btn-secondary !min-h-[44px] !px-4 !py-2' : 'btn-primary !min-h-[44px] !px-4 !py-2'}
+                >
+                  {batterySaver ? 'Voice paused' : audioEnabled ? 'Voice cues on' : 'Start voice cues'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="voice-settings-toggle"
+                  aria-label="Choose voice and test voice cues"
+                  aria-expanded={showVoicePanel}
+                  title="Voice settings"
+                  onClick={() => setShowVoicePanel((open) => !open)}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border transition ${
+                    showVoicePanel ? 'border-ink bg-ink text-onink' : 'border-line bg-surface text-muted hover:text-ink'
+                  }`}
+                >
+                  <Settings2 className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] font-medium text-muted" data-testid="controls-voice-status">
+                {batterySaver
+                  ? 'Voice cues are paused by battery saver.'
+                  : voiceLoading
+                    ? `Loading ${selectedVoice?.name || 'voice'} (${neuralVoiceState.percent ?? 0}%). The first cue takes a few seconds.`
+                    : selectedProvider === 'kokoro' && neuralSupported
+                      ? `${selectedVoice?.name || 'Heart'} neural voice · offline · free`
+                      : 'Using a device voice.'}
+              </p>
+            </div>
+
+            {/* Next-lift notifications */}
+            <div className="card p-4 sm:p-5" data-testid="controls-notifications-card">
+              <div className="flex items-start gap-3">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${notificationsActive ? 'bg-skyfill text-skytext' : 'bg-canvas text-muted'}`}>
+                  {notificationsActive ? <BellRing className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
+                </span>
+                <div>
+                  <div className="text-sm font-bold text-ink">Next-lift notifications</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    A quiet alert with the next reachable lift and wait time when you reach the top.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="controls-notifications-toggle"
+                  aria-pressed={notificationsActive}
+                  onClick={handleNotificationsToggle}
+                  disabled={!notificationsSupported()}
+                  className={notificationsActive ? 'btn-secondary !min-h-[44px] !px-4 !py-2' : 'btn-primary !min-h-[44px] !px-4 !py-2'}
+                >
+                  {notificationsActive ? 'Notifications on' : 'Turn on notifications'}
+                </button>
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${notificationsActive ? 'bg-walkon text-walkontext' : 'bg-canvas text-muted'}`}>
+                  {notificationsActive ? 'On' : notificationPermission === 'denied' ? 'Blocked' : notificationPermission === 'unsupported' ? 'Unavailable' : 'Off'}
+                </span>
+              </div>
+              <p className="mt-2 text-[11px] font-medium text-muted" data-testid="controls-notifications-status">
+                {notificationMessage || (notificationsActive
+                  ? 'On for this device. You will get alerts even when the screen is off.'
+                  : 'Alerts stay on your phone. No account or push server is needed.')}
+              </p>
+            </div>
+
+            {/* Location and background timing */}
+            <div className="card p-4 sm:p-5" data-testid="controls-location-card">
+              <div className="flex items-start gap-3">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tracking.onboardingMode === 'location' ? 'bg-skyfill text-skytext' : 'bg-canvas text-muted'}`}>
+                  <LocateFixed className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="text-sm font-bold text-ink">Location &amp; background timing</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    {tracking.onboardingMode === 'location'
+                      ? 'Location timing is on. Choose Allow all the time so vrtIQ can collect lift waits while the app is closed.'
+                      : 'Turn on location to time lift waits automatically. Allow all the time for background timing.'}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {tracking.onboardingMode === 'location' ? (
+                  <>
+                    {nativeBackground && (
+                      <button
+                        type="button"
+                        data-testid="controls-background-enable"
+                        onClick={handleBackgroundPrompt}
+                        className={bgState.granted ? 'btn-secondary !min-h-[44px] !px-4 !py-2' : 'btn-primary !min-h-[44px] !px-4 !py-2'}
+                      >
+                        {bgState.granted ? 'All-the-time location on' : 'Allow all the time'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="controls-location-settings"
+                      onClick={() => setShowPrivacy(true)}
+                      className="btn-secondary !min-h-[44px] !px-3.5 !py-2 !text-xs"
+                    >
+                      <Settings2 className="h-4 w-4" />
+                      Location settings
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="controls-enable-location"
+                    onClick={() => setShowPrivacy(true)}
+                    className="btn-primary !min-h-[44px] !px-4 !py-2"
+                  >
+                    <LocateFixed className="h-4 w-4" />
+                    Turn on location
+                  </button>
+                )}
+              </div>
+              <p className="mt-2 text-[11px] font-medium text-muted" data-testid="controls-location-status">
+                {bgMessage || (tracking.onboardingMode === 'location'
+                  ? nativeBackground
+                    ? 'Choose Allow all the time in phone settings for background timing.'
+                    : 'Browsers only share location while this app is open. Install the phone app for all-the-time timing.'
+                  : 'No raw location is stored or sent.')}
+              </p>
+            </div>
+
+            {/* Install */}
+            <InstallPrompt />
+          </div>
+          {showVoicePanel && (
+            <div className="mt-3">
+              <VoicePanel
+                primary={recommendation?.primary || null}
+                fromLiftName={ridingLiftName}
+                onClose={() => setShowVoicePanel(false)}
+              />
+            </div>
+          )}
+        </section>
 
         {loading && !board ? (
           <div className="card flex items-center justify-center gap-2 py-16 text-sm font-medium text-muted">
@@ -538,42 +788,7 @@ export default function LiftBoard() {
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="audio-toggle"
-                    aria-pressed={audioEnabled}
-                    onClick={() => setAudioEnabled(!audioEnabled)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
-                      audioAllowed ? 'border-line bg-surface text-ink hover:bg-canvas' : 'border-line bg-modfill text-modtext'
-                    }`}
-                  >
-                    {audioEnabled && !batterySaver ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                    {batterySaver ? 'Voice paused' : audioEnabled ? 'Voice cues on' : 'Voice cues off'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="voice-settings-toggle"
-                    aria-label="Choose voice and test voice cues"
-                    aria-expanded={showVoicePanel}
-                    title="Voice settings"
-                    onClick={() => setShowVoicePanel((open) => !open)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                      showVoicePanel ? 'border-ink bg-ink text-onink' : 'border-line bg-surface text-muted hover:text-ink'
-                    }`}
-                  >
-                    <Settings2 className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
-
-              {showVoicePanel && (
-                <VoicePanel
-                  primary={recommendation?.primary || null}
-                  fromLiftName={ridingLiftName}
-                  onClose={() => setShowVoicePanel(false)}
-                />
-              )}
 
               <div className="mt-3 rounded-2xl border border-line bg-canvas/70 p-4">
                 {recommendationLoading ? (

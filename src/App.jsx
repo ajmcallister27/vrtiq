@@ -6,6 +6,9 @@ import { DeviceConditionsProvider, useDeviceConditions } from '@/lib/DeviceCondi
 import { TrackingProvider, useTracking } from '@/lib/TrackingContext';
 import { ThemeProvider } from '@/lib/ThemeContext';
 import { buildPresencePayload, getVisitorKey, readPrimaryResortId, sendPresence } from '@/lib/presence';
+import {
+  getBackgroundLocationState, isNativeBackgroundSupported, requestBackgroundLocationAccess,
+} from '@/lib/backgroundLocation';
 import TopBar from '@/components/TopBar';
 import Footer from '@/components/Footer';
 import Home from '@/pages/Home';
@@ -67,8 +70,32 @@ function usePresenceHeartbeat(enabled) {
   }, [enabled, isOffline, visitorKey, heartbeatKey, riding, batterySaver]);
 }
 
+/**
+ * Once native location tracking starts, ask for "Allow all the time" right
+ * away. This runs on every page so the prompt is not missed when onboarding
+ * happens on At a glance.
+ */
+function useAutoBackgroundLocationRequest() {
+  const tracking = useTracking();
+  const requestedRef = useRef(false);
+  useEffect(() => {
+    if (!isNativeBackgroundSupported() || tracking.onboardingMode !== 'location' || tracking.status !== 'active' || requestedRef.current) return;
+    requestedRef.current = true;
+    (async () => {
+      const state = await getBackgroundLocationState();
+      if (state.granted) return;
+      await requestBackgroundLocationAccess();
+    })().catch(() => {});
+  }, [tracking.onboardingMode, tracking.status]);
+}
+
 function AppFrame() {
   const location = useLocation();
+  useAutoBackgroundLocationRequest();
+  useEffect(() => {
+    // Open each new page at the top so At a glance starts with the best lift.
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   const bareChrome = location.pathname === '/login' || location.pathname === '/admin';
   const publicPage = !bareChrome;
   usePresenceHeartbeat(publicPage);
