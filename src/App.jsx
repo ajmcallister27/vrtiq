@@ -20,7 +20,7 @@ import { LoginPage } from '@/components/AuthGate';
 function usePresenceHeartbeat(enabled) {
   const location = useLocation();
   const tracking = useTracking();
-  const { isOffline } = useDeviceConditions();
+  const { isOffline, batterySaver } = useDeviceConditions();
   const [visitorKey] = useState(() => getVisitorKey());
   const snapshot = tracking.snapshot || {};
   const motion = tracking.motion || null;
@@ -49,7 +49,8 @@ function usePresenceHeartbeat(enabled) {
     };
     send();
     // While on a chair, send more often so a stopped chair reaches the server fast.
-    const timer = setInterval(send, riding ? 15_000 : 60_000);
+    // Outside a ride, battery saver stretches the heartbeat to two minutes.
+    const timer = setInterval(send, riding ? 15_000 : (batterySaver ? 120_000 : 60_000));
     const onVisibility = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') send();
     };
@@ -60,7 +61,7 @@ function usePresenceHeartbeat(enabled) {
     };
     // heartbeatKey covers the snapshot and motion fields that change the payload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, isOffline, visitorKey, heartbeatKey, riding]);
+  }, [enabled, isOffline, visitorKey, heartbeatKey, riding, batterySaver]);
 }
 
 function AppFrame() {
@@ -95,9 +96,15 @@ function AppFrame() {
   );
 }
 
+const APP_BASENAME = (() => {
+  const base = String(import.meta.env.BASE_URL || '/');
+  if (base === '/' || base === '') return undefined;
+  return base.replace(/\/$/, '');
+})();
+
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={APP_BASENAME}>
       <ToastProvider>
         <AuthProvider>
           <DeviceConditionsProvider>

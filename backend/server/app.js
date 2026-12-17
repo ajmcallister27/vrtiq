@@ -10,7 +10,6 @@ import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { get } from './lib/db.js';
-import { createVoiceService } from './lib/voice.js';
 import { createContactService, DEFAULT_CONTACT_EMAIL_TO, DEFAULT_CONTACT_EMAIL_FROM } from './lib/contact.js';
 
 export function createApp({
@@ -19,10 +18,6 @@ export function createApp({
   serveStatic = true,
   snowFetch = null,
   geocodeFetch = null,
-  elevenLabsFetch = null,
-  elevenLabsApiKey = process.env.ELEVENLABS_API_KEY || '',
-  elevenLabsModelId = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4_turbo',
-  elevenLabsApiBaseUrl = process.env.ELEVENLABS_API_BASE_URL || 'https://api.elevenlabs.io',
   contactFetch = null,
   resendApiKey = process.env.RESEND_API_KEY || '',
   contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
@@ -34,12 +29,6 @@ export function createApp({
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
   app.locals.snowFetch = snowFetch;
   app.locals.geocodeFetch = geocodeFetch;
-  app.locals.voiceService = createVoiceService({
-    apiKey: elevenLabsApiKey,
-    modelId: elevenLabsModelId,
-    apiBaseUrl: elevenLabsApiBaseUrl,
-    fetchImpl: elevenLabsFetch,
-  });
   app.locals.contactService = createContactService({
     apiKey: resendApiKey,
     emailTo: contactEmailTo,

@@ -14,6 +14,11 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.webp': 'image/webp',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.data': 'application/octet-stream',
+  '.onnx': 'application/octet-stream',
 };
 
 let server;
@@ -23,14 +28,20 @@ test.beforeAll(async () => {
   server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      let pathname = decodeURIComponent(url.pathname);
-      if (pathname === '/') pathname = '/index.html';
-      const filePath = path.resolve(landingRoot, `.${pathname}`);
-      if (!filePath.startsWith(landingRoot)) {
-        res.writeHead(403);
-        res.end('Forbidden');
-        return;
+      const pathname = decodeURIComponent(url.pathname);
+      const candidates = pathname.endsWith('/')
+        ? [`${pathname}index.html`]
+        : [pathname, `${pathname}/index.html`];
+      let filePath = null;
+      for (const candidate of candidates) {
+        const resolved = path.resolve(landingRoot, `.${candidate}`);
+        if (!resolved.startsWith(landingRoot)) continue;
+        try {
+          const stat = await fs.stat(resolved);
+          if (stat.isFile()) { filePath = resolved; break; }
+        } catch { /* try the next candidate */ }
       }
+      if (!filePath) throw new Error('Not found');
       const body = await fs.readFile(filePath);
       res.writeHead(200, { 'content-type': MIME[path.extname(filePath)] || 'application/octet-stream' });
       res.end(body);
@@ -93,10 +104,15 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
 
   await page.goto(`${baseUrl}/`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('20-minute line');
-  await expect(page.getByTestId('landing-open-app')).toHaveAttribute('href', 'https://app.vrtiq.com/');
+  await expect(page.getByTestId('landing-open-app')).toHaveAttribute('href', '/app/');
   await expect(page.getByTestId('landing-open-app')).toContainText('Open vrtIQ free');
-  await expect(page.getByTestId('landing-open-app-bottom')).toHaveAttribute('href', 'https://app.vrtiq.com/');
-  await expect(page.getByTestId('landing-nav-open-app')).toHaveAttribute('href', 'https://app.vrtiq.com/');
+  await expect(page.getByTestId('landing-open-app-bottom')).toHaveAttribute('href', '/app/');
+  await expect(page.getByTestId('landing-nav-open-app')).toHaveAttribute('href', '/app/');
+  await expect(page.locator('footer').getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app/');
+  await expect(page.locator('footer').getByRole('link', { name: 'Mountain staff' })).toHaveAttribute('href', '/app/admin');
+  await expect(page.locator('body')).toContainText('vrtiq.com/app');
+  await expect(page.locator('body')).toContainText('offline neural voice');
+  await expect(page.locator('body')).not.toContainText('ElevenLabs');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy.html');
 
   // Lift-line photos and real app screenshots all load.
@@ -170,11 +186,49 @@ test('landing page fits phones and recovers when live data fails', async ({ brow
   await context.close();
 });
 
-test('old app paths on vrtiq.com redirect to app.vrtiq.com', async ({ page }) => {
-  await page.route('https://app.vrtiq.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>vrtIQ app</h1>' }));
+test('/app/ serves the built app, keeps its worker and offline cache, and old paths redirect', async ({ page }) => {
+  await page.route('https://vrtiq.onrender.com/api/v1/**', async (route) => {
+    const url = route.request().url();
+    if (url.includes('/auth/me')) return route.fulfill({ status: 401, json: { error: 'Not signed in.' } });
+    if (url.includes('/board') || url.includes('/resorts')) return route.fulfill({ json: { resorts: [], generated_at: new Date().toISOString() } });
+    if (url.includes('/tracking/zones')) return route.fulfill({ json: { resorts: [], lifts: [] } });
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: SUMMARY }));
+
+  await page.goto(`${baseUrl}/app/`);
+  await expect(page).toHaveTitle(/vrtIQ/);
+  await expect(page.getByTestId('landing-page')).toHaveCount(0);
+  await expect(page.locator('#root')).not.toBeEmpty();
+  const manifest = await page.evaluate(async () => (await fetch('/app/manifest.webmanifest')).json());
+  expect(manifest.scope).toBe('/app/');
+  expect(manifest.start_url).toBe('/app/');
+  const scope = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return new URL(registration.scope).pathname;
+  });
+  expect(scope).toBe('/app/');
+
+  // Seed the offline voice cache. Visiting the landing page must keep it and
+  // must keep the /app/ worker registered.
+  await page.evaluate(async () => {
+    const cache = await caches.open('vrtiq-piper-assets-v1');
+    await cache.put('https://vrtiq.com/app/piper/test.txt', new Response('voice'));
+  });
+  await page.goto(`${baseUrl}/`);
+  await expect(page.getByTestId('landing-page')).toBeVisible();
+  await expect(page.getByTestId('landing-live-resort')).toHaveCount(2);
+  await expect.poll(async () => page.evaluate(async () => {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    const keys = await caches.keys();
+    return registrations.some((registration) => new URL(registration.scope).pathname === '/app/')
+      && keys.includes('vrtiq-piper-assets-v1');
+  })).toBe(true);
+
+  // Old bookmarks still go to the app.
   await page.goto(`${baseUrl}/admin`);
-  await expect(page).toHaveURL('https://app.vrtiq.com/admin');
-  await expect(page.getByRole('heading', { name: 'vrtIQ app' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/admin$/);
+  await expect(page.getByTestId('login-form')).toBeVisible();
 });
 
 test('privacy page is readable on a phone', async ({ browser }) => {
@@ -185,6 +239,8 @@ test('privacy page is readable on a phone', async ({ browser }) => {
   await expect(page.getByText('Effective December 17, 2026')).toBeVisible();
   await expect(page.locator('main')).toContainText('Raw GPS coordinates');
   await expect(page.locator('main')).toContainText('Contact form');
+  await expect(page.locator('main')).toContainText('runs fully on your device');
+  await expect(page.locator('body')).not.toContainText('ElevenLabs');
   await expect(page.locator('main a[href="/contact.html"]')).toHaveCount(2);
   await expect(page.locator('footer').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact.html');
   await expect(page.locator('body')).not.toContainText('dev@vrtiq.app');

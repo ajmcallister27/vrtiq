@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  elevenVoiceIdFromKey,
-  elevenVoiceKey,
-  elevenVoiceOptionLabel,
-  isElevenVoiceKey,
   isNaturalVoice,
   pickVoice,
   readVoicePreference,
@@ -12,6 +8,7 @@ import {
   voiceOptionLabel,
   writeVoicePreference,
 } from '../../src/lib/voice.js';
+import { NEURAL_VOICE, NEURAL_VOICE_ID, NEURAL_VOICE_KEY, isNeuralVoiceKey, neuralVoiceOptionLabel } from '../../src/lib/piper.js';
 
 const VOICES = [
   { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak', default: true, localService: true },
@@ -26,7 +23,7 @@ describe('voice helpers', () => {
     expect(sorted[0].voiceURI).toBe('aria');
     const english = sorted.filter((voice) => voice.lang.startsWith('en'));
     expect(english[english.length - 1].voiceURI).toBe('espeak');
-    expect(english.some((voice) => voice.voiceURI === 'de')).toBe(false);
+    expect(sorted.some((voice) => voice.voiceURI === 'de')).toBe(true);
   });
 
   it('picks the saved voice when present and falls back to the best natural voice', () => {
@@ -42,14 +39,13 @@ describe('voice helpers', () => {
     expect(voiceOptionLabel(VOICES[1])).toContain('natural');
   });
 
-  it('labels ElevenLabs voices and builds stable keys', () => {
-    const voice = { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George', description: 'Warm narrator' };
-    expect(elevenVoiceKey(voice.id)).toBe('elevenlabs:JBFqnCBsd6RMkjVDRZzb');
-    expect(isElevenVoiceKey('elevenlabs:abc')).toBe(true);
-    expect(isElevenVoiceKey('browser-uri')).toBe(false);
-    expect(elevenVoiceIdFromKey('elevenlabs:abc')).toBe('abc');
-    expect(elevenVoiceOptionLabel(voice)).toBe('George — Warm narrator');
-    expect(elevenVoiceOptionLabel({ id: 'x', name: 'Solo' })).toBe('Solo');
+  it('exposes the offline neural voice key and label', () => {
+    expect(isNeuralVoiceKey(NEURAL_VOICE_KEY)).toBe(true);
+    expect(isNeuralVoiceKey('samantha')).toBe(false);
+    const label = neuralVoiceOptionLabel(NEURAL_VOICE);
+    expect(label).toContain('John');
+    expect(label.toLowerCase()).toContain('neural');
+    expect(label.toLowerCase()).toContain('offline');
   });
 });
 
@@ -68,16 +64,29 @@ describe('voice preference storage', () => {
     return map;
   }
 
-  it('remembers an ElevenLabs voice choice and clears the browser voice URI', () => {
+  it('remembers the offline neural voice and clears the browser voice URI', () => {
     const map = makeStorage();
     writeVoicePreference({ provider: 'browser', voiceURI: 'samantha', name: 'Samantha', lang: 'en-US' });
     expect(readVoicePreference()).toMatchObject({ provider: 'browser', uri: 'samantha', name: 'Samantha' });
 
-    writeVoicePreference({ provider: 'elevenlabs', id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' });
-    expect(map.get('vrtiq_voice_provider')).toBe('elevenlabs');
-    expect(map.get('vrtiq_voice_id')).toBe('JBFqnCBsd6RMkjVDRZzb');
+    writeVoicePreference({ provider: 'piper', id: NEURAL_VOICE_ID, name: 'John' });
+    expect(map.get('vrtiq_voice_provider')).toBe('piper');
+    expect(map.get('vrtiq_voice_id')).toBe(NEURAL_VOICE_ID);
     expect(map.get('vrtiq_voice_uri')).toBeUndefined();
-    expect(readVoicePreference()).toMatchObject({ provider: 'elevenlabs', id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George', uri: '' });
+    expect(readVoicePreference()).toMatchObject({ provider: 'piper', id: NEURAL_VOICE_ID, name: 'John', uri: '' });
+  });
+
+  it('returns no provider by default so the neural voice is used', () => {
+    makeStorage();
+    expect(readVoicePreference()).toMatchObject({ provider: '', id: '', uri: '' });
+  });
+
+  it('migrates an old ElevenLabs choice back to the default neural voice', () => {
+    const map = makeStorage();
+    map.set('vrtiq_voice_provider', 'elevenlabs');
+    map.set('vrtiq_voice_id', 'JBFqnCBsd6RMkjVDRZzb');
+    map.set('vrtiq_voice_name', 'George');
+    expect(readVoicePreference()).toMatchObject({ provider: '', id: '', uri: '' });
   });
 
   it('treats older saved browser voices as browser choices', () => {

@@ -13,34 +13,32 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   - Optional: verify `vrtiq.com` in Resend → **Domains**, then set `CONTACT_EMAIL_FROM` to `vrtIQ <contact@vrtiq.com>` so the email comes from your domain. Until then, Resend's `onboarding@resend.dev` sender works for the account owner's email.
 - [ ] Open <https://vrtiq.com/contact.html>, send a test message, then check:
   - [ ] The message shows in the email inbox for `ajmcallister27@gmail.com`.
-  - [ ] The message shows in the admin dashboard at <https://vrtiq.onrender.com/admin> (or <https://app.vrtiq.com/admin> when ready) under **Contact messages**. Sign in with the super admin account. Click **Mark read** after reading.
+  - [ ] The message shows in the admin dashboard at <https://vrtiq.com/app/admin> (or <https://vrtiq.onrender.com/admin>) under **Contact messages**. Sign in with the super admin account. Click **Mark read** after reading.
   - [ ] If the dashboard label says **Email forward failed**, open the message error text and check that `RESEND_API_KEY` is correct in Render.
 
-## 2. Connect ElevenLabs realistic voices
+## 2. Check `/app` and the offline voice after deploy
 
-- [ ] Create an ElevenLabs account or sign in at <https://elevenlabs.io/app/sign-up?platform=api>.
-- [ ] Open **Developers → API Keys** (<https://elevenlabs.io/app/api-keys>) and create a key with **Text to Speech** access. Copy it once.
-- [ ] In the Render dashboard, open **vrtiq** → **Environment** and add `ELEVENLABS_API_KEY` with your key. Save. Render redeploys.
-  - Optional: `ELEVENLABS_MODEL_ID` is `eleven_v4_turbo`. You can change it to `eleven_v4` for top quality or `eleven_flash_v2_5` for lower cost.
-- [ ] Optional for local tests: save the same key in Freebuff under **Settings → Project settings → Secrets**.
-- [ ] Check `https://vrtiq.onrender.com/api/v1/voice/config` shows `"configured":true` and a list of voices.
-- [ ] Open the app → **Voice cues** → pick an ElevenLabs voice → tap **Test next lift** and listen.
-- [ ] Check ElevenLabs pricing at <https://elevenlabs.io/pricing/api> before a commercial launch. The Free plan has limits and is for non-commercial use.
+- [ ] Push to `master` and wait for the GitHub Pages workflow **Deploy landing page and app to Pages** to finish. It builds the app at `/app/` and publishes it with the landing page.
+- [ ] Open <https://vrtiq.com> and check the **Open the app** buttons go to `https://vrtiq.com/app/` and the browser frame shows `vrtiq.com/app`.
+- [ ] Open <https://vrtiq.com/app/>, then open `/app/manifest.webmanifest` and confirm `scope` and `start_url` are `/app/`. Old links like <https://vrtiq.com/admin> should redirect to `/app/admin`.
+- [ ] In the app, open **Voice cues** and confirm **John — Neural voice · offline & unlimited** is selected by default. Tap **Test next lift**; the first test downloads the 63 MB voice once, then plays. No API key or account is needed.
+- [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with John. Device voices remain as a manual backup.
+- [ ] Keep the offline voice working: do not remove `public/piper/` from the build, and keep the `/app/` worker and its `vrtiq-piper-assets-v1` cache when editing the landing page cleanup scripts.
 
-## 3. Put the app on `app.vrtiq.com`
+## 3. Test background lift timing and battery on a phone
 
-- [ ] In the Render dashboard, open **vrtiq** → **Settings** → **Custom Domains** → **Add Custom Domain** → enter `app.vrtiq.com`.
-- [ ] At the DNS provider that controls `vrtiq.com`, add the record Render shows. It is usually:
+- [ ] Rebuild and sync the native apps after pulling these changes, so `patch-package` applies the low-power location patch:
 
-  | Type | Name / Host | Value |
-  | --- | --- | --- |
-  | `CNAME` | `app` | `vrtiq.onrender.com` |
+  ```bash
+  npm ci
+  npm run build:native
+  npx cap sync
+  ```
 
-  Add any `TXT` verification record Render shows too. Do not change the existing apex `A` records for `vrtiq.com`; they keep the landing page on GitHub Pages.
-- [ ] Wait for Render to show **Verified** and issue the HTTPS certificate.
-- [ ] Check `https://app.vrtiq.com/health/ready` and `https://app.vrtiq.com/` load.
-- [ ] Open <https://vrtiq.com> and click **Open vrtIQ free**. It should open the app at `app.vrtiq.com`. Right now it opens `https://vrtiq.onrender.com/` as the backup.
-- [ ] Optional after the domain works: rebuild the native apps with `VITE_API_BASE_URL=https://app.vrtiq.com/api/v1 npm run build:native` and `npx cap sync`, so the phone apps use the new domain.
+- [ ] On a real phone, allow location **Always** (background), start lift timing, then lock the screen or switch apps. Walk through a resort perimeter and a lift terminal (or mock a route) and confirm a wait is recorded when you come back online. On Android a foreground notification stays visible; on iPhone the location indicator stays visible.
+- [ ] Check battery use over a normal session. Outside a resort the watcher should use slow, balanced checks (`60 s`, `50 m`) and pause when stationary on iPhone; near terminals it should switch to accurate `10 s` / `20 m` checks.
+- [ ] Confirm battery saver under 20% pauses background voice cues, slows board/glance refresh, and queues wait reports until battery is back or you refresh in the app.
+- [ ] Remember: the browser app at `vrtiq.com/app/` can record in the background only while the browser keeps the page alive. Full background timing needs the installed iPhone or Android app.
 
 ## 4. Android: test and publish to Google Play
 
@@ -78,8 +76,8 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   - [ ] App access: "All functionality is available without special access." The public app has no login.
   - [ ] Ads: "No, my app does not contain ads."
   - [ ] Content rating questionnaire and target audience (13+ or 18+; not for children under 13).
-  - [ ] Data safety answers that match `landing/privacy.html` (no account; raw location and sensor data stay on the phone; anonymous wait reports and daily rotating app key; ElevenLabs gets cue text and voice ID only).
-  - [ ] Background location declaration with the explanation from `STORE_GUIDE.md` section 3, plus a short video of the permission prompt and use on a device. Also complete the foreground-service location declaration.
+  - [ ] Data safety answers that match `landing/privacy.html` (no account; raw location and sensor data stay on the phone; voice cues are made on the device; anonymous wait reports and daily rotating app key).
+  - [ ] Background location declaration with the explanation from `STORE_GUIDE.md` section 3, plus a short video of the permission prompt, background recording, and use on a device. Also complete the foreground-service location declaration.
   - [ ] Notifications declaration (pinned-lift alerts).
 - [ ] Fill the **Store listing**:
   - [ ] Short description: `Live ski lift waits, snow, and the best next lift before you drop in.`
@@ -123,7 +121,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 
 ## 6. Final checks after launch
 
-- [ ] Open `https://vrtiq.com`, `https://vrtiq.com/privacy.html`, `https://vrtiq.com/contact.html`, and `https://app.vrtiq.com/` on a phone.
+- [ ] Open `https://vrtiq.com`, `https://vrtiq.com/app/`, `https://vrtiq.com/privacy.html`, and `https://vrtiq.com/contact.html` on a phone.
 - [ ] Send a contact form message and confirm it shows in the admin dashboard and arrives at `ajmcallister27@gmail.com`.
-- [ ] Test an ElevenLabs voice cue in the app.
-- [ ] Keep `ELEVENLABS_API_KEY`, `RESEND_API_KEY`, and `JWT_SECRET` only in server environment variables. Never commit keys or send them in chat.
+- [ ] Test an offline neural voice cue in the app, both online and in airplane mode.
+- [ ] Keep `RESEND_API_KEY` and `JWT_SECRET` only in server environment variables. Never commit keys or send them in chat.

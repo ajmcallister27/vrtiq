@@ -14,37 +14,105 @@ function nativeBridge() {
     || null;
 }
 
+export function isNativeLocationAvailable() {
+  const native = nativeBridge();
+  return Boolean(native && typeof native.addWatcher === 'function');
+}
+
+// Native background tracking is adaptive. Outside a resort the watcher uses
+// coarse, slow fixes and pauses when the phone is still. Near and inside a
+// resort it switches to accurate 10 s / 20 m fixes for lift-terminal timing.
+// The native background-geolocation plugin is patched to read these options.
+const NATIVE_COMMON_OPTIONS = {
+  backgroundTitle: 'vrtIQ lift timing',
+  backgroundMessage: 'Timing lift waits in the background. Tap to open.',
+  requestPermissions: true,
+  stale: false,
+};
+export const NATIVE_LOW_POWER_OPTIONS = Object.freeze({
+  ...NATIVE_COMMON_OPTIONS,
+  distanceFilter: 50,
+  intervalMs: 60_000,
+  accuracy: 'balanced',
+  pauseWhenStationary: true,
+});
+export const NATIVE_ACCURATE_OPTIONS = Object.freeze({
+  ...NATIVE_COMMON_OPTIONS,
+  distanceFilter: 20,
+  intervalMs: 10_000,
+  accuracy: 'high',
+  pauseWhenStationary: false,
+});
+
+// Browser/PWA geolocation presets. Outside a resort the app asks for coarse
+// network location; near and inside a resort it asks for GPS accuracy.
+export const BROWSER_LOW_POWER_OPTIONS = Object.freeze({
+  enableHighAccuracy: false,
+  maximumAge: 60_000,
+  timeout: 30_000,
+});
+
+export const BROWSER_HIGH_ACCURACY_OPTIONS = Object.freeze({
+  enableHighAccuracy: true,
+  maximumAge: 15_000,
+  timeout: 30_000,
+});
+
+// Ignore rapid GPS jitter. Real movement of 12 m or any sample older than 5 s
+// is accepted, so lift queue entry and unload checks stay accurate.
+export const SAMPLE_FILTER = Object.freeze({
+  minIntervalMs: 5_000,
+  minDistanceMeters: 12,
+});
+
+export function nativeWatcherOptions(highAccuracy = false) {
+  return highAccuracy ? { ...NATIVE_ACCURATE_OPTIONS } : { ...NATIVE_LOW_POWER_OPTIONS };
+}
+
+export function browserGeolocationOptions(highAccuracy = false) {
+  return highAccuracy ? { ...BROWSER_HIGH_ACCURACY_OPTIONS } : { ...BROWSER_LOW_POWER_OPTIONS };
+}
+
+export function shouldAcceptSample(previous, sample, options = SAMPLE_FILTER) {
+  if (!previous) return true;
+  const dt = Number(sample?.timestamp ?? 0) - Number(previous.timestamp ?? 0);
+  if (!Number.isFinite(dt) || dt < 0) return false;
+  if (dt >= options.minIntervalMs) return true;
+  const moved = distanceMeters(previous, sample);
+  return !Number.isFinite(moved) || moved >= options.minDistanceMeters;
+}
+
 /**
  * Low-power position stream.
- * - Native: uses a Capacitor geofence/background-geolocation watcher when present.
- * - Browser/PWA: uses one-shot OS geolocation callbacks via watchPosition with
- *   coarse accuracy and a 60s maximumAge, then applies a movement/time filter.
- * It never runs a high-frequency polling loop.
+ * - Native: uses the patched background-geolocation watcher with balanced
+ *   accuracy, a 10 s interval, a 25 m displacement filter, and automatic pause
+ *   when stationary on iOS. It keeps running while the app is in the background.
+ * - Browser/PWA: uses watchPosition with a dynamic preset (coarse outside a
+ *   resort, GPS inside it) and ignores rapid jitter. It never polls in a loop.
  */
-export async function startLowPowerPositionStream(onSample, onError) {
+export async function startLowPowerPositionStream(onSample, onError, { highAccuracy = false } = {}) {
+  let lastAccepted = null;
   const native = nativeBridge();
   if (native && typeof native.addWatcher === 'function') {
     const id = await native.addWatcher(
-      {
-        backgroundTitle: 'vrtIQ passive lift tracking',
-        backgroundMessage: 'vrtIQ is timing lift waits from lift-terminal checkpoints. Tap to open.',
-        requestPermissions: true,
-        stale: false,
-        distanceFilter: 25,
-      },
+      nativeWatcherOptions(highAccuracy),
       (location, error) => {
         if (error) {
           onError?.(new Error(error.message || 'Native location watcher failed.'));
           return;
         }
         if (!location) return;
-        onSample({
+        const sample = {
           lat: location.latitude ?? location.lat,
           lng: location.longitude ?? location.lng,
           altitude: location.altitude ?? null,
+          accuracy: location.accuracy ?? null,
           speedMps: location.speed ?? null,
           timestamp: location.time || Date.now(),
-        });
+        };
+        if (!shouldAcceptSample(lastAccepted, sample)) return;
+        lastAccepted = sample;
+        onSample(sample);
       }
     );
     return () => { try { native.removeWatcher?.({ id }); } catch { /* ignore */ } };
@@ -54,22 +122,17 @@ export async function startLowPowerPositionStream(onSample, onError) {
     throw new Error('Location is not available in this browser. Use fallback mode instead.');
   }
 
-  let lastAccepted = null;
   const watchId = navigator.geolocation.watchPosition(
     (position) => {
       const sample = {
         lat: position.coords.latitude,
         lng: position.coords.longitude,
         altitude: position.coords.altitude,
+        accuracy: position.coords.accuracy,
         speedMps: position.coords.speed,
         timestamp: position.timestamp || Date.now(),
       };
-      if (lastAccepted) {
-        const dt = (sample.timestamp - lastAccepted.timestamp) / 1000;
-        const moved = distanceMeters(lastAccepted, sample);
-        // Low-power checkpoint filter: ignore jitter and rapid callbacks.
-        if (dt < 20 && moved < 25) return;
-      }
+      if (!shouldAcceptSample(lastAccepted, sample)) return;
       lastAccepted = sample;
       onSample(sample);
     },
@@ -79,8 +142,7 @@ export async function startLowPowerPositionStream(onSample, onError) {
         : error.message || 'Location is unavailable right now.';
       onError?.(new Error(message));
     },
-    // High accuracy gives GPS altitude for the chair-motion fallback when no barometer is available.
-    { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }
+    browserGeolocationOptions(highAccuracy)
   );
   return () => navigator.geolocation.clearWatch(watchId);
 }

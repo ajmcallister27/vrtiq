@@ -420,7 +420,7 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await context.close();
 });
 
-test('voice settings: realistic voice choice, saved choice, and voice cue tests', async ({ page }) => {
+test('voice settings: offline neural voice, device fallback, saved choice, and voice cue tests', async ({ page }) => {
   await page.addInitScript(() => {
     const voices = [
       { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak-en', default: true, localService: true },
@@ -449,6 +449,14 @@ test('voice settings: realistic voice choice, saved choice, and voice cue tests'
     }
     Object.defineProperty(window, 'speechSynthesis', { value: mockSynth, configurable: true });
     Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: MockUtterance, configurable: true, writable: true });
+    // Capture the neural audio blob URL without opening an audio device.
+    window.__playedAudio = [];
+    class MockAudio {
+      constructor(src) { this.src = src; this.onended = null; }
+      play() { window.__playedAudio.push(this.src); return Promise.resolve(); }
+      pause() {}
+    }
+    Object.defineProperty(window, 'Audio', { value: MockAudio, configurable: true, writable: true });
   });
 
   await page.goto('/');
@@ -459,37 +467,50 @@ test('voice settings: realistic voice choice, saved choice, and voice cue tests'
   await expect(page.getByTestId('voice-panel')).toBeVisible();
   const voiceSelect = page.getByTestId('voice-select');
   await expect(voiceSelect).toBeVisible();
-  // English voices only, with the natural voice first and selected by default.
-  await expect(voiceSelect.locator('option')).toHaveCount(3);
-  await expect(voiceSelect).toHaveValue('aria-natural');
-  await expect(page.getByTestId('voice-quality-hint')).toContainText('natural voice');
+  // The bundled offline neural voice is first and default; English device voices follow.
+  await expect(voiceSelect.locator('option')).toHaveCount(4);
+  await expect(voiceSelect).toHaveValue('piper:en_US-john-medium');
+  await expect(page.getByTestId('voice-quality-hint')).toContainText('neural voice');
+  await expect(page.getByTestId('voice-quality-hint')).toContainText('offline');
   await expect(page.getByTestId('voice-cue-preview')).toContainText('next for a');
 
-  // Test the real next-lift cue with the selected natural voice.
+  // Test the next-lift cue with the real offline neural voice (Piper in a worker).
   await page.getByTestId('voice-test-next').click();
-  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue');
-  let spoken = await page.evaluate(() => window.__spoken);
-  expect(spoken).toHaveLength(1);
-  expect(spoken[0].text).toContain('next for a');
-  expect(spoken[0].voice).toBe('aria-natural');
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue', { timeout: 45_000 });
+  const played = await page.evaluate(() => window.__playedAudio);
+  expect(played).toHaveLength(1);
+  expect(played[0]).toMatch(/^blob:/);
+  expect(await page.evaluate(() => window.__spoken)).toHaveLength(0);
+  await page.getByTestId('voice-stop').click();
 
-  // Pick another voice, test the no-open-lift cue, and check that choice is saved.
+  // Pick a device voice, test the no-open-lift cue, and check that choice is saved.
   await voiceSelect.selectOption('samantha');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('browser');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_uri'))).toBe('samantha');
   await page.getByTestId('voice-test-no-lift').click();
-  spoken = await page.evaluate(() => window.__spoken);
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the no-open-lift cue');
+  let spoken = await page.evaluate(() => window.__spoken);
   expect(spoken[spoken.length - 1].text).toContain('No open lift meets your goal right now.');
   expect(spoken[spoken.length - 1].voice).toBe('samantha');
   await page.getByTestId('voice-stop').click();
   await expect(page.getByTestId('voice-test-status')).toContainText('Voice stopped');
 
-  // A robotic-sounding voice can be chosen, and the choice survives a reload.
+  // A robotic-sounding device voice can be chosen, and the choice survives a reload.
   await voiceSelect.selectOption('espeak-en');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('Tip:');
   await page.reload();
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-select')).toHaveValue('espeak-en');
+
+  // Switching back to the neural voice saves that choice too.
+  await page.getByTestId('voice-select').selectOption('piper:en_US-john-medium');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('piper');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('en_US-john-medium');
+  await page.reload();
+  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await page.getByTestId('voice-settings-toggle').click();
+  await expect(page.getByTestId('voice-select')).toHaveValue('piper:en_US-john-medium');
   await page.getByTestId('voice-panel-close').click();
   await expect(page.getByTestId('voice-panel')).toHaveCount(0);
 });

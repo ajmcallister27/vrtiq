@@ -6,7 +6,7 @@ const POINTS = [
   {
     icon: LocateFixed,
     title: 'Location is checked only near lifts',
-    body: 'The app checks whether you are near a lift line while it is open. It does not save a location history or follow you between mountains.',
+    body: 'The app checks whether you are near a lift line while it is open. On your phone it keeps timing waits in the background at low power: coarse checks outside resorts, accurate checks near terminals, and slower checks when the phone is still. It does not save a location history or follow you between mountains.',
   },
   {
     icon: ShieldCheck,

@@ -48,12 +48,22 @@ export default function Glance() {
 
   useEffect(() => { load(); }, [load, isOffline]);
   useEffect(() => {
-    const timer = setInterval(() => {
+    const delay = batterySaver ? 60_000 : 30_000;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setNow(new Date());
       if (!isOfflineNow()) load();
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, [load]);
+    };
+    const timer = setInterval(tick, delay);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [load, batterySaver]);
 
   useEffect(() => {
     const resortId = board?.resorts?.[0]?.id;

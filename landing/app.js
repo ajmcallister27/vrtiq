@@ -1,10 +1,17 @@
 (function () {
   'use strict';
 
-  // Old bookmarks from when the app lived at vrtiq.com go to the app domain.
+  // Old bookmarks from when the app lived at the site root go to /app/.
   var appPaths = ['/admin', '/glance', '/login'];
-  if (appPaths.some(function (path) { return window.location.pathname === path || window.location.pathname.indexOf(path + '/') === 0; })) {
-    window.location.replace('https://app.vrtiq.com' + window.location.pathname + window.location.search + window.location.hash);
+  var pathname = window.location.pathname;
+  if (appPaths.some(function (path) { return pathname === path || pathname.indexOf(path + '/') === 0; })) {
+    window.location.replace('/app' + pathname + window.location.search + window.location.hash);
+    return;
+  }
+  // GitHub Pages serves this landing page for unknown paths. Send unknown
+  // /app/ paths to the app home instead of showing the landing page.
+  if (pathname === '/app' || pathname.indexOf('/app/') === 0) {
+    window.location.replace('/app/' + window.location.search + window.location.hash);
     return;
   }
 

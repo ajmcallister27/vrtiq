@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Play, Square, Volume2, X } from 'lucide-react';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { isNaturalVoice } from '@/lib/voice';
+import { NEURAL_VOICE } from '@/lib/piper';
 
 function nextLiftCue(primary) {
   if (!primary) return 'You reached the top. No open lift meets your goal right now.';
@@ -25,22 +26,26 @@ export default function VoicePanel({ primary = null, onClose }) {
     speak,
     stopSpeaking,
     speechAvailable,
+    neuralSupported,
+    neuralVoiceState,
   } = useDeviceConditions();
   const [status, setStatus] = useState(null);
 
   const cue = nextLiftCue(primary);
-  const elevenOptions = voiceOptions.filter((option) => option.provider === 'elevenlabs');
+  const neuralOptions = voiceOptions.filter((option) => option.provider === 'piper');
   const browserOptions = voiceOptions.filter((option) => option.provider === 'browser');
-  const natural = selectedProvider === 'elevenlabs' || isNaturalVoice(selectedVoice);
-  const canSpeak = speechAvailable || elevenOptions.length > 0;
+  const natural = selectedProvider === 'browser' && isNaturalVoice(selectedVoice);
+  const canSpeak = speechAvailable || neuralSupported;
 
   const play = async (text, label) => {
     stopSpeaking();
-    setStatus('Preparing the voice…');
+    setStatus(selectedProvider === 'piper' && neuralVoiceState.status !== 'ready'
+      ? 'Preparing the offline voice. This first cue can take a few seconds.'
+      : 'Preparing the voice…');
     const ok = await speak(text, { force: true });
     setStatus(ok
       ? `Playing the ${label}.`
-      : 'Could not play the voice. Check your connection or pick another voice.');
+      : 'Could not play the voice. Pick another voice and try again.');
   };
 
   const handleStop = () => {
@@ -53,12 +58,20 @@ export default function VoicePanel({ primary = null, onClose }) {
     hint = 'Loading voices…';
   } else if (voiceOptions.length === 0) {
     hint = 'No voices found. Test cues use the default device voice.';
-  } else if (selectedProvider === 'elevenlabs' && selectedVoice) {
-    hint = `${selectedVoice.name} is a realistic voice from ElevenLabs.`;
+  } else if (selectedProvider === 'piper' && selectedVoice) {
+    if (neuralVoiceState.status === 'loading') {
+      hint = neuralVoiceState.percent !== null
+        ? `Loading ${NEURAL_VOICE.name} for offline use (${neuralVoiceState.percent}%). This happens once.`
+        : `Loading ${NEURAL_VOICE.name} for offline use. This happens once.`;
+    } else if (neuralVoiceState.status === 'error') {
+      hint = `${NEURAL_VOICE.name} could not start. The device voice will be used until it works.`;
+    } else {
+      hint = `${selectedVoice.name} is a neural voice made on your phone. It sounds realistic, is free and unlimited, and works offline.`;
+    }
   } else if (natural && selectedVoice) {
-    hint = `${selectedVoice.name} is a natural voice. It should sound realistic.`;
-  } else if (elevenOptions.length > 0) {
-    hint = 'Tip: ElevenLabs voices sound the most realistic. Device voices work offline.';
+    hint = `${selectedVoice.name} is a device voice marked natural. It works offline too.`;
+  } else if (neuralOptions.length > 0) {
+    hint = `Tip: ${NEURAL_VOICE.name} is the built-in neural voice. It sounds realistic and works offline.`;
   } else {
     hint = 'Tip: voices marked natural, neural, or enhanced sound the most realistic. Natural voices are listed first.';
   }
@@ -73,8 +86,8 @@ export default function VoicePanel({ primary = null, onClose }) {
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
               When you get off a lift, vrtIQ reads the next best lift aloud.
               {' '}
-              {elevenOptions.length > 0
-                ? 'Pick a realistic ElevenLabs voice or a device voice, then test the cues here.'
+              {neuralOptions.length > 0
+                ? 'Pick the offline neural voice or a device voice, then test the cues here.'
                 : 'Choose a voice here and test the cues.'}
               {' '}
               Tests play even when voice cues are off.
@@ -112,9 +125,9 @@ export default function VoicePanel({ primary = null, onClose }) {
                   <option value="">{voicesLoading ? 'Loading voices…' : 'No voices found. Default voice will be used.'}</option>
                 ) : (
                   <>
-                    {elevenOptions.length > 0 && (
-                      <optgroup label="ElevenLabs realistic voices">
-                        {elevenOptions.map((option) => (
+                    {neuralOptions.length > 0 && (
+                      <optgroup label="Neural voice · offline & unlimited">
+                        {neuralOptions.map((option) => (
                           <option key={option.key} value={option.key}>{option.label}</option>
                         ))}
                       </optgroup>

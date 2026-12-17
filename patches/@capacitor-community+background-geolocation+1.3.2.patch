@@ -1,0 +1,99 @@
+diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
+index a92fcf9..51a1a9c 100644
+--- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
++++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
+@@ -159,7 +159,9 @@ public class BackgroundGeolocation extends Plugin {
+         service.addWatcher(
+                 call.getCallbackId(),
+                 backgroundNotification,
+-                call.getFloat("distanceFilter", 0f)
++                call.getFloat("distanceFilter", 0f),
++                (long) call.getInt("intervalMs", 10000),
++                "high".equals(call.getString("accuracy", "balanced"))
+         );
+     }
+ 
+diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+index 6d7392c..b44e1dc 100644
+--- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
++++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+@@ -16,6 +16,7 @@ import com.google.android.gms.location.LocationCallback;
+ import com.google.android.gms.location.LocationRequest;
+ import com.google.android.gms.location.LocationResult;
+ import com.google.android.gms.location.LocationServices;
++import com.google.android.gms.location.Priority;
+ 
+ import java.util.LinkedHashSet;
+ 
+@@ -90,16 +91,25 @@ public class BackgroundGeolocationService extends Service {
+         void addWatcher(
+                 final String id,
+                 Notification backgroundNotification,
+-                float distanceFilter
++                float distanceFilter,
++                long intervalMs,
++                boolean highAccuracy
+         ) {
+             FusedLocationProviderClient client = LocationServices.getFusedLocationProviderClient(
+                     BackgroundGeolocationService.this
+             );
+-            LocationRequest locationRequest = new LocationRequest();
+-            locationRequest.setMaxWaitTime(1000);
+-            locationRequest.setInterval(1000);
+-            locationRequest.setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY);
+-            locationRequest.setSmallestDisplacement(distanceFilter);
++            // Battery-friendly updates: JS passes a slow, balanced request
++            // outside resorts and a 10 s / 20 m high-accuracy request inside.
++            long interval = Math.max(5000L, intervalMs);
++            int priority = highAccuracy
++                    ? Priority.PRIORITY_HIGH_ACCURACY
++                    : Priority.PRIORITY_BALANCED_POWER_ACCURACY;
++            LocationRequest locationRequest = new LocationRequest.Builder(priority, interval)
++                    .setMinUpdateIntervalMillis(interval)
++                    .setMaxUpdateDelayMillis(interval * 2)
++                    .setMinUpdateDistanceMeters(Math.max(0f, distanceFilter))
++                    .setWaitForAccurateLocation(false)
++                    .build();
+ 
+             LocationCallback callback = new LocationCallback(){
+                 @Override
+diff --git a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
+index d4a5965..0768e31 100644
+--- a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
++++ b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
+@@ -98,11 +98,18 @@ public class BackgroundGeolocation: CAPPlugin,
+                 .full,
+                 .charging
+             ].contains(UIDevice.current.batteryState)
+-            manager.desiredAccuracy = (
+-                externalPower
+-                ? kCLLocationAccuracyBestForNavigation
+-                : kCLLocationAccuracyBest
+-            )
++            let accuracy = call.getString("accuracy") ?? "best"
++            if accuracy == "balanced" {
++                manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
++            } else if accuracy == "high" {
++                manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
++            } else {
++                manager.desiredAccuracy = (
++                    externalPower
++                    ? kCLLocationAccuracyBestForNavigation
++                    : kCLLocationAccuracyBest
++                )
++            }
+             var distanceFilter = call.getDouble("distanceFilter")
+             // It appears that setting manager.distanceFilter to 0 can prevent
+             // subsequent location updates. See issue #88.
+@@ -110,9 +117,10 @@ public class BackgroundGeolocation: CAPPlugin,
+                 distanceFilter = kCLDistanceFilterNone
+             }
+             manager.distanceFilter = distanceFilter!
++            manager.activityType = .fitness
+             manager.allowsBackgroundLocationUpdates = background
+             manager.showsBackgroundLocationIndicator = background
+-            manager.pausesLocationUpdatesAutomatically = false
++            manager.pausesLocationUpdatesAutomatically = call.getBool("pauseWhenStationary") ?? false
+             self.watchers.append(watcher)
+             if call.getBool("requestPermissions") != false {
+                 let status = CLLocationManager.authorizationStatus()

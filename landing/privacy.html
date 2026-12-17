@@ -22,7 +22,7 @@
           <img src="/favicon.svg" alt="" width="36" height="36" />
           <span>vrtIQ</span>
         </a>
-        <a class="btn btn-small btn-primary" href="https://app.vrtiq.com/">Open the app</a>
+        <a class="btn btn-small btn-primary" href="/app/">Open the app</a>
       </div>
     </header>
 
@@ -41,7 +41,7 @@
           <li>With your permission, the app uses your phone location to find when you enter and leave lift-terminal areas and to time your wait.</li>
           <li>While you ride, the app uses your phone barometer or GPS elevation to tell whether the chair is moving or stopped.</li>
           <li>Raw GPS coordinates, GPS trails, pressure readings, and altitude readings stay on your phone. They are not sent to our servers or stored in our database.</li>
-          <li>You can use the app without location permission by browsing live waits in fallback mode. Background location is used only if you allow it, so the app can keep low-power lift-area checks running.</li>
+          <li>You can use the app without location permission by browsing live waits in fallback mode. Background location is used only if you allow it, so the app can keep low-power lift-area checks running. Native tracking uses balanced accuracy outside lift areas, switches to lift-area accuracy near terminals, and goes slower when the phone is still to save battery.</li>
         </ul>
 
         <h2>What the app sends to our servers</h2>
@@ -54,7 +54,7 @@
         <p>Wait estimates are saved so later reports can check how accurate they were. They contain lift-level data, not personal data.</p>
 
         <h2>Realistic voice cues</h2>
-        <p>Voice cues are off by default. If you choose a realistic voice, the text of the cue and the voice ID you picked are sent through our server to ElevenLabs to make the audio. No personal information is included. Our server keeps generated audio in memory for up to 24 hours so repeated cues are fast. If you use a device voice, speech is made on your device. The cue text is not sent to ElevenLabs or our server.</p>
+        <p>Voice cues are off by default. The built-in neural voice runs fully on your device with a bundled open-source Piper model and ONNX Runtime. The cue text and the voice are processed on your phone; no cue text or audio is sent to our servers or to a voice service. The model is free and unlimited, and it works offline after the first load. If you choose a device voice instead, speech is made by your phone's built-in speech system. The cue text still stays on your device.</p>
 
         <h2>Saved on your device</h2>
         <p>Your phone keeps your app settings, selected mountains, pinned lifts, voice choice, a cached board snapshot for dead zones, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
@@ -68,16 +68,15 @@
         <h2>Service providers</h2>
         <p>We use service providers to run vrtIQ:</p>
         <ul>
-          <li><strong>Render</strong> hosts the app and API. Standard request logs such as IP address, browser type, and time may be kept by the host for security and reliability.</li>
+          <li><strong>Render</strong> hosts the website and API. Standard request logs such as IP address, browser type, and time may be kept by the host for security and reliability.</li>
           <li><strong>Turso</strong> hosts our database.</li>
-          <li><strong>ElevenLabs</strong> makes realistic voice audio when you choose that feature.</li>
           <li><strong>Resend</strong> forwards contact form messages to our inbox by email when the feature is turned on.</li>
           <li><strong>Open-Meteo, the National Weather Service, and NRCS SNOTEL</strong> provide public weather and snow data for mountain areas.</li>
         </ul>
         <p>We do not sell personal information. We share data only as needed to run these services or when the law requires it.</p>
 
         <h2>Data retention and security</h2>
-        <p>Anonymous wait reports, snow data, and aggregate app-use counts are kept while we operate the service. Data is sent over HTTPS. We limit the voice feature with text limits, short-lived caching, and rate limits to prevent abuse.</p>
+        <p>Anonymous wait reports, snow data, and aggregate app-use counts are kept while we operate the service. Data is sent over HTTPS.</p>
 
         <h2>Children</h2>
         <p>vrtIQ is not directed to children under 13. We do not knowingly collect personal information from children.</p>
@@ -102,7 +101,7 @@
           <p>Less waiting. More laps.</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
-          <a href="https://app.vrtiq.com/">Open the app</a>
+          <a href="/app/">Open the app</a>
           <a href="/privacy.html">Privacy</a>
           <a href="/contact.html">Contact</a>
         </nav>

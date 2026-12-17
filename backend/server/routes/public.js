@@ -40,32 +40,6 @@ export function createPublicRouter(db) {
     }
   });
 
-  router.get('/voice/config', async (req, res) => {
-    const service = req.app.locals.voiceService;
-    res.json(await service.getConfig());
-  });
-
-  router.post('/voice/speak', async (req, res) => {
-    const service = req.app.locals.voiceService;
-    try {
-      const audio = await service.synthesize({
-        text: req.body?.text,
-        voiceId: req.body?.voice_id ?? req.body?.voiceId,
-        clientIp: req.ip,
-      });
-      res.set('Content-Type', audio.contentType || 'audio/mpeg');
-      res.set('Cache-Control', 'no-store');
-      res.set('X-Voice-Provider', 'elevenlabs');
-      res.set('X-Voice-Cache', audio.cached ? 'hit' : 'miss');
-      res.send(audio.buffer);
-    } catch (error) {
-      if (error.retryAfterSeconds) res.set('Retry-After', String(error.retryAfterSeconds));
-      res.status(error.statusCode || 502).json({
-        error: error.publicMessage || error.message || 'Voice audio failed.',
-      });
-    }
-  });
-
   router.get('/resorts', async (req, res) => {
     refreshSnowInBackground(db, req);
     res.json({ resorts: await buildResortList(db), generated_at: nowIso() });

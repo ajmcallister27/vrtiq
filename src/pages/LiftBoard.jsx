@@ -194,9 +194,20 @@ export default function LiftBoard() {
 
   useEffect(() => {
     if (isOffline) return undefined;
-    const timer = setInterval(() => { loadBoard(); }, 20_000);
-    return () => clearInterval(timer);
-  }, [isOffline, loadBoard]);
+    const delay = batterySaver ? 60_000 : 20_000;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadBoard();
+    }, delay);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !isOfflineNow()) loadBoard();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isOffline, batterySaver, loadBoard]);
 
   // Onboarding state.
   useEffect(() => {
@@ -374,7 +385,7 @@ export default function LiftBoard() {
           {batterySaver && (
             <span data-testid="battery-saver-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-modfill px-3 py-1.5 text-xs font-semibold text-modtext">
               <BatteryWarning className="h-3.5 w-3.5" />
-              Battery saver on · {batteryLevel}% · wait updates paused
+              Battery saver on · {batteryLevel}% · slower refresh, sync paused
             </span>
           )}
           {(isOffline || fromCache) && (

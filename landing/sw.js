@@ -1,6 +1,7 @@
 // Kill switch for the old app service worker that used to live at vrtiq.com.
-// It clears every cache, unregisters itself, and reloads open tabs onto the
-// new landing page. The landing page does not register a service worker.
+// It clears the old root caches, unregisters itself, and reloads open root
+// tabs onto the landing page. The landing page does not register a service
+// worker, and the app's /app/ worker and offline voice cache are kept.
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -9,8 +10,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     try {
       if (self.caches) {
+        const APP_CACHE = 'vrtiq-piper-assets-v1';
         const keys = await caches.keys();
-        await Promise.all(keys.map((key) => caches.delete(key)));
+        await Promise.all(keys
+          .filter((key) => key !== APP_CACHE && String(key).indexOf('/app/') === -1)
+          .map((key) => caches.delete(key)));
       }
     } catch { /* ignore */ }
     let clients = [];

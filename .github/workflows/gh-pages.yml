@@ -1,13 +1,21 @@
-# Deploys the vrtIQ landing page to GitHub Pages at https://vrtiq.com.
-# The app moved to https://app.vrtiq.com and is served by the Render web
-# service from backend/dist (same origin as the /api/v1 routes).
-name: Deploy landing page to Pages
+# Deploys https://vrtiq.com (landing page at / and the built app at /app/).
+# The app build uses base /app/ and calls the Render API at
+# https://vrtiq.onrender.com/api/v1.
+name: Deploy landing page and app to Pages
 
 on:
   push:
     branches: ['master']
     paths:
       - 'landing/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'patches/**'
+      - 'scripts/build-landing.mjs'
       - '.github/workflows/gh-pages.yml'
   workflow_dispatch:
 
@@ -29,11 +37,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build app for /app/
+        run: npm run build:landing
       - name: Add landing fallback page
         run: cp landing/index.html landing/404.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Upload landing site
+      - name: Upload landing site and app
         uses: actions/upload-pages-artifact@v4
         with:
           path: './landing'

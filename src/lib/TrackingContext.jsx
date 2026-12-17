@@ -187,6 +187,12 @@ export function TrackingProvider({ children }) {
     };
   }, [onboardingMode, rideLiftId, publishMotion]);
 
+  // Coarse location outside resorts, accurate location near and inside resorts.
+  // This changes only when crossing the resort perimeter, so the watcher rarely
+  // restarts and stays low-power on the drive and at home.
+  const needsAccurateLocation = onboardingMode === 'location'
+    && snapshot.state !== STATES.OUTSIDE_RESORT;
+
   useEffect(() => {
     let cancelled = false;
     const stop = () => {
@@ -215,7 +221,7 @@ export function TrackingProvider({ children }) {
         setSnapshot(engine.getSnapshot());
         const stopStream = await startLowPowerPositionStream(handleSample, (streamError) => {
           if (!cancelled) setError(streamError.message);
-        });
+        }, { highAccuracy: needsAccurateLocation });
         if (cancelled) {
           stopStream?.();
           return;
@@ -234,7 +240,7 @@ export function TrackingProvider({ children }) {
       cancelled = true;
       stop();
     };
-  }, [onboardingMode, handleSample]);
+  }, [onboardingMode, handleSample, needsAccurateLocation]);
 
   const value = useMemo(() => ({
     onboardingMode,

@@ -12,10 +12,6 @@ import {
 } from './deviceState';
 import { enqueuePendingObservation, getPendingObservations, removePendingObservations } from './offlineStore';
 import {
-  elevenVoiceIdFromKey,
-  elevenVoiceKey,
-  elevenVoiceOptionLabel,
-  isElevenVoiceKey,
   isEnglishVoice,
   loadSpeechVoices,
   pickVoice,
@@ -26,6 +22,15 @@ import {
   voiceOptionLabel,
   writeVoicePreference,
 } from './voice';
+import {
+  NEURAL_VOICE,
+  NEURAL_VOICE_KEY,
+  isNeuralVoiceKey,
+  neuralVoiceOptionLabel,
+  onPiperProgress,
+  piperSupported,
+  synthesizeNeuralVoice,
+} from './piper';
 
 const DeviceConditionsContext = createContext(null);
 const OBSERVATION_BATCH_LIMIT = 500;
@@ -38,15 +43,15 @@ export function DeviceConditionsProvider({ children }) {
   const [audioEnabled, setAudioEnabledState] = useState(readAudioEnabled);
   const [pendingCount, setPendingCount] = useState(0);
   const [speechAvailable] = useState(() => speechSupported());
+  const [neuralSupported] = useState(() => piperSupported());
   const [voices, setVoices] = useState(() => loadSpeechVoices());
   const [voiceLoadDone, setVoiceLoadDone] = useState(() => voices.length > 0);
-  const [elevenVoices, setElevenVoices] = useState([]);
-  const [voiceConfigLoading, setVoiceConfigLoading] = useState(true);
   const [voicePreference, setVoicePreferenceState] = useState(() => readVoicePreference());
+  const [neuralVoiceState, setNeuralVoiceState] = useState({ status: neuralSupported ? 'idle' : 'unavailable', percent: null });
+  const [isPageVisible, setIsPageVisible] = useState(() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'));
   const flushingRef = useRef(null);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
-  const audioAbortRef = useRef(null);
   const speakSeqRef = useRef(0);
 
   const batteryLevel = simulatedBattery ?? actualBattery ?? 92;
@@ -191,28 +196,17 @@ export function DeviceConditionsProvider({ children }) {
     };
   }, [speechAvailable]);
 
-  // Load the server voice setup. When ElevenLabs is connected, its voice list
-  // comes first and is used for spoken cues. The device voice stays as fallback.
+  // Track progress while the single bundled neural voice loads for the first time.
   useEffect(() => {
-    let cancelled = false;
-    api.voice.config()
-      .then((config) => {
-        if (cancelled) return;
-        const list = Array.isArray(config?.voices) ? config.voices : [];
-        const mapped = list
-          .filter((voice) => voice && voice.id && voice.name)
-          .map((voice) => ({
-            provider: 'elevenlabs',
-            id: String(voice.id),
-            name: String(voice.name),
-            description: voice.description ? String(voice.description) : '',
-          }));
-        setElevenVoices(config?.configured && mapped.length > 0 ? mapped : []);
-      })
-      .catch(() => { if (!cancelled) setElevenVoices([]); })
-      .finally(() => { if (!cancelled) setVoiceConfigLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
+    if (!neuralSupported) return undefined;
+    return onPiperProgress((progress) => {
+      setNeuralVoiceState((previous) => {
+        const status = progress.ready || progress.percent === 100 ? 'ready' : 'loading';
+        if (previous.status === status && previous.percent === progress.percent) return previous;
+        return { status, percent: progress.ready ? 100 : progress.percent };
+      });
+    });
+  }, [neuralSupported]);
 
   const pickerVoices = useMemo(() => {
     const sorted = sortVoicesForPicker(voices);
@@ -220,28 +214,19 @@ export function DeviceConditionsProvider({ children }) {
     return english.length > 0 ? english : sorted;
   }, [voices]);
   const browserVoice = useMemo(() => pickVoice(pickerVoices, voicePreference), [pickerVoices, voicePreference]);
-  const { selectedProvider, selectedElevenVoice } = useMemo(() => {
-    const provider = voicePreference.provider;
-    if (provider === 'elevenlabs') {
-      const found = elevenVoices.find((voice) => voice.id === voicePreference.id) || elevenVoices[0] || null;
-      if (found) return { selectedProvider: 'elevenlabs', selectedElevenVoice: found };
-      return { selectedProvider: 'browser', selectedElevenVoice: null };
-    }
-    if (provider === 'browser') return { selectedProvider: 'browser', selectedElevenVoice: null };
-    if (elevenVoices.length > 0) return { selectedProvider: 'elevenlabs', selectedElevenVoice: elevenVoices[0] };
-    return { selectedProvider: 'browser', selectedElevenVoice: null };
-  }, [elevenVoices, voicePreference]);
-  const selectedVoice = selectedProvider === 'elevenlabs' ? selectedElevenVoice : browserVoice;
-  const selectedVoiceKey = selectedProvider === 'elevenlabs'
-    ? elevenVoiceKey(selectedElevenVoice?.id)
-    : voiceKey(browserVoice);
+  const selectedProvider = voicePreference.provider === 'browser' || !neuralSupported ? 'browser' : 'piper';
+  const selectedVoice = selectedProvider === 'piper' ? NEURAL_VOICE : browserVoice;
+  const selectedVoiceKey = selectedProvider === 'piper' ? NEURAL_VOICE_KEY : voiceKey(browserVoice);
   const voiceOptions = useMemo(() => {
-    const list = elevenVoices.map((voice) => ({
-      key: elevenVoiceKey(voice.id),
-      label: elevenVoiceOptionLabel(voice),
-      provider: 'elevenlabs',
-      voice,
-    }));
+    const list = [];
+    if (neuralSupported) {
+      list.push({
+        key: NEURAL_VOICE_KEY,
+        label: neuralVoiceOptionLabel(NEURAL_VOICE),
+        provider: 'piper',
+        voice: NEURAL_VOICE,
+      });
+    }
     for (const voice of pickerVoices) {
       list.push({
         key: voiceKey(voice),
@@ -251,15 +236,13 @@ export function DeviceConditionsProvider({ children }) {
       });
     }
     return list;
-  }, [elevenVoices, pickerVoices]);
-  const voicesLoading = voiceConfigLoading || (speechAvailable && !voiceLoadDone);
-  const elevenConfigured = elevenVoices.length > 0;
+  }, [neuralSupported, pickerVoices]);
+  const voicesLoading = speechAvailable && !voiceLoadDone && pickerVoices.length === 0;
 
   const setSelectedVoice = useCallback((key) => {
-    if (isElevenVoiceKey(key)) {
-      const found = elevenVoices.find((voice) => voice.id === elevenVoiceIdFromKey(key));
-      if (!found) return;
-      const next = { provider: 'elevenlabs', id: found.id, name: found.name, uri: '', lang: '' };
+    if (isNeuralVoiceKey(key)) {
+      if (!neuralSupported) return;
+      const next = { provider: 'piper', id: NEURAL_VOICE.id, name: NEURAL_VOICE.name, uri: '', lang: NEURAL_VOICE.lang };
       writeVoicePreference(next);
       setVoicePreferenceState(next);
       return;
@@ -269,14 +252,10 @@ export function DeviceConditionsProvider({ children }) {
     const next = { provider: 'browser', id: '', uri: voiceKey(found), name: found.name, lang: found.lang || '' };
     writeVoicePreference({ ...found, provider: 'browser' });
     setVoicePreferenceState(next);
-  }, [elevenVoices, pickerVoices]);
+  }, [neuralSupported, pickerVoices]);
 
   const stopSpeaking = useCallback(() => {
     speakSeqRef.current += 1;
-    if (audioAbortRef.current) {
-      try { audioAbortRef.current.abort(); } catch { /* ignore */ }
-      audioAbortRef.current = null;
-    }
     if (audioRef.current) {
       const current = audioRef.current;
       audioRef.current = null;
@@ -318,64 +297,61 @@ export function DeviceConditionsProvider({ children }) {
     }
   }, [browserVoice, speechAvailable]);
 
+  const playBlob = useCallback(async (blob, seq, fallbackText) => {
+    if (seq !== speakSeqRef.current) return false;
+    if (typeof window === 'undefined' || typeof window.Audio !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return browserSpeak(fallbackText);
+    }
+    const url = URL.createObjectURL(blob);
+    if (seq !== speakSeqRef.current) {
+      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+      return false;
+    }
+    audioUrlRef.current = url;
+    const audio = new window.Audio(url);
+    audioRef.current = audio;
+    const cleanup = () => {
+      if (audioRef.current === audio) audioRef.current = null;
+      if (audioUrlRef.current === url) {
+        audioUrlRef.current = null;
+        try { if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url); } catch { /* ignore */ }
+      }
+    };
+    audio.onended = cleanup;
+    try {
+      await audio.play();
+    } catch {
+      cleanup();
+      if (seq !== speakSeqRef.current) return false;
+      return browserSpeak(fallbackText);
+    }
+    if (seq !== speakSeqRef.current) {
+      try { audio.pause(); } catch { /* ignore */ }
+      return false;
+    }
+    return true;
+  }, [browserSpeak]);
+
   const speak = useCallback(async (text, { force = false } = {}) => {
     if (!text) return false;
     if (!force && (!audioEnabled || batterySaver)) return false;
     stopSpeaking();
     const seq = speakSeqRef.current;
-    if (
-      selectedProvider === 'elevenlabs'
-      && selectedElevenVoice
-      && typeof window !== 'undefined'
-      && typeof window.Audio === 'function'
-    ) {
-      const controller = new AbortController();
-      audioAbortRef.current = controller;
+    if (selectedProvider === 'piper' && neuralSupported) {
+      setNeuralVoiceState((previous) => (previous.status === 'ready' ? previous : { status: 'loading', percent: previous.percent }));
       try {
-        const blob = await api.voice.speak(
-          { text, voiceId: selectedElevenVoice.id },
-          { signal: controller.signal, timeoutMs: 16000 },
-        );
+        const blob = await synthesizeNeuralVoice(text);
         if (seq !== speakSeqRef.current) return false;
-        if (audioAbortRef.current === controller) audioAbortRef.current = null;
-        if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return browserSpeak(text);
-        const url = URL.createObjectURL(blob);
-        if (seq !== speakSeqRef.current) {
-          try { URL.revokeObjectURL(url); } catch { /* ignore */ }
-          return false;
-        }
-        audioUrlRef.current = url;
-        const audio = new window.Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (audioUrlRef.current === url) {
-            audioUrlRef.current = null;
-            try { if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url); } catch { /* ignore */ }
-          }
-        };
-        try {
-          await audio.play();
-        } catch {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (audioUrlRef.current === url) audioUrlRef.current = null;
-          try { if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url); } catch { /* ignore */ }
-          if (seq !== speakSeqRef.current) return false;
-          return browserSpeak(text);
-        }
-        if (seq !== speakSeqRef.current) {
-          try { audio.pause(); } catch { /* ignore */ }
-          return false;
-        }
-        return true;
+        setNeuralVoiceState({ status: 'ready', percent: 100 });
+        return await playBlob(blob, seq, text);
       } catch {
-        if (audioAbortRef.current === controller) audioAbortRef.current = null;
         if (seq !== speakSeqRef.current) return false;
+        setNeuralVoiceState((previous) => ({ status: 'error', percent: previous.percent }));
         return browserSpeak(text);
       }
     }
     return browserSpeak(text);
-  }, [audioEnabled, batterySaver, browserSpeak, selectedElevenVoice, selectedProvider, stopSpeaking]);
+  }, [audioEnabled, batterySaver, browserSpeak, neuralSupported, playBlob, selectedProvider, stopSpeaking]);
 
   useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 
@@ -412,20 +388,31 @@ export function DeviceConditionsProvider({ children }) {
     };
   }, []);
 
+  // Page visibility: no timers or network wakeups while the app is hidden.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const handleVisibility = () => setIsPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
   // Load pending count on mount and automatically flush when online + battery OK.
   useEffect(() => {
     refreshPending();
   }, [refreshPending]);
 
   useEffect(() => {
-    if (!isOffline && !batterySaver) {
+    if (!isOffline && !batterySaver && isPageVisible) {
       flushPendingObservations();
     }
-  }, [isOffline, batterySaver, flushPendingObservations]);
+  }, [isOffline, batterySaver, isPageVisible, flushPendingObservations]);
 
-  // Periodic connectivity check / auto-sync (paused in battery saver).
+  // Low-frequency sync check only while the app is visible and battery is OK.
+  // Lift observations made in the background still try to send right away.
   useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
     const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       if (!isOfflineNow() && !batterySaver) flushPendingObservations();
     }, 45_000);
     return () => clearInterval(timer);
@@ -451,11 +438,12 @@ export function DeviceConditionsProvider({ children }) {
     speak,
     stopSpeaking,
     speechAvailable,
+    neuralSupported,
+    neuralVoiceState,
     voiceLoadDone,
     voices: pickerVoices,
     voiceOptions,
     voicesLoading,
-    elevenConfigured,
     selectedProvider,
     selectedVoice,
     selectedVoiceKey,
@@ -464,8 +452,8 @@ export function DeviceConditionsProvider({ children }) {
     simulatedOffline, setSimulatedOffline, browserOnline, isOffline, simulatedBattery, setSimulatedBattery,
     actualBattery, batteryLevel, batterySaver, audioEnabled, setAudioEnabled, audioAllowed, pendingCount,
     refreshPending, flushPendingObservations, submitObservation, speak, stopSpeaking, speechAvailable,
-    voiceLoadDone, pickerVoices, voiceOptions, voicesLoading, elevenConfigured, selectedProvider,
-    selectedVoice, selectedVoiceKey, setSelectedVoice,
+    neuralSupported, neuralVoiceState, voiceLoadDone, pickerVoices, voiceOptions, voicesLoading,
+    selectedProvider, selectedVoice, selectedVoiceKey, setSelectedVoice,
   ]);
 
   return <DeviceConditionsContext.Provider value={value}>{children}</DeviceConditionsContext.Provider>;

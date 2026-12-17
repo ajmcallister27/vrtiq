@@ -10,8 +10,10 @@ node_modules
 
 # Build output
 /dist
-/dist-ssr
-# backend/dist is committed on purpose so Render serves the app at app.vrtiq.com
+/dist-landing
+# Built app for https://vrtiq.com/app/ is generated in CI by npm run build:landing
+/landing/app
+# backend/dist is committed on purpose so Render can serve the app at its own URL
 coverage
 playwright-report
 test-results

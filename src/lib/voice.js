@@ -1,13 +1,14 @@
 // Voice preference and ranking helpers for spoken lift cues.
-// Browser voices differ a lot. Natural, neural, enhanced, and cloud voices are
-// ranked first so the default choice sounds as realistic as the device allows.
+// The app's default voice is the bundled offline Piper neural voice. Device
+// voices stay available as a fallback and as a user choice.
+
+import { NEURAL_VOICE_ID } from './piper.js';
 
 export const VOICE_URI_KEY = 'vrtiq_voice_uri';
 export const VOICE_NAME_KEY = 'vrtiq_voice_name';
 export const VOICE_LANG_KEY = 'vrtiq_voice_lang';
 export const VOICE_PROVIDER_KEY = 'vrtiq_voice_provider';
 export const VOICE_ID_KEY = 'vrtiq_voice_id';
-export const ELEVEN_VOICE_PREFIX = 'elevenlabs:';
 
 const NATURAL_PATTERN = /natural|neural|enhanced|premium|siri/i;
 const PREMIUM_NAME_PATTERN = /aria|guy|jenny|ava|andrew|emma|brian|sonia|ryan|libby|samantha|alex|karen|daniel|moira|tessa|zoe/i;
@@ -75,44 +76,27 @@ export function sortVoicesForPicker(voices) {
   });
 }
 
-export function elevenVoiceKey(id) {
-  return id ? `${ELEVEN_VOICE_PREFIX}${id}` : '';
-}
-
-export function isElevenVoiceKey(key) {
-  return typeof key === 'string' && key.startsWith(ELEVEN_VOICE_PREFIX);
-}
-
-export function elevenVoiceIdFromKey(key) {
-  return isElevenVoiceKey(key) ? key.slice(ELEVEN_VOICE_PREFIX.length) : '';
-}
-
-export function elevenVoiceOptionLabel(voice) {
-  if (!voice) return '';
-  const description = String(voice.description || '').trim();
-  return description ? `${voice.name} — ${description}` : String(voice.name || '');
-}
-
 export function readVoicePreference() {
   const uri = safeGet(VOICE_URI_KEY) || '';
   const id = safeGet(VOICE_ID_KEY) || '';
   const name = safeGet(VOICE_NAME_KEY) || '';
   const lang = safeGet(VOICE_LANG_KEY) || '';
   const savedProvider = safeGet(VOICE_PROVIDER_KEY) || '';
-  let provider = savedProvider === 'elevenlabs' || savedProvider === 'browser' ? savedProvider : '';
-  if (!provider && (uri || name || id)) provider = 'browser';
-  return { provider, id: provider === 'elevenlabs' ? id : '', uri, name, lang };
+  const legacyCloudChoice = savedProvider === 'elevenlabs';
+  let provider = savedProvider === 'piper' || savedProvider === 'browser' ? savedProvider : '';
+  if (!provider && !legacyCloudChoice && (uri || name || id)) provider = 'browser';
+  return { provider, id: provider === 'piper' ? (id || NEURAL_VOICE_ID) : '', uri, name, lang };
 }
 
 export function writeVoicePreference(voice) {
   if (!voice) return;
-  const provider = voice.provider === 'elevenlabs' || (voice.id && !voice.voiceURI) ? 'elevenlabs' : 'browser';
+  const provider = voice.provider === 'piper' || voice.provider === 'neural' || (voice.id && !voice.voiceURI) ? 'piper' : 'browser';
   safeSet(VOICE_PROVIDER_KEY, provider);
-  if (provider === 'elevenlabs') {
-    safeSet(VOICE_ID_KEY, voice.id || '');
-    safeSet(VOICE_NAME_KEY, voice.name || '');
+  if (provider === 'piper') {
+    safeSet(VOICE_ID_KEY, voice.id || NEURAL_VOICE_ID);
+    safeSet(VOICE_NAME_KEY, voice.name || 'John');
     safeSet(VOICE_URI_KEY, '');
-    safeSet(VOICE_LANG_KEY, '');
+    safeSet(VOICE_LANG_KEY, 'en-US');
     return;
   }
   safeSet(VOICE_ID_KEY, '');
