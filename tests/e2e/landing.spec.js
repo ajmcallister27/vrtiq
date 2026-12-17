@@ -182,9 +182,64 @@ test('privacy page is readable on a phone', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto(`${baseUrl}/privacy.html`);
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
-  await expect(page.getByText('Effective December 16, 2026')).toBeVisible();
+  await expect(page.getByText('Effective December 17, 2026')).toBeVisible();
   await expect(page.locator('main')).toContainText('Raw GPS coordinates');
-  await expect(page.locator('main').getByRole('link', { name: 'dev@vrtiq.app' })).toHaveAttribute('href', 'mailto:dev@vrtiq.app');
+  await expect(page.locator('main')).toContainText('Contact form');
+  await expect(page.locator('main a[href="/contact.html"]')).toHaveCount(2);
+  await expect(page.locator('footer').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact.html');
+  await expect(page.locator('body')).not.toContainText('dev@vrtiq.app');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await context.close();
+});
+
+test('contact page sends messages and shows success and error states', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const requests = [];
+  let failNext = false;
+  await page.route('**/api/v1/contact', async (route) => {
+    requests.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    if (failNext) {
+      await route.fulfill({ status: 429, json: { error: 'Too many messages. Please wait a few minutes and try again.' } });
+      return;
+    }
+    await route.fulfill({ status: 201, json: { ok: true, message: 'Thanks. Your message was sent to the vrtIQ team.' } });
+  });
+  await page.route('**/api/v1/widget/summary', (route) => route.fulfill({ json: SUMMARY }));
+
+  await page.goto(`${baseUrl}/contact.html`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Send us a message.' })).toBeVisible();
+  await page.getByTestId('contact-name').fill('Mia Rider');
+  await page.getByTestId('contact-email').fill('mia@example.com');
+  await page.getByTestId('contact-message').fill('Please add Crystal Mountain.');
+  await page.getByTestId('contact-submit').click();
+  await expect(page.getByTestId('contact-status')).toContainText('Thanks. Your message was sent to the vrtIQ team.');
+  expect(requests).toHaveLength(1);
+  expect(requests[0].method).toBe('POST');
+  expect(requests[0].body).toEqual({
+    name: 'Mia Rider',
+    email: 'mia@example.com',
+    message: 'Please add Crystal Mountain.',
+    website: '',
+  });
+  await expect(page.getByTestId('contact-name')).toHaveValue('');
+  await expect(page.getByTestId('contact-message')).toHaveValue('');
+
+  failNext = true;
+  await page.getByTestId('contact-name').fill('Mia Rider');
+  await page.getByTestId('contact-email').fill('mia@example.com');
+  await page.getByTestId('contact-message').fill('Second message.');
+  await page.getByTestId('contact-submit').click();
+  await expect(page.getByTestId('contact-status')).toContainText('Too many messages');
+  await expect(page.getByTestId('contact-name')).toHaveValue('Mia Rider');
+  const contactOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(contactOverflow).toBeLessThanOrEqual(1);
+
+  // Landing footer links to the contact form, not an email address.
+  await page.goto(`${baseUrl}/`);
+  await expect(page.locator('footer').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact.html');
+  await expect(page.locator('body')).not.toContainText('dev@vrtiq.app');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
   await context.close();

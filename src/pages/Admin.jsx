@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mountain, Pencil, Plus, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
   ShieldCheck, Snowflake, ThermometerSnowflake, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -53,6 +53,137 @@ function StatTile({ label, value, hint, testId, alert = false }) {
   );
 }
 
+function contactEmailStatus(message) {
+  const status = message?.email_status;
+  if (status === 'sent') return { label: 'Forwarded to email', className: 'bg-walkon text-walkontext' };
+  if (status === 'failed') return { label: 'Email forward failed', className: 'bg-peakfill text-peaktext' };
+  if (status === 'not_configured') return { label: 'Email forward not set up', className: 'bg-modfill text-modtext' };
+  return { label: 'Email forward pending', className: 'bg-canvas text-muted ring-1 ring-line' };
+}
+
+function ContactMessagesSection({
+  messages, unreadCount, total, forwarding, loading, error, updatingId, onRefresh, onToggleRead,
+}) {
+  const forwardingConfigured = Boolean(forwarding?.configured);
+  const forwardingText = forwarding?.to
+    ? (forwardingConfigured
+      ? ` New messages are also emailed to ${forwarding.to}.`
+      : ` Email forwarding to ${forwarding.to} is not set up yet. Add RESEND_API_KEY on the server to turn it on.`)
+    : '';
+  return (
+    <section className="card mt-4 p-4 sm:p-5" data-testid="admin-contact-messages">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Mail className="h-4 w-4" /></span>
+          <div>
+            <h2 className="font-display text-base font-bold text-ink">Contact messages</h2>
+            <p data-testid="admin-contact-forwarding" className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+              Messages sent from the vrtIQ contact form. Only the super admin can see this list.{forwardingText}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="admin-contact-unread-count"
+            className={`rounded-full px-3 py-1.5 text-xs font-bold tabular-nums ${unreadCount > 0 ? 'bg-skyfill text-skytext' : 'bg-canvas text-muted ring-1 ring-line'}`}
+          >
+            {unreadCount} unread
+          </span>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            data-testid="admin-contact-refresh"
+            className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" data-testid="admin-contact-error" className="mb-3 rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
+          {error}
+        </div>
+      )}
+
+      {loading && messages.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-canvas/50 py-6 text-xs font-medium text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading contact messages…
+        </div>
+      ) : messages.length === 0 ? (
+        <p data-testid="admin-contact-empty" className="rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">
+          No contact messages yet.
+        </p>
+      ) : (
+        <ul className="space-y-2" data-testid="admin-contact-list">
+          {messages.map((message) => {
+            const statusInfo = contactEmailStatus(message);
+            const busy = updatingId === message.id;
+            return (
+              <li
+                key={message.id}
+                data-testid={`contact-message-${message.id}`}
+                className={`rounded-2xl border px-3.5 py-3 ${message.is_read ? 'border-line bg-canvas/40' : 'border-sky-200 bg-skyfill/40'}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!message.is_read && <span className="h-2 w-2 rounded-full bg-skytext" aria-hidden="true" />}
+                      <span className="font-display text-sm font-bold text-ink">{message.name}</span>
+                      <a
+                        href={`mailto:${message.email}`}
+                        data-testid={`contact-message-email-${message.id}`}
+                        className="text-xs font-semibold text-skytext hover:underline"
+                      >
+                        {message.email}
+                      </a>
+                      <span className="text-[11px] font-medium text-muted">{formatRelativeTime(message.created_at)}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span
+                        data-testid={`contact-message-email-status-${message.id}`}
+                        title={message.email_error || undefined}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusInfo.className}`}
+                      >
+                        {statusInfo.label}
+                      </span>
+                      {!message.is_read && (
+                        <span className="rounded-full bg-skytext px-2 py-0.5 text-[10px] font-bold text-white">New</span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleRead(message)}
+                    disabled={busy}
+                    data-testid={`contact-message-read-${message.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition hover:bg-canvas disabled:opacity-50"
+                  >
+                    {busy
+                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : (message.is_read ? <Mail className="h-3.5 w-3.5" /> : <MailOpen className="h-3.5 w-3.5" />)}
+                    {message.is_read ? 'Mark unread' : 'Mark read'}
+                  </button>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{message.message}</p>
+                {message.email_status === 'failed' && message.email_error && (
+                  <p className="mt-1 text-[11px] text-peaktext">Email error: {message.email_error}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {total > messages.length && (
+        <p className="mt-2 text-[11px] text-muted">Showing the newest {messages.length} of {total} messages.</p>
+      )}
+    </section>
+  );
+}
+
 function AdminHomeContent() {
   const { user, logout } = useAuth();
   const [resorts, setResorts] = useState([]);
@@ -85,6 +216,14 @@ function AdminHomeContent() {
   const [savingLiftEdit, setSavingLiftEdit] = useState(false);
   const [deletingLiftId, setDeletingLiftId] = useState(null);
   const [liftEditError, setLiftEditError] = useState(null);
+  const [contactMessages, setContactMessages] = useState([]);
+  const [contactUnreadCount, setContactUnreadCount] = useState(0);
+  const [contactTotal, setContactTotal] = useState(0);
+  const [contactForwarding, setContactForwarding] = useState(null);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsError, setContactsError] = useState(null);
+  const [updatingContactId, setUpdatingContactId] = useState(null);
+  const isSuperAdmin = user?.role === 'super_admin';
 
   const load = useCallback(async (resortId, { silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -122,6 +261,44 @@ function AdminHomeContent() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadContacts = useCallback(async ({ silent = false } = {}) => {
+    if (!isSuperAdmin) return;
+    if (!silent) setContactsLoading(true);
+    setContactsError(null);
+    try {
+      const data = await api.admin.contactMessages();
+      setContactMessages(Array.isArray(data.messages) ? data.messages : []);
+      setContactUnreadCount(Number(data.unread_count) || 0);
+      setContactTotal(Number(data.total) || 0);
+      setContactForwarding(data.forwarding || null);
+    } catch (loadContactsError) {
+      if (!silent) setContactsError(loadContactsError?.message || 'Could not load contact messages.');
+    } finally {
+      if (!silent) setContactsLoading(false);
+    }
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    loadContacts();
+    const timer = setInterval(() => { loadContacts({ silent: true }); }, 30_000);
+    return () => clearInterval(timer);
+  }, [isSuperAdmin, loadContacts]);
+
+  const handleToggleContactRead = async (message) => {
+    setUpdatingContactId(message.id);
+    setContactsError(null);
+    try {
+      const data = await api.admin.setContactMessageRead(message.id, !message.is_read);
+      setContactMessages((previous) => previous.map((item) => (item.id === message.id ? data.message : item)));
+      setContactUnreadCount(Number(data.unread_count) || 0);
+    } catch (toggleError) {
+      setContactsError(toggleError?.message || 'Could not update the contact message.');
+    } finally {
+      setUpdatingContactId(null);
+    }
+  };
 
   const loadLiftActivity = useCallback(async (liftId) => {
     setActivityLoadingId(liftId);
@@ -536,6 +713,20 @@ function AdminHomeContent() {
             Dismiss
           </button>
         </div>
+      )}
+
+      {isSuperAdmin && (
+        <ContactMessagesSection
+          messages={contactMessages}
+          unreadCount={contactUnreadCount}
+          total={contactTotal}
+          forwarding={contactForwarding}
+          loading={contactsLoading}
+          error={contactsError}
+          updatingId={updatingContactId}
+          onRefresh={() => loadContacts()}
+          onToggleRead={handleToggleContactRead}
+        />
       )}
 
       {loading && !insight ? (

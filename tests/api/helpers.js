@@ -6,7 +6,7 @@ import { openDatabase } from '../../backend/server/lib/db.js';
 import { seedDatabase, SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { createApp } from '../../backend/server/app.js';
 
-export async function createFixture({ now = new Date(), snowFetch = null, geocodeFetch = null, elevenLabsFetch = null, elevenLabsApiKey = undefined, elevenLabsModelId = undefined } = {}) {
+export async function createFixture({ now = new Date(), snowFetch = null, geocodeFetch = null, elevenLabsFetch = null, elevenLabsApiKey = undefined, elevenLabsModelId = undefined, contactFetch = null, resendApiKey = undefined, contactEmailTo = undefined, contactEmailFrom = undefined } = {}) {
   let db;
   let tempDir = null;
   if (process.env.VRTIQ_TEST_DB_CLIENT === 'libsql') {
@@ -25,6 +25,10 @@ export async function createFixture({ now = new Date(), snowFetch = null, geocod
     elevenLabsFetch,
     ...(elevenLabsApiKey !== undefined ? { elevenLabsApiKey } : {}),
     ...(elevenLabsModelId !== undefined ? { elevenLabsModelId } : {}),
+    contactFetch,
+    ...(resendApiKey !== undefined ? { resendApiKey } : {}),
+    ...(contactEmailTo !== undefined ? { contactEmailTo } : {}),
+    ...(contactEmailFrom !== undefined ? { contactEmailFrom } : {}),
   });
   const close = async () => {
     try {

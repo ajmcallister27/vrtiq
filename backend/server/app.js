@@ -11,6 +11,7 @@ import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { get } from './lib/db.js';
 import { createVoiceService } from './lib/voice.js';
+import { createContactService, DEFAULT_CONTACT_EMAIL_TO, DEFAULT_CONTACT_EMAIL_FROM } from './lib/contact.js';
 
 export function createApp({
   db,
@@ -22,6 +23,10 @@ export function createApp({
   elevenLabsApiKey = process.env.ELEVENLABS_API_KEY || '',
   elevenLabsModelId = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4_turbo',
   elevenLabsApiBaseUrl = process.env.ELEVENLABS_API_BASE_URL || 'https://api.elevenlabs.io',
+  contactFetch = null,
+  resendApiKey = process.env.RESEND_API_KEY || '',
+  contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
+  contactEmailFrom = process.env.CONTACT_EMAIL_FROM || DEFAULT_CONTACT_EMAIL_FROM,
 } = {}) {
   if (!db) throw new Error('createApp requires a database connection.');
   const app = express();
@@ -34,6 +39,12 @@ export function createApp({
     modelId: elevenLabsModelId,
     apiBaseUrl: elevenLabsApiBaseUrl,
     fetchImpl: elevenLabsFetch,
+  });
+  app.locals.contactService = createContactService({
+    apiKey: resendApiKey,
+    emailTo: contactEmailTo,
+    emailFrom: contactEmailFrom,
+    fetchImpl: contactFetch,
   });
   const isLibsql = db.dialect === 'libsql';
   const isRemoteLibsql = isLibsql && typeof db.target === 'string' && /^(https?|libsql|wss?):/i.test(db.target);

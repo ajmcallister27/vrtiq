@@ -20,7 +20,8 @@ import {
   updateResortRecord,
 } from '../lib/admin.js';
 import { assertResortAccess, requireAuth, requireRoles } from '../middleware.js';
-import { normalizeStatus } from '../lib/util.js';
+import { normalizeStatus, nowIso } from '../lib/util.js';
+import { serializeContactMessage } from '../lib/contact.js';
 
 function toBool(value) {
   return value === true || value === 1 || value === 'true' || value === '1';
@@ -343,6 +344,47 @@ export function createAdminRouter(db) {
         resortId = req.user.assigned_resort_id;
       }
       res.json(await buildTelemetryHealth(db, { resortId }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Contact form messages are visible to the super admin only.
+  router.get('/contact-messages', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const rows = await all(db, 'SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
+      const unread = await get(db, 'SELECT COUNT(*) AS count FROM contact_messages WHERE is_read = 0');
+      const total = await get(db, 'SELECT COUNT(*) AS count FROM contact_messages');
+      const service = req.app.locals.contactService;
+      res.json({
+        messages: rows.map(serializeContactMessage),
+        unread_count: Number(unread?.count) || 0,
+        total: Number(total?.count) || 0,
+        forwarding: {
+          configured: Boolean(service?.isEmailConfigured?.()),
+          to: service?.emailTo || null,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/contact-messages/:id/read', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const existing = await get(db, 'SELECT * FROM contact_messages WHERE id = ?', req.params.id);
+      if (!existing) throw httpError(404, 'Contact message not found.');
+      const read = req.body?.read === undefined ? true : toBool(req.body.read);
+      await run(
+        db,
+        'UPDATE contact_messages SET is_read = ?, read_at = ? WHERE id = ?',
+        read ? 1 : 0,
+        read ? nowIso() : null,
+        existing.id
+      );
+      const updated = await get(db, 'SELECT * FROM contact_messages WHERE id = ?', existing.id);
+      const unread = await get(db, 'SELECT COUNT(*) AS count FROM contact_messages WHERE is_read = 0');
+      res.json({ message: serializeContactMessage(updated), unread_count: Number(unread?.count) || 0 });
     } catch (error) {
       next(error);
     }

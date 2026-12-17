@@ -21,6 +21,12 @@ services:
         sync: false
       - key: ELEVENLABS_MODEL_ID
         value: eleven_v4_turbo
+      - key: RESEND_API_KEY
+        sync: false
+      - key: CONTACT_EMAIL_TO
+        value: ajmcallister27@gmail.com
+      - key: CONTACT_EMAIL_FROM
+        value: "vrtIQ Contact <onboarding@resend.dev>"
       - key: TURSO_DATABASE_URL
         sync: false
       - key: TURSO_AUTH_TOKEN

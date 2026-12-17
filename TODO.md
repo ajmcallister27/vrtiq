@@ -1,0 +1,129 @@
+# vrtIQ To-Do List
+
+These are the steps that need your accounts, a Mac, or a phone. Everything else is already built and deployed. Full details are in `STORE_GUIDE.md`. Check off each box as you finish it.
+
+## 1. Turn on contact form email forwarding
+
+The contact form at `https://vrtiq.com/contact.html` already saves every message for you in the admin dashboard under **Contact messages**. To forward every message to `ajmcallister27@gmail.com`, connect an email service:
+
+- [ ] Create a free Resend account at <https://resend.com> with `ajmcallister27@gmail.com`. (Resend is the email service that sends the forwarded form messages.)
+- [ ] In Resend, open **API Keys** and create a key with sending access. Copy the key when it shows.
+- [ ] In the Render dashboard, open the **vrtiq** service → **Environment** → add `RESEND_API_KEY` with your key. Save. Render redeploys the service.
+  - `CONTACT_EMAIL_TO` already defaults to `ajmcallister27@gmail.com`. Add it only if you want a different inbox.
+  - Optional: verify `vrtiq.com` in Resend → **Domains**, then set `CONTACT_EMAIL_FROM` to `vrtIQ <contact@vrtiq.com>` so the email comes from your domain. Until then, Resend's `onboarding@resend.dev` sender works for the account owner's email.
+- [ ] Open <https://vrtiq.com/contact.html>, send a test message, then check:
+  - [ ] The message shows in the email inbox for `ajmcallister27@gmail.com`.
+  - [ ] The message shows in the admin dashboard at <https://vrtiq.onrender.com/admin> (or <https://app.vrtiq.com/admin> when ready) under **Contact messages**. Sign in with the super admin account. Click **Mark read** after reading.
+  - [ ] If the dashboard label says **Email forward failed**, open the message error text and check that `RESEND_API_KEY` is correct in Render.
+
+## 2. Connect ElevenLabs realistic voices
+
+- [ ] Create an ElevenLabs account or sign in at <https://elevenlabs.io/app/sign-up?platform=api>.
+- [ ] Open **Developers → API Keys** (<https://elevenlabs.io/app/api-keys>) and create a key with **Text to Speech** access. Copy it once.
+- [ ] In the Render dashboard, open **vrtiq** → **Environment** and add `ELEVENLABS_API_KEY` with your key. Save. Render redeploys.
+  - Optional: `ELEVENLABS_MODEL_ID` is `eleven_v4_turbo`. You can change it to `eleven_v4` for top quality or `eleven_flash_v2_5` for lower cost.
+- [ ] Optional for local tests: save the same key in Freebuff under **Settings → Project settings → Secrets**.
+- [ ] Check `https://vrtiq.onrender.com/api/v1/voice/config` shows `"configured":true` and a list of voices.
+- [ ] Open the app → **Voice cues** → pick an ElevenLabs voice → tap **Test next lift** and listen.
+- [ ] Check ElevenLabs pricing at <https://elevenlabs.io/pricing/api> before a commercial launch. The Free plan has limits and is for non-commercial use.
+
+## 3. Put the app on `app.vrtiq.com`
+
+- [ ] In the Render dashboard, open **vrtiq** → **Settings** → **Custom Domains** → **Add Custom Domain** → enter `app.vrtiq.com`.
+- [ ] At the DNS provider that controls `vrtiq.com`, add the record Render shows. It is usually:
+
+  | Type | Name / Host | Value |
+  | --- | --- | --- |
+  | `CNAME` | `app` | `vrtiq.onrender.com` |
+
+  Add any `TXT` verification record Render shows too. Do not change the existing apex `A` records for `vrtiq.com`; they keep the landing page on GitHub Pages.
+- [ ] Wait for Render to show **Verified** and issue the HTTPS certificate.
+- [ ] Check `https://app.vrtiq.com/health/ready` and `https://app.vrtiq.com/` load.
+- [ ] Open <https://vrtiq.com> and click **Open vrtIQ free**. It should open the app at `app.vrtiq.com`. Right now it opens `https://vrtiq.onrender.com/` as the backup.
+- [ ] Optional after the domain works: rebuild the native apps with `VITE_API_BASE_URL=https://app.vrtiq.com/api/v1 npm run build:native` and `npx cap sync`, so the phone apps use the new domain.
+
+## 4. Android: test and publish to Google Play
+
+- [ ] Create your upload key. Keep the keystore file and passwords backed up outside the repo:
+
+  ```bash
+  keytool -genkeypair -v \
+    -keystore vrtiq-upload.jks \
+    -alias vrtiq \
+    -keyalg RSA -keysize 2048 -validity 10000
+  ```
+
+- [ ] Set the signing values in your shell or `~/.gradle/gradle.properties`:
+
+  ```properties
+  VRTIQ_ANDROID_KEYSTORE=/absolute/path/to/vrtiq-upload.jks
+  VRTIQ_ANDROID_KEYSTORE_PASSWORD=your-store-password
+  VRTIQ_ANDROID_KEY_ALIAS=vrtiq
+  VRTIQ_ANDROID_KEY_PASSWORD=your-key-password
+  ```
+
+- [ ] Build and verify the signed release bundle:
+
+  ```bash
+  cd android
+  ./gradlew bundleRelease
+  jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+  ```
+
+- [ ] Test on a real Android phone: turn on USB debugging, run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, open vrtIQ, and test live data, location permission, voice cues, offline mode, pinned lifts, and Glance view.
+- [ ] Create a Google Play Console account at <https://play.google.com/console> (one-time US$25 fee, identity verification).
+- [ ] Create the app: name `vrtIQ — Ski Lift Wait Times` (or `vrtIQ`), English (United States), **App**, **Free**.
+- [ ] Fill **App content**:
+  - [ ] Privacy policy URL: `https://vrtiq.com/privacy.html`.
+  - [ ] App access: "All functionality is available without special access." The public app has no login.
+  - [ ] Ads: "No, my app does not contain ads."
+  - [ ] Content rating questionnaire and target audience (13+ or 18+; not for children under 13).
+  - [ ] Data safety answers that match `landing/privacy.html` (no account; raw location and sensor data stay on the phone; anonymous wait reports and daily rotating app key; ElevenLabs gets cue text and voice ID only).
+  - [ ] Background location declaration with the explanation from `STORE_GUIDE.md` section 3, plus a short video of the permission prompt and use on a device. Also complete the foreground-service location declaration.
+  - [ ] Notifications declaration (pinned-lift alerts).
+- [ ] Fill the **Store listing**:
+  - [ ] Short description: `Live ski lift waits, snow, and the best next lift before you drop in.`
+  - [ ] Full description based on the landing copy.
+  - [ ] App icon: `store-assets/play-icon-512.png`.
+  - [ ] Feature graphic: `store-assets/play-feature-graphic-1024x500.png`.
+  - [ ] Phone screenshots: `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
+  - [ ] Category **Sports** (or Weather); contact email `ajmcallister27@gmail.com`; support page `https://vrtiq.com/contact.html`; website `https://vrtiq.com`; privacy policy `https://vrtiq.com/privacy.html`.
+- [ ] Upload the signed AAB to **Testing → Internal testing**, add your email, install from the Play link, and test on a real device.
+- [ ] For a new personal developer account, run the required closed test with testers for 14 days (check the current tester count in Play Console).
+- [ ] Apply for production, create a release, add release notes, roll out, and send for review. Answer any background-location questions with the video and privacy policy.
+- [ ] Before each future release: bump `versionCode` and `versionName` in `android/app/build.gradle`, then rebuild and sign.
+
+## 5. iPhone: build and publish to the App Store
+
+- [ ] Use a Mac with Xcode (App Store), open Xcode once, install the iOS platform components, and install Node 24.22.1.
+- [ ] Run:
+
+  ```bash
+  npm ci
+  npm run build:native
+  npx cap sync ios
+  npx cap open ios
+  ```
+
+- [ ] In Xcode, select the **App** project → **Signing & Capabilities** → set **Team** to your Apple Developer team. Confirm bundle ID `com.vrtiq.app`.
+- [ ] Test on an iPhone simulator, then on a real iPhone: location (While Using and Always), live board, Glance view, voice cues, offline mode, and chair-motion detection.
+- [ ] Join the Apple Developer Program at <https://developer.apple.com/programs/> (US$99 per year) and complete agreements, tax, and banking in App Store Connect.
+- [ ] Create the app record in App Store Connect → Apps → **+** → New App: iOS, `vrtIQ` (or `vrtIQ — Lift Wait Times`), English (U.S.), bundle ID `com.vrtiq.app`, SKU `vrtiq-ios-001`.
+- [ ] In Xcode, choose **Any iOS Device (arm64)** → **Product → Archive** → **Distribute App → App Store Connect → Upload**.
+- [ ] In App Store Connect → TestFlight, add yourself as an internal tester, install through TestFlight, and run the same checks as above.
+- [ ] Fill the app record:
+  - [ ] Privacy policy URL: `https://vrtiq.com/privacy.html`; category Sports; age rating questionnaire.
+  - [ ] App Privacy answers that match the policy (no location or raw sensor data collected; anonymous usage reports if declared are not linked to the user and not used for tracking).
+  - [ ] Screenshots: `store-assets/ios/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
+  - [ ] Subtitle `Skip the lift line`; description based on the landing copy; keywords `ski, lift, wait time, snow, snowboard, resort, line, forecast`.
+  - [ ] Support URL: `https://vrtiq.com/contact.html`; support email: `ajmcallister27@gmail.com`.
+  - [ ] Review notes explaining background location and that no login is needed.
+- [ ] Select the processed build, answer export compliance (already marked exempt for standard HTTPS), and **Submit for review**.
+- [ ] Before each future upload: increase **Build** (`CFBundleVersion`) in Xcode.
+
+## 6. Final checks after launch
+
+- [ ] Open `https://vrtiq.com`, `https://vrtiq.com/privacy.html`, `https://vrtiq.com/contact.html`, and `https://app.vrtiq.com/` on a phone.
+- [ ] Send a contact form message and confirm it shows in the admin dashboard and arrives at `ajmcallister27@gmail.com`.
+- [ ] Test an ElevenLabs voice cue in the app.
+- [ ] Keep `ELEVENLABS_API_KEY`, `RESEND_API_KEY`, and `JWT_SECRET` only in server environment variables. Never commit keys or send them in chat.

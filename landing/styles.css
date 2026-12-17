@@ -1186,6 +1186,144 @@ button:focus-visible {
   margin-top: 36px;
 }
 
+/* Contact page */
+.contact-page {
+  padding: 64px 0 80px;
+}
+
+.contact-wrap {
+  max-width: 680px;
+}
+
+.contact-page h1 {
+  font-size: clamp(2.1rem, 4.4vw, 3rem);
+}
+
+.contact-lede {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 1.02rem;
+  line-height: 1.65;
+}
+
+.contact-card {
+  display: grid;
+  gap: 18px;
+  margin-top: 30px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  box-shadow: var(--shadow-soft);
+}
+
+.contact-field {
+  display: grid;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.contact-field input,
+.contact-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.96rem;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.contact-field textarea {
+  min-height: 150px;
+  resize: vertical;
+}
+
+.contact-field input:focus,
+.contact-field textarea:focus {
+  outline: none;
+  border-color: var(--sky-strong);
+  background: var(--white);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
+.contact-honeypot {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.contact-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.contact-status {
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.contact-status[hidden] {
+  display: none;
+}
+
+.contact-status.is-success {
+  border-color: #bbf7d0;
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.contact-status.is-error {
+  border-color: #fecaca;
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.contact-privacy {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.contact-privacy a {
+  color: var(--sky-deep);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .contact-page {
+    padding: 44px 0 56px;
+  }
+
+  .contact-card {
+    padding: 20px;
+  }
+
+  .contact-actions .btn {
+    width: 100%;
+  }
+}
+
 /* Responsive */
 @media (max-width: 960px) {
   .hero {

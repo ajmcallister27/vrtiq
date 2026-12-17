@@ -146,6 +146,8 @@ export const api = {
     deleteResort: (resortId) => request(`/admin/resorts/${resortId}`, { method: 'DELETE' }),
     updateLift: (liftId, payload) => request(`/admin/lifts/${liftId}`, { method: 'PUT', body: payload }),
     deleteLift: (liftId) => request(`/admin/lifts/${liftId}`, { method: 'DELETE' }),
+    contactMessages: () => request('/admin/contact-messages'),
+    setContactMessageRead: (id, read = true) => request(`/admin/contact-messages/${id}/read`, { method: 'POST', body: { read } }),
   },
 };
 

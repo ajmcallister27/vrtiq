@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Contact — vrtIQ</title>
+    <meta name="description" content="Send a message to the vrtIQ team. Ask a question, report a bug, or suggest a mountain." />
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="vrtiq-api-base" content="https://vrtiq.onrender.com/api/v1" />
+    <link rel="canonical" href="https://vrtiq.com/contact.html" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/registerSW.js" defer></script>
+    <script src="/contact.js" defer></script>
+  </head>
+  <body data-testid="contact-page">
+    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="/" aria-label="vrtIQ home">
+          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <span>vrtIQ</span>
+        </a>
+        <a class="btn btn-small btn-primary" href="https://app.vrtiq.com/">Open the app</a>
+      </div>
+    </header>
+
+    <main class="contact-page">
+      <div class="container contact-wrap">
+        <p class="eyebrow">Contact</p>
+        <h1>Send us a message.</h1>
+        <p class="contact-lede">Have a question, a bug to report, or a mountain to suggest? Write to us. Your message goes to the vrtIQ team.</p>
+
+        <form class="contact-card" data-testid="contact-form">
+          <label class="contact-field">
+            <span>Name</span>
+            <input type="text" name="name" data-testid="contact-name" required maxlength="100" autocomplete="name" placeholder="Your name" />
+          </label>
+          <label class="contact-field">
+            <span>Email</span>
+            <input type="email" name="email" data-testid="contact-email" required maxlength="254" autocomplete="email" placeholder="you@example.com" />
+          </label>
+          <label class="contact-field">
+            <span>Message</span>
+            <textarea name="message" data-testid="contact-message" required rows="6" maxlength="4000" placeholder="What would you like to tell us?"></textarea>
+          </label>
+          <div class="contact-honeypot" aria-hidden="true">
+            <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" /></label>
+          </div>
+          <div class="contact-actions">
+            <button type="submit" class="btn btn-primary btn-large" data-testid="contact-submit">Send message</button>
+            <span class="contact-note">We use your name and email only to reply to this message.</span>
+          </div>
+          <div class="contact-status" data-testid="contact-status" role="status" aria-live="polite" hidden></div>
+        </form>
+
+        <p class="contact-privacy">See how we handle data in our <a href="/privacy.html">Privacy Policy</a>.</p>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-wrap">
+        <div class="footer-brand">
+          <a class="brand brand-dark" href="/" aria-label="vrtIQ home">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span>vrtIQ</span>
+          </a>
+          <p>Less waiting. More laps.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://app.vrtiq.com/">Open the app</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/contact.html">Contact</a>
+        </nav>
+        <p class="footer-copy">© 2026 vrtIQ</p>
+      </div>
+    </footer>
+  </body>
+</html>

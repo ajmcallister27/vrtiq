@@ -1,6 +1,6 @@
 # vrtIQ Release Guide: App Domain, ElevenLabs, Android, and iPhone
 
-This guide covers the steps that need your accounts or a Mac. Everything that could be prepared in this workspace is already done and listed in the status table.
+This guide covers the steps that need your accounts or a Mac. Everything that could be prepared in this workspace is already done and listed in the status table. Your personal checklist of the steps still to do is in `TODO.md`.
 
 ## Status at a glance
 
@@ -12,6 +12,7 @@ This guide covers the steps that need your accounts or a Mac. Everything that co
 | Android app | Debug APK and unsigned release AAB built here | `android/app/build/outputs/apk/debug/app-debug.apk` (4.7 MB) and `android/app/build/outputs/bundle/release/app-release.aab` (3.5 MB, unsigned). A store upload needs your signing key. Device/emulator testing and Play Console steps remain. See section 3. |
 | iPhone app | Xcode project synced and checked here | Cannot compile on Linux. Build and archive on a Mac with Xcode. See section 4. |
 | Store graphics and screenshots | Ready | `store-assets/` has Play icon, feature graphic, Android screenshots (1080×1920), iOS screenshots (1320×2868), and App Store icon (1024×1024). |
+| Contact form | Code ready, email key needed | `https://vrtiq.com/contact.html` saves messages for the super admin dashboard. Set `RESEND_API_KEY` in Render to forward them to `ajmcallister27@gmail.com`. See `TODO.md` section 1. |
 | Privacy policy for stores | Ready | `https://vrtiq.com/privacy.html` (source: `landing/privacy.html`). |
 
 ---
@@ -200,7 +201,7 @@ Before every new release: bump `versionCode` (always increase by 1) and `version
    - App icon: upload `store-assets/play-icon-512.png` (512×512).
    - Feature graphic: upload `store-assets/play-feature-graphic-1024x500.png` (1024×500).
    - Phone screenshots: upload `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png` (1080×1920).
-   - Category: **Sports** (or Weather). Tags: skiing, snowboarding, weather. Contact email: `dev@vrtiq.app`. Website: `https://vrtiq.com`. Privacy policy: `https://vrtiq.com/privacy.html`.
+   - Category: **Sports** (or Weather). Tags: skiing, snowboarding, weather. Contact email: `ajmcallister27@gmail.com`. Support page: `https://vrtiq.com/contact.html`. Website: `https://vrtiq.com`. Privacy policy: `https://vrtiq.com/privacy.html`.
 5. **Testing and release:**
    - Upload the signed AAB to **Testing → Internal testing** first, add your own email, install from the Play link, and test on a real device.
    - Google Play requires new personal developer accounts to run a **closed test** with a required number of testers for 14 days before applying for production access (check the current count in Play Console; it has been 12 testers in recent years). Invite testers by email, collect feedback, and keep the build active for the full period.
@@ -270,7 +271,7 @@ npx cap open ios
    - Promotional text: `Live lift waits, snow, and the best next lift before you drop in. Free, no account.`
    - Description: use the landing copy. Mention live waits, forecasts, snow, Glance view, realistic ElevenLabs voice cues, and offline board. Keep it accurate to the build.
    - Keywords: `ski, lift, wait time, snow, snowboard, resort, line, forecast`
-   - Support URL: `https://vrtiq.com/`; support email: `dev@vrtiq.app`.
+   - Support URL: `https://vrtiq.com/contact.html`; support email: `ajmcallister27@gmail.com`.
 7. **Build and TestFlight:** Select the processed build. For the first build, answer export compliance (already marked exempt for standard HTTPS) and add internal testers in TestFlight.
 8. **App Review notes:** Add a short note: "vrtIQ uses background location only after permission to keep low-power lift-terminal checks while riding so wait times are timed without manual reports. Raw location never leaves the phone. No login is needed to use the app." This helps the reviewer understand the location background mode. Also note where the app is used (ski resorts) and that wait data may show "No open lifts" when lifts are closed.
 9. **Submit for review.** Review usually takes a day or more. If rejected for background location or data disclosures, reply in Resolution Center with the clarification and updated build if needed.
@@ -310,6 +311,7 @@ npx cap open ios
 ## 6. Known limits and remaining checks
 
 - **ElevenLabs live audio:** the integration and fallback are tested with mocks. Real audio quality and latency need one test after you add `ELEVENLABS_API_KEY` in Render.
+- **Contact form email forwarding:** each message is saved for the super admin right away. Email forwarding to `ajmcallister27@gmail.com` turns on after you add `RESEND_API_KEY` in Render (see `TODO.md` section 1).
 - **`app.vrtiq.com` DNS:** code and Render static app are ready; the custom domain and `CNAME` record must be added by you (section 2). Until then use `https://vrtiq.onrender.com/`.
 - **Android:** debug APK and unsigned release AAB compile and pass static checks. They were not installed or run on an emulator/device in this Linux workspace.
 - **iPhone:** project syncs and checks pass, but Xcode cannot run on Linux. Build, TestFlight, and review require a Mac and Apple account.

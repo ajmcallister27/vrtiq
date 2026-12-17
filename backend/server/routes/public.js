@@ -24,6 +24,22 @@ function refreshSnowInBackground(db, req) {
 export function createPublicRouter(db) {
   const router = express.Router();
 
+  // Public contact form. The message is saved for the super admin dashboard
+  // and forwarded to the operator inbox by email when email is configured.
+  router.post('/contact', async (req, res, next) => {
+    try {
+      const service = req.app.locals.contactService;
+      await service.submit(db, req.body || {}, { clientIp: req.ip, now: new Date() });
+      res.status(201).json({
+        ok: true,
+        message: 'Thanks. Your message was sent to the vrtIQ team.',
+      });
+    } catch (error) {
+      if (error.retryAfterSeconds) res.set('Retry-After', String(error.retryAfterSeconds));
+      next(error);
+    }
+  });
+
   router.get('/voice/config', async (req, res) => {
     const service = req.app.locals.voiceService;
     res.json(await service.getConfig());

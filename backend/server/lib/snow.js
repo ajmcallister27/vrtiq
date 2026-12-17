@@ -27,7 +27,7 @@ export const SNOW_API_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 export const NWS_API_SOURCE = 'nws';
 export const NWS_API_BASE_URL = 'https://api.weather.gov';
 export const SNOTEL_API_BASE_URL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
-export const NWS_USER_AGENT = 'vrtIQ/2.0 (https://vrtiq.com; dev@vrtiq.app)';
+export const NWS_USER_AGENT = 'vrtIQ/2.0 (https://vrtiq.com; ajmcallister27@gmail.com)';
 export const SNOW_REFRESH_MINUTES = 25;
 
 // Weekday order used by the admin snow graph.
