@@ -1,3 +1,5 @@
+// Landing contact form: send message, timeout handling, and status messages.
+
 (function () {
   'use strict';
 

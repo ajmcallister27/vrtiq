@@ -1,3 +1,5 @@
+// Admin form for resort details, map area, and status feed settings.
+
 import React, { useMemo, useState } from 'react';
 import { Loader2, Save, Trash2, X } from 'lucide-react';
 import GeofenceMapEditor from './GeofenceMapEditor';

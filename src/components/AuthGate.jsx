@@ -1,3 +1,5 @@
+// Staff login screen and session gate used by admin routes.
+
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';

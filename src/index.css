@@ -1,3 +1,5 @@
+/* App styles: self-hosted fonts, base body styles, shared control classes, and safe-area helpers. */
+
 @font-face {
   font-family: 'Inter';
   font-style: normal;

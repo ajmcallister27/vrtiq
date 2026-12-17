@@ -1,3 +1,5 @@
+// Resolve which lifts can be reached after riding a given lift.
+
 import { all, get, run, transaction } from './db.js';
 import { httpError, nowIso, uuid } from './util.js';
 

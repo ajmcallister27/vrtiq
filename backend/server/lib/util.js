@@ -1,3 +1,5 @@
+// Small shared helpers: IDs, timestamps, clamping, and local time parts.
+
 import crypto from 'node:crypto';
 
 export function uuid() {

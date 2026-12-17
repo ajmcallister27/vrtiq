@@ -1,3 +1,5 @@
+// Native and browser location bridge that feeds the lift geofence state machine.
+
 import { distanceMeters } from './geofence.js';
 
 export function nativeBridge() {

@@ -1,3 +1,5 @@
+// Vitest config for unit and API test files.
+
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({

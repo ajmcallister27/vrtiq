@@ -1,3 +1,5 @@
+// Side-by-side summary banner for the selected resorts on Lift times.
+
 import React from 'react';
 import { Award, CloudSnow, DoorOpen, Gauge, MapPin } from 'lucide-react';
 import { waitBadgeClass } from '@/lib/format';

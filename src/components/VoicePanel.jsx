@@ -1,3 +1,5 @@
+// Voice cue settings panel: provider, voice picker, test, and cue readiness.
+
 import React, { useEffect, useState } from 'react';
 import { Play, Square, Volume2, X } from 'lucide-react';
 import { useDeviceConditions } from '@/lib/DeviceConditions';

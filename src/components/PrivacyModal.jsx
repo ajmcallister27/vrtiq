@@ -1,3 +1,5 @@
+// First-run and location settings dialog that explains data use and location choices.
+
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, LocateFixed, ShieldCheck, BatteryCharging, ChevronRight, MapPinOff, X, Clock3 } from 'lucide-react';

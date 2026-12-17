@@ -1,3 +1,5 @@
+// Admin panel listing riders currently waiting on or riding one lift.
+
 import React from 'react';
 import { Clock3, Loader2, UserCheck } from 'lucide-react';
 import { LiftMotionBadge } from '@/components/Badges';

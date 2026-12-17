@@ -1,3 +1,5 @@
+// Admin form for lift details, status, map zones, and next-lift connections.
+
 import React, { useMemo, useState } from 'react';
 import { Loader2, Save, Trash2, X } from 'lucide-react';
 import GeofenceMapEditor from './GeofenceMapEditor';

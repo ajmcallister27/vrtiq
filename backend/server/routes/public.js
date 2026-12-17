@@ -1,3 +1,5 @@
+// Public API routes for board, resorts, zones, presence, observations, routing, RFID, and contact.
+
 import express from 'express';
 import { all, get, parseJsonColumn, run } from '../lib/db.js';
 import { buildBoard, buildResortList, buildWidgetSummary } from '../lib/board.js';

@@ -1,3 +1,5 @@
+// Default setup for newly added resorts and lifts.
+
 import { all, get, parseJsonColumn } from './db.js';
 import {
   LIFT_TYPES,

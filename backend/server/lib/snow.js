@@ -1,3 +1,5 @@
+// Snow refresh from Open-Meteo, NWS, and SNOTEL with fallbacks and history.
+
 import { all, get, run } from './db.js';
 import { recalculateResortWaitStates } from './forecast.js';
 import { getLatestSnow, serializeSnow } from './board.js';

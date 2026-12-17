@@ -1,3 +1,5 @@
+// One lift card on the board: wait, forecast, snow effect, status, and pin button.
+
 import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star, Users } from 'lucide-react';
 import { LiftMotionBadge, LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';

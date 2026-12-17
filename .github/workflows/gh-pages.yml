@@ -7,6 +7,7 @@ on:
   push:
     branches: ['master']
     paths:
+      - 'content/**'
       - 'landing/**'
       - 'src/**'
       - 'public/**'
@@ -16,6 +17,7 @@ on:
       - 'package-lock.json'
       - 'patches/**'
       - 'scripts/build-landing.mjs'
+      - 'scripts/build-content.mjs'
       - '.github/workflows/gh-pages.yml'
   workflow_dispatch:
 
@@ -44,10 +46,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
-      - name: Build app for /app/
+      - name: Build content and app
         run: npm run build:landing
-      - name: Add landing fallback page
-        run: cp landing/index.html landing/404.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload landing site and app

@@ -1,3 +1,5 @@
+// Admin chart of app-use counts over recent days.
+
 import React from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatShortDate } from '@/lib/format';

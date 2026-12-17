@@ -1,3 +1,5 @@
+// Staff login, current-user, and logout routes.
+
 import express from 'express';
 import { get } from '../lib/db.js';
 import { signToken, verifyPassword } from '../lib/auth.js';

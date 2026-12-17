@@ -1,3 +1,5 @@
+// Shared helpers for staff roles, mountain access, and admin checks.
+
 import { all, get, parseJsonColumn, run, transaction } from './db.js';
 import { generateRfidApiKey, hashApiKey, hashPassword } from './auth.js';
 import { getLiftStateRow, hydrateLiftRow, recalculateLiftWaitState, recalculateResortWaitStates, insertObservation } from './forecast.js';

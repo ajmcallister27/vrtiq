@@ -1,3 +1,10 @@
+/* ==========================================================================
+   vrtIQ landing page styles.
+   Sections: fonts and color tokens, header, hero, live board, features,
+   device lab, voices, blog teaser, get-the-app panel, footer, privacy,
+   contact, and responsive rules. Blog and docs pages add content.css.
+   ========================================================================== */
+
 @font-face {
   font-family: "Inter";
   font-style: normal;
@@ -2085,7 +2092,142 @@ button:focus-visible {
   display: block;
 }
 
+/* Field notes band (landing page blog teaser) */
+.journal-band {
+  background: linear-gradient(180deg, var(--canvas) 0%, #eef7ff 58%, var(--white) 100%);
+}
+
+.journal-band-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: end;
+  gap: 22px 48px;
+  margin-bottom: 34px;
+}
+
+.journal-band-head h2 {
+  max-width: 580px;
+  font-size: clamp(2rem, 3.6vw, 3rem);
+}
+
+.journal-band-copy p {
+  max-width: 480px;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.journal-band-copy .text-link {
+  margin-top: 14px;
+}
+
+.journal-teaser-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.journal-teaser-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--white);
+  box-shadow: var(--shadow-soft);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.journal-teaser-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow);
+}
+
+.journal-teaser-cover {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--sky-soft);
+}
+
+.journal-teaser-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s ease;
+}
+
+.journal-teaser-card:hover .journal-teaser-cover img {
+  transform: scale(1.04);
+}
+
+.journal-teaser-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 20px 22px 22px;
+}
+
+.journal-teaser-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.journal-teaser-meta span:first-child {
+  color: var(--sky-deep);
+}
+
+.journal-teaser-body h3 {
+  margin-top: 11px;
+  font-size: 1.22rem;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.journal-teaser-body h3 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.journal-teaser-body h3 a:hover {
+  color: var(--sky-deep);
+}
+
+.journal-teaser-body > p:not(.journal-teaser-meta) {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.58;
+}
+
+.journal-teaser-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 16px;
+  color: var(--sky-deep);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
 @media (max-width: 960px) {
+  .journal-band-head {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .journal-teaser-grid {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 620px;
+  }
+
   .device-lab {
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
@@ -2119,7 +2261,9 @@ button:focus-visible {
   .device-option,
   .lab-switch,
   .lab-switch-dot,
-  .device-status {
+  .device-status,
+  .journal-teaser-card,
+  .journal-teaser-cover img {
     transition: none;
   }
 }

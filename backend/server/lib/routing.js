@@ -1,3 +1,5 @@
+// Goal scoring, capacity-aware rider assignment, and reachable next-lift routing.
+
 import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, nowIso, uuid } from './util.js';
 import { getLiftStateRow, recalculateLiftWaitState } from './forecast.js';

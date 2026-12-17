@@ -1,3 +1,5 @@
+// In-app message for unknown routes.
+
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Mountain } from 'lucide-react';
@@ -9,7 +11,7 @@ export default function NotFound() {
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-skyfill text-skytext"><Mountain className="h-6 w-6" /></div>
         <h1 className="mt-4 font-display text-2xl font-bold text-ink">Page not found</h1>
         <p className="mt-1 text-sm text-muted">That page is not on the trail map. Go back to see lift waits and snow conditions.</p>
-        <Link to="/" className="btn-primary mt-5">Back to lift times</Link>
+        <Link to="/" className="btn-primary mt-5">Back to At a glance</Link>
       </div>
     </div>
   );

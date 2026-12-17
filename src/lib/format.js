@@ -1,3 +1,5 @@
+// Shared formatting helpers for waits, dates, lift types, snow, and provenance.
+
 export const LIFT_TYPE_LABELS = {
   high_speed_quad: 'High-speed quad',
   six_pack: 'Six-pack',

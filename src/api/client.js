@@ -1,3 +1,5 @@
+// Fetch wrapper for the vrtIQ API: base URL, timeouts, auth token, and endpoint helpers.
+
 import { ApiError, OfflineError, isOfflineNow } from '@/lib/deviceState';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');

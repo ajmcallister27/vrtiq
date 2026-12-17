@@ -1,3 +1,5 @@
+// Classify snow conditions and demand bands for forecasts and reports.
+
 import { all } from './db.js';
 import { clamp, getLocalParts } from './util.js';
 

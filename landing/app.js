@@ -1,3 +1,5 @@
+// Landing page live wait cards, visibility-aware refresh, and old app path redirects.
+
 (function () {
   'use strict';
 

@@ -1,3 +1,5 @@
+// App-wide device state: offline, battery, audio, voices, and queued report sync.
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import {

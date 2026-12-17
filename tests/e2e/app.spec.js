@@ -67,6 +67,9 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(footer.getByRole('link', { name: 'Lift times' })).toHaveAttribute('href', '/lifts');
   await expect(footer.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
   await expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact');
+  await expect(footer.getByTestId('footer-docs-link')).toHaveAttribute('href', 'https://vrtiq.com/docs/');
+  await expect(footer.getByTestId('footer-blog-link')).toHaveAttribute('href', 'https://vrtiq.com/blog/');
+  await expect(header.getByRole('link', { name: /blog|docs/i })).toHaveCount(0);
   await expect(header.getByRole('link', { name: /admin/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /b2b|simulator/i })).toHaveCount(0);
 

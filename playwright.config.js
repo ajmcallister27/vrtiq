@@ -1,3 +1,5 @@
+// Playwright config: local test server, browser settings, and build step.
+
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({

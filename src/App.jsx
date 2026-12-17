@@ -1,3 +1,5 @@
+// Top-level React app: providers, lazy routes, per-route metadata, presence heartbeat, and preview bridge.
+
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/lib/toast';
@@ -9,6 +11,7 @@ import { buildPresencePayload, getVisitorKey, readPrimaryResortId, sendPresence 
 import { isPreviewMode } from '@/lib/preview';
 import { prefersLowData } from '@/lib/deviceState';
 import { startVisibleTimer } from '@/lib/visibleTimer';
+import { usePageSeo } from '@/lib/seo';
 import {
   getBackgroundLocationState, isNativeBackgroundSupported, requestBackgroundLocationAccess,
 } from '@/lib/backgroundLocation';
@@ -138,6 +141,7 @@ function PreviewBridge() {
 
 function AppFrame() {
   const location = useLocation();
+  usePageSeo(location.pathname);
   useAutoBackgroundLocationRequest();
   useEffect(() => {
     // Open each new page at the top so At a glance starts with the best lift.

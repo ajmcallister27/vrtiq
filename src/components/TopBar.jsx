@@ -1,3 +1,5 @@
+// Sticky app header with navigation, install shortcut, and theme switch.
+
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Activity, Mountain, Moon, Sun } from 'lucide-react';

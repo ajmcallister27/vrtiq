@@ -1,3 +1,5 @@
+// Location tracking and lift-phase state machine for passive wait timing.
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import { GeofenceEngine, eventSummary, STATES } from './geofence';

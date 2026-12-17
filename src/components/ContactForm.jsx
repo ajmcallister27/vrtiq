@@ -1,3 +1,5 @@
+// In-app contact form with validation, sending, and status messages.
+
 import React, { useState } from 'react';
 import { CheckCircle2, Loader2, Send } from 'lucide-react';
 import { api } from '@/api/client';

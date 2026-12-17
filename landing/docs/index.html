@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>vrtIQ documentation — app guide and public API | vrtIQ</title>
+    <meta name="description" content="Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://vrtiq.com/docs/" />
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="color-scheme" content="light" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="vrtIQ" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="vrtIQ documentation — app guide and public API | vrtIQ" />
+    <meta property="og:description" content="Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API." />
+    <meta property="og:url" content="https://vrtiq.com/docs/" />
+    <meta property="og:image" content="https://vrtiq.com/assets/og-default.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="vrtIQ — live lift wait times and snow reports" />
+    
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="vrtIQ documentation — app guide and public API | vrtIQ" />
+    <meta name="twitter:description" content="Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API." />
+    <meta name="twitter:image" content="https://vrtiq.com/assets/og-default.jpg" />
+    <meta name="twitter:image:alt" content="vrtIQ — live lift wait times and snow reports" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/inter-latin-var.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/space-grotesk-latin-var.woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/content.css" />
+    <link rel="alternate" type="application/rss+xml" title="vrtIQ Field Notes" href="https://vrtiq.com/feed.xml" />
+    <link rel="alternate" type="text/markdown" href="https://vrtiq.com/docs/index.md" title="Markdown version" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://vrtiq.com/#organization","name":"vrtIQ","url":"https://vrtiq.com/","logo":{"@type":"ImageObject","url":"https://vrtiq.com/pwa-512x512.png","width":512,"height":512},"description":"vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, forecasts, snow data, and the best reachable next lift."},{"@type":"WebSite","@id":"https://vrtiq.com/#website","name":"vrtIQ","url":"https://vrtiq.com/","description":"vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, forecasts, snow data, and the best reachable next lift.","inLanguage":"en","publisher":{"@id":"https://vrtiq.com/#organization"}},{"@type":"WebPage","@id":"https://vrtiq.com/docs/#webpage","url":"https://vrtiq.com/docs/","name":"vrtIQ documentation","description":"Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API.","isPartOf":{"@id":"https://vrtiq.com/#website"},"about":{"@id":"https://vrtiq.com/#app"},"dateModified":"2026-12-17","inLanguage":"en","breadcrumb":{"@id":"https://vrtiq.com/docs/#breadcrumb"}},{"@type":"TechArticle","@id":"https://vrtiq.com/docs/#article","headline":"vrtIQ documentation","description":"Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API.","url":"https://vrtiq.com/docs/","mainEntityOfPage":{"@id":"https://vrtiq.com/docs/#webpage"},"dateModified":"2026-12-17","author":{"@type":"Organization","name":"vrtIQ Team","url":"https://vrtiq.com/"},"publisher":{"@id":"https://vrtiq.com/#organization"},"about":{"@id":"https://vrtiq.com/#app"},"proficiencyLevel":"Beginner","audience":[{"@type":"Audience","audienceType":"Skiers and snowboarders using vrtIQ"},{"@type":"Audience","audienceType":"Mountain staff"},{"@type":"Audience","audienceType":"Developers and AI agents"}],"wordCount":2335,"inLanguage":"en","isAccessibleForFree":true},{"@type":"BreadcrumbList","@id":"https://vrtiq.com/docs/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://vrtiq.com/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://vrtiq.com/docs/"}]},{"@type":"FAQPage","@id":"https://vrtiq.com/docs/#faq","mainEntity":[{"@type":"Question","name":"Do I need an account?","acceptedAnswer":{"@type":"Answer","text":"No. The public app has no sign-up, and riders do not log in."}},{"@type":"Question","name":"Does vrtIQ work without location?","acceptedAnswer":{"@type":"Answer","text":"Yes. Choose Browse without location and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, within limits. The app saves the last board snapshot, marks it as offline, shows when it was saved, and queues wait reports for later. Voice cues work offline after the voice files are downloaded. Live conditions need a connection."}},{"@type":"Question","name":"Is vrtIQ free?","acceptedAnswer":{"@type":"Answer","text":"Yes. It is free for riders, with no ads and no rider account."}},{"@type":"Question","name":"Which mountains are covered?","acceptedAnswer":{"@type":"Answer","text":"Coverage depends on the public mountain list on the board. New mountains are added over time. You can suggest one through the contact page."}},{"@type":"Question","name":"Where can I get help?","acceptedAnswer":{"@type":"Answer","text":"Use the contact page for bug reports, data questions, and mountain requests. Mountain staff can sign in on the admin page."}}]}]}</script>
+    
+  </head>
+  <body data-testid="docs-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="/" aria-label="vrtIQ home">
+          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <span>vrtIQ</span>
+        </a>
+        <nav class="content-nav" aria-label="Site">
+          <a href="/">Home</a>
+          <a href="/docs/">Docs</a>
+          <a class="btn btn-small btn-primary" href="/app/">Open the app</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <header class="doc-header">
+        <div class="container">
+          <nav class="breadcrumbs" aria-label="Breadcrumb" data-testid="breadcrumbs"><a href="/">Home</a><span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">Docs</span></nav>
+          <p class="eyebrow">Documentation</p>
+          <h1>vrtIQ documentation</h1>
+          <p class="doc-lede">Learn how vrtIQ works, how to read its wait times and forecasts, how to use voice cues and offline mode, and how to connect to the public API.</p>
+          <p class="doc-meta">
+            Updated <time datetime="2026-12-17">December 17, 2026</time>
+            <span aria-hidden="true">·</span> 11 min read
+            <span aria-hidden="true">·</span> <a href="/docs/index.md">Markdown version</a>
+            <span aria-hidden="true">·</span> <a href="/openapi.json">OpenAPI spec</a>
+          </p>
+        </div>
+      </header>
+
+      <div class="container doc-layout">
+        <aside class="doc-sidebar">
+          <nav class="doc-toc" aria-label="On this page">
+            <p class="doc-toc-title">On this page</p>
+            <ol>
+<li class="toc-level-2"><a href="#quick-start">Quick start</a></li>
+<li class="toc-level-3"><a href="#use-it-in-a-browser">Use it in a browser</a></li>
+<li class="toc-level-3"><a href="#install-it-on-your-phone">Install it on your phone</a></li>
+<li class="toc-level-3"><a href="#try-it-without-a-phone">Try it without a phone</a></li>
+<li class="toc-level-2"><a href="#using-the-app">Using the app</a></li>
+<li class="toc-level-3"><a href="#at-a-glance">At a glance</a></li>
+<li class="toc-level-3"><a href="#lift-times-and-controls">Lift times and controls</a></li>
+<li class="toc-level-3"><a href="#goals-and-next-lift-routing">Goals and next-lift routing</a></li>
+<li class="toc-level-3"><a href="#offline-mode">Offline mode</a></li>
+<li class="toc-level-3"><a href="#battery-saver">Battery saver</a></li>
+<li class="toc-level-2"><a href="#where-the-numbers-come-from">Where the numbers come from</a></li>
+<li class="toc-level-3"><a href="#live-and-recent-waits">Live and recent waits</a></li>
+<li class="toc-level-3"><a href="#forecasts-for-when-you-arrive">Forecasts for when you arrive</a></li>
+<li class="toc-level-3"><a href="#snow-and-weather">Snow and weather</a></li>
+<li class="toc-level-3"><a href="#phone-motion-on-a-chair">Phone motion on a chair</a></li>
+<li class="toc-level-3"><a href="#data-modes-and-provenance">Data modes and provenance</a></li>
+<li class="toc-level-2"><a href="#voice-cues-and-notifications">Voice cues and notifications</a></li>
+<li class="toc-level-3"><a href="#neural-voices">Neural voices</a></li>
+<li class="toc-level-3"><a href="#notifications">Notifications</a></li>
+<li class="toc-level-3"><a href="#cue-rules">Cue rules</a></li>
+<li class="toc-level-2"><a href="#privacy-and-data">Privacy and data</a></li>
+<li class="toc-level-2"><a href="#mountain-staff">Mountain staff</a></li>
+<li class="toc-level-2"><a href="#for-developers-and-agents">For developers and agents</a></li>
+<li class="toc-level-3"><a href="#public-api">Public API</a></li>
+<li class="toc-level-3"><a href="#agent-friendly-files">Agent-friendly files</a></li>
+<li class="toc-level-3"><a href="#app-architecture">App architecture</a></li>
+<li class="toc-level-2"><a href="#accuracy-and-limits">Accuracy and limits</a></li>
+<li class="toc-level-2"><a href="#faq">FAQ</a></li>
+<li class="toc-level-3"><a href="#do-i-need-an-account">Do I need an account?</a></li>
+<li class="toc-level-3"><a href="#does-vrtiq-work-without-location">Does vrtIQ work without location?</a></li>
+<li class="toc-level-3"><a href="#does-it-work-offline">Does it work offline?</a></li>
+<li class="toc-level-3"><a href="#is-vrtiq-free">Is vrtIQ free?</a></li>
+<li class="toc-level-3"><a href="#which-mountains-are-covered">Which mountains are covered?</a></li>
+<li class="toc-level-3"><a href="#where-can-i-get-help">Where can I get help?</a></li>
+            </ol>
+          </nav>
+          <div class="doc-agent-box">
+            <strong>For agents and developers</strong>
+            <p>Read this page as Markdown, fetch the API spec, or use the site map for AI tools.</p>
+            <a href="/docs/index.md">docs/index.md</a>
+            <a href="/openapi.json">openapi.json</a>
+            <a href="/llms.txt">llms.txt</a>
+          </div>
+        </aside>
+
+        <div class="doc-main">
+          <details class="doc-toc-mobile">
+            <summary>On this page</summary>
+            <ol>
+<li class="toc-level-2"><a href="#quick-start">Quick start</a></li>
+<li class="toc-level-2"><a href="#using-the-app">Using the app</a></li>
+<li class="toc-level-2"><a href="#where-the-numbers-come-from">Where the numbers come from</a></li>
+<li class="toc-level-2"><a href="#voice-cues-and-notifications">Voice cues and notifications</a></li>
+<li class="toc-level-2"><a href="#privacy-and-data">Privacy and data</a></li>
+<li class="toc-level-2"><a href="#mountain-staff">Mountain staff</a></li>
+<li class="toc-level-2"><a href="#for-developers-and-agents">For developers and agents</a></li>
+<li class="toc-level-2"><a href="#accuracy-and-limits">Accuracy and limits</a></li>
+<li class="toc-level-2"><a href="#faq">FAQ</a></li>
+            </ol>
+          </details>
+          <article class="doc-body">
+<p>vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.</p>
+<p>This page explains how to use the app, where the numbers come from, and how developers and AI agents can read or call the public data.</p>
+<h2 id="quick-start">Quick start<a class="heading-anchor" href="#quick-start" aria-label="Link to Quick start">#</a></h2>
+<h3 id="use-it-in-a-browser">Use it in a browser<a class="heading-anchor" href="#use-it-in-a-browser" aria-label="Link to Use it in a browser">#</a></h3>
+<p>Open <a href="https://vrtiq.com/app/">vrtiq.com/app</a>. No install and no sign-up are needed. On first open, choose <strong>Use my location</strong> or <strong>Browse without location</strong>. You can browse the full board without sharing location.</p>
+<h3 id="install-it-on-your-phone">Install it on your phone<a class="heading-anchor" href="#install-it-on-your-phone" aria-label="Link to Install it on your phone">#</a></h3>
+<ul><li><strong>iPhone:</strong> open <code>vrtiq.com/app</code> in Safari, tap <strong>Share</strong>, then tap <strong>Add to Home Screen</strong>.</li>
+<li><strong>Android:</strong> open <code>vrtiq.com/app</code> in Chrome, then tap <strong>Install</strong> in the app or the browser install prompt.</li>
+<li><strong>Native apps:</strong> the Android and iPhone shells are built from the same code and add background lift timing and barometer access. Store release steps are covered in the repository&#39;s <code>STORE_GUIDE.md</code>.</li></ul>
+<p>Installed web apps open straight to <strong>At a glance</strong>, not the landing page.</p>
+<h3 id="try-it-without-a-phone">Try it without a phone<a class="heading-anchor" href="#try-it-without-a-phone" aria-label="Link to Try it without a phone">#</a></h3>
+<p>The <a href="https://vrtiq.com/#try">landing page</a> has a device lab. It runs the real app inside accurate phone frames for iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE. You can switch light and dark mode, test offline mode and battery saver, and reset the demo. Demo settings use separate in-memory storage and do not change your real app settings.</p>
+<h2 id="using-the-app">Using the app<a class="heading-anchor" href="#using-the-app" aria-label="Link to Using the app">#</a></h2>
+<h3 id="at-a-glance">At a glance<a class="heading-anchor" href="#at-a-glance" aria-label="Link to At a glance">#</a></h3>
+<p>At a glance is the simple home screen. It shows:</p>
+<ul><li>The <strong>best lift now</strong>, with the wait predicted for when you reach the bottom.</li>
+<li>Your <strong>pinned lifts</strong>, with large waits and current status.</li>
+<li>The local time and any active offline or battery-saver notice.</li>
+<li>One large button to <strong>Lift times &amp; controls</strong>.</li></ul>
+<p>All small controls live on <strong>Lift times</strong>, so At a glance stays readable with gloves on.</p>
+<h3 id="lift-times-and-controls">Lift times and controls<a class="heading-anchor" href="#lift-times-and-controls" aria-label="Link to Lift times and controls">#</a></h3>
+<p>Lift times holds the full board and every control:</p>
+<ul><li><strong>Mountains:</strong> pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list.</li>
+<li><strong>Goals:</strong> choose <strong>Balanced</strong>, <strong>Most vert</strong>, <strong>Blue runs</strong>, or <strong>Shortest lines</strong> to change the best-lift recommendation.</li>
+<li><strong>Lift cards:</strong> see status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data.</li>
+<li><strong>Pins and alerts:</strong> pin lifts to show them at a glance and set threshold alerts.</li>
+<li><strong>Voice cues and notifications:</strong> turn on spoken next-lift cues and local notifications in the control cards.</li>
+<li><strong>Location and background timing:</strong> enable location, choose how to time waits, and open phone settings for background access.</li>
+<li><strong>Install:</strong> install the app or read manual install steps.</li></ul>
+<h3 id="goals-and-next-lift-routing">Goals and next-lift routing<a class="heading-anchor" href="#goals-and-next-lift-routing" aria-label="Link to Goals and next-lift routing">#</a></h3>
+<p>Recommendations only include lifts that are open and reachable from where you are.</p>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Goal</th><th scope="col">What it looks for</th></tr></thead><tbody><tr><td>Balanced</td><td>A mix of vertical pace, short wait, capacity, and ride efficiency</td></tr>
+<tr><td>Most vert</td><td>The most vertical feet per minute of wait plus ride time</td></tr>
+<tr><td>Blue runs</td><td>Blue-rated terrain with the best vertical pace</td></tr>
+<tr><td>Shortest lines</td><td>Open lifts with a projected arrival wait under five minutes</td></tr></tbody></table></div>
+<p>From a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain&#39;s connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.</p>
+<h3 id="offline-mode">Offline mode<a class="heading-anchor" href="#offline-mode" aria-label="Link to Offline mode">#</a></h3>
+<p>When the connection drops, or when you switch on <strong>Offline mode</strong> in the device lab:</p>
+<ul><li>The board uses the last saved snapshot for your selected mountains.</li>
+<li>The offline label shows when the snapshot was saved.</li>
+<li>A best-lift recommendation can still be picked from the saved board.</li>
+<li>Voice cues still work if the neural voice files or a device voice are already available.</li>
+<li>Wait reports wait on the phone and sync when the connection returns.</li></ul>
+<p>A saved board is a snapshot, not live data. It cannot know about a closure that happened after it was cached.</p>
+<h3 id="battery-saver">Battery saver<a class="heading-anchor" href="#battery-saver" aria-label="Link to Battery saver">#</a></h3>
+<p>Battery saver starts when the battery drops below 20%. It can also be simulated in the device lab.</p>
+<p>In battery saver, vrtIQ:</p>
+<ul><li>Stretches board refreshes and the anonymous presence heartbeat.</li>
+<li>Stops automatic voice preloading and automatic cue preparation.</li>
+<li>Pauses automatic upload of queued wait reports until the battery recovers or you take an action.</li></ul>
+<p>Location timing and background behavior also slow down on native phones.</p>
+<h2 id="where-the-numbers-come-from">Where the numbers come from<a class="heading-anchor" href="#where-the-numbers-come-from" aria-label="Link to Where the numbers come from">#</a></h2>
+<h3 id="live-and-recent-waits">Live and recent waits<a class="heading-anchor" href="#live-and-recent-waits" aria-label="Link to Live and recent waits">#</a></h3>
+<p>A wait can be measured in two ways:</p>
+<ul><li><strong>Passive lift-zone timing:</strong> with location permission, the app times how long it takes to move from the queue-entry area to the chair-load area.</li>
+<li><strong>Rider reports:</strong> a wait reported from the app, including manual reports in the native app.</li></ul>
+<p>Both become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, and whether it was saved offline. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.</p>
+<h3 id="forecasts-for-when-you-arrive">Forecasts for when you arrive<a class="heading-anchor" href="#forecasts-for-when-you-arrive" aria-label="Link to Forecasts for when you arrive">#</a></h3>
+<p>Each lift has a <strong>displayed wait</strong> (what is happening now) and a <strong>predicted arrival wait</strong> (what the model expects when you get to the bottom). Predictions blend:</p>
+<ul><li>Recent live waits, with older reports discounted.</li>
+<li>Historical wait curves for that lift and day type.</li>
+<li>Local time of day and resort demand.</li>
+<li>Snow and weather effects, only when measured reports support them.</li>
+<li>Downhill arrival surges and overflow when a nearby lift closes.</li>
+<li>Optional RFID throughput when a mountain supplies it.</li></ul>
+<p>Confidence falls when data is old, sparse, or conflicting. If a lift has no reliable data, the board says so rather than inventing precision.</p>
+<h3 id="snow-and-weather">Snow and weather<a class="heading-anchor" href="#snow-and-weather" aria-label="Link to Snow and weather">#</a></h3>
+<p>Snow data comes from public sources:</p>
+<ul><li><strong>Open-Meteo</strong> is the main source for current snow and forecast data.</li>
+<li><strong>National Weather Service</strong> is a fallback when Open-Meteo is unavailable or rate limited.</li>
+<li><strong>NRCS SNOTEL</strong> supplies nearby mountain snow data for base depth when available.</li></ul>
+<p>Each resort shows new snow in the last 24 hours, base depth, surface conditions, wind, temperature, and a short forecast when data exists. Snow impact appears only when real wait reports at that mountain support it.</p>
+<h3 id="phone-motion-on-a-chair">Phone motion on a chair<a class="heading-anchor" href="#phone-motion-on-a-chair" aria-label="Link to Phone motion on a chair">#</a></h3>
+<p>While you are riding, the native app uses the phone barometer, or GPS elevation when a barometer is not available, to classify the chair as <strong>moving</strong> or <strong>stopped</strong>. A clear stop changes the lift&#39;s automatic status after a short delay. The operator&#39;s status is the base layer, and automatic status returns to it after 15 minutes without fresh rider signals.</p>
+<p>The app sends only the derived state, source, and duration. Raw pressure and altitude readings stay on the phone.</p>
+<h3 id="data-modes-and-provenance">Data modes and provenance<a class="heading-anchor" href="#data-modes-and-provenance" aria-label="Link to Data modes and provenance">#</a></h3>
+<p>Look for these labels on lift cards:</p>
+<ul><li><strong>Live:</strong> backed by fresh measured wait data.</li>
+<li><strong>Forecast:</strong> estimated from recent and historical data.</li>
+<li><strong>Operator or automatic status:</strong> whether the lift is open, on hold, or closed.</li>
+<li><strong>Saved board:</strong> loaded from offline storage, with the saved time shown.</li>
+<li><strong>Snow effect not measured yet:</strong> no local evidence exists for a snow multiplier.</li></ul>
+<h2 id="voice-cues-and-notifications">Voice cues and notifications<a class="heading-anchor" href="#voice-cues-and-notifications" aria-label="Link to Voice cues and notifications">#</a></h2>
+<p>Voice cues and next-lift notifications are off until you turn them on.</p>
+<h3 id="neural-voices">Neural voices<a class="heading-anchor" href="#neural-voices" aria-label="Link to Neural voices">#</a></h3>
+<p>The built-in voices are <strong>Heart</strong> and <strong>Michael</strong>, part of the open-source Kokoro-82M model running on your device with ONNX Runtime. Cue text and audio stay on the phone. After the voice files are downloaded, cues work offline. Clips are cached so repeated cues play at once.</p>
+<p>The voice loads after the first screen settles on a suitable connection. It does not load automatically on battery saver, Data Saver, cellular or slow connections, hidden pages, or the landing-page device demo. Tapping <strong>Start voice cues</strong> or <strong>Test voice</strong> still loads it on demand. You can choose a device voice as a fallback or as your main voice.</p>
+<h3 id="notifications">Notifications<a class="heading-anchor" href="#notifications" aria-label="Link to Notifications">#</a></h3>
+<p>Next-lift notifications are created on the device. They need browser or system notification permission and work best when the app is installed. There is no push server.</p>
+<h3 id="cue-rules">Cue rules<a class="heading-anchor" href="#cue-rules" aria-label="Link to Cue rules">#</a></h3>
+<p>Cues use the same reachable-lift rules as the board. After a ride, they name the next lift you can reach. If the best goal lift needs a connection, the cue tells you to take the first lift and names the final goal.</p>
+<h2 id="privacy-and-data">Privacy and data<a class="heading-anchor" href="#privacy-and-data" aria-label="Link to Privacy and data">#</a></h2>
+<ul><li><strong>No rider account.</strong> The public app does not ask for a name, email, contacts, photos, or payment details.</li>
+<li><strong>No ads or third-party ad trackers.</strong></li>
+<li><strong>Raw location stays on the phone.</strong> GPS coordinates and GPS trails are not sent to the server or stored in the database.</li>
+<li><strong>Anonymous app key.</strong> The phone creates a random key. The server stores only a daily rotating hash to count app use and active riders.</li>
+<li><strong>Zero-PII wait reports.</strong> Personal fields are stripped before storage. An anonymized audit log records stripped field names, not values.</li>
+<li><strong>Local settings.</strong> Resorts, pins, theme, voice choice, notifications, cached board snapshots, cached clips, and the offline queue live on your device.</li></ul>
+<p>The full policy is on the <a href="https://vrtiq.com/privacy.html">privacy page</a>. In the app, the same policy is available from the footer.</p>
+<h2 id="mountain-staff">Mountain staff<a class="heading-anchor" href="#mountain-staff" aria-label="Link to Mountain staff">#</a></h2>
+<p>Mountain staff sign in at <a href="https://vrtiq.com/app/admin">vrtiq.com/app/admin</a>. Public riders never need an account.</p>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Page</th><th scope="col">Who can use it</th><th scope="col">What it does</th></tr></thead><tbody><tr><td>Mountains &amp; lifts</td><td>Managers, operators, viewers</td><td>Edit resort and lift details, status, map zones, geofences, next-lift connections, snow data, and RFID keys</td></tr>
+<tr><td>Analytics</td><td>Staff with the right access level</td><td>App use, prediction accuracy, live riders on a lift, chair motion, and flagged outliers</td></tr>
+<tr><td>Contact messages</td><td>Super admins</td><td>Read messages from the contact form</td></tr>
+<tr><td>Admin accounts</td><td>Super admins</td><td>Create managers, operators, and viewers, and reset passwords</td></tr></tbody></table></div>
+<p>Super admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.</p>
+<h2 id="for-developers-and-agents">For developers and agents<a class="heading-anchor" href="#for-developers-and-agents" aria-label="Link to For developers and agents">#</a></h2>
+<h3 id="public-api">Public API<a class="heading-anchor" href="#public-api" aria-label="Link to Public API">#</a></h3>
+<p>The public API base is <code>https://vrtiq.onrender.com/api/v1</code>. Responses are JSON and larger replies use gzip. There is no API key for public read routes.</p>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td>GET</td><td><code>/resorts</code></td><td>Mountain list with current summary and snow</td></tr>
+<tr><td>GET</td><td><code>/board?resorts=alpental,snoqualmie-west</code></td><td>Full board with lifts, waits, forecasts, and snow</td></tr>
+<tr><td>GET</td><td><code>/widget/summary?resorts=...</code></td><td>Compact card summary used by the landing page</td></tr>
+<tr><td>GET</td><td><code>/tracking/zones</code></td><td>Resort perimeters and lift-area geofences</td></tr>
+<tr><td>POST</td><td><code>/routing/recommend</code></td><td>Best reachable lift for a resort or from a lift, plus a goal</td></tr>
+<tr><td>POST</td><td><code>/observations/batch</code></td><td>Anonymous wait observations, up to 500 per batch</td></tr>
+<tr><td>POST</td><td><code>/app/presence</code></td><td>Anonymous app presence heartbeat</td></tr>
+<tr><td>POST</td><td><code>/contact</code></td><td>Contact message, rate limited</td></tr>
+<tr><td>POST</td><td><code>/integrations/rfid-throughput</code></td><td>RFID throughput input, signed with a resort API key</td></tr></tbody></table></div>
+<p>A machine-readable OpenAPI 3.1 description is at <a href="https://vrtiq.com/openapi.json">openapi.json</a>. Health checks live at <code>https://vrtiq.onrender.com/health/ready</code>.</p>
+<h3 id="agent-friendly-files">Agent-friendly files<a class="heading-anchor" href="#agent-friendly-files" aria-label="Link to Agent-friendly files">#</a></h3>
+<ul><li><a href="https://vrtiq.com/docs/index.md">Markdown version of this page</a></li>
+<li><a href="https://vrtiq.com/llms.txt">llms.txt</a>: a short map of the site for AI tools</li>
+<li><a href="https://vrtiq.com/llms-full.txt">llms-full.txt</a>: documentation and field notes in one text file</li>
+<li><a href="https://vrtiq.com/sitemap.xml">sitemap.xml</a> and <a href="https://vrtiq.com/feed.xml">feed.xml</a></li></ul>
+<h3 id="app-architecture">App architecture<a class="heading-anchor" href="#app-architecture" aria-label="Link to App architecture">#</a></h3>
+<p>The repository has three deployable parts:</p>
+<ul><li><strong>Landing site:</strong> static HTML, CSS, and small JavaScript files in <code>landing/</code>, published at <code>https://vrtiq.com</code>.</li>
+<li><strong>Web app:</strong> React and Vite source in <code>src/</code>, built into <code>/app/</code> for the landing domain and into <code>backend/dist/</code> for Render. It is an installable PWA with a service worker.</li>
+<li><strong>API:</strong> Express and SQLite or Turso code in <code>backend/</code>, served at <code>https://vrtiq.onrender.com</code> or from the same origin as the built app.</li></ul>
+<p>Native Android and iPhone shells in <code>android/</code> and <code>ios/</code> wrap the web app with Capacitor plugins for background location and barometer access. The repository documentation in <code>docs/</code> explains the code layout and content workflow.</p>
+<h2 id="accuracy-and-limits">Accuracy and limits<a class="heading-anchor" href="#accuracy-and-limits" aria-label="Link to Accuracy and limits">#</a></h2>
+<p>vrtIQ is an independent guide. It is not run by a ski resort and is not an official trail, lift, or avalanche report.</p>
+<ul><li>Wait times and forecasts are estimates. Conditions change faster than any model.</li>
+<li>Snow data depends on public weather services and can lag or be missing.</li>
+<li>Lift closures, safety holds, and trail openings are controlled by the resort. Always follow signs, patrol instructions, and lift operator directions.</li>
+<li>Offline data is a saved snapshot. Check its timestamp before relying on it.</li>
+<li>Phone motion detection is an inference, not a direct connection to the lift.</li></ul>
+<p>If a number looks wrong, use your eyes and ask a lift operator. Then send us a note through the <a href="https://vrtiq.com/contact.html">contact page</a> so we can improve the model.</p>
+<h2 id="faq">FAQ<a class="heading-anchor" href="#faq" aria-label="Link to FAQ">#</a></h2>
+<h3 id="do-i-need-an-account">Do I need an account?<a class="heading-anchor" href="#do-i-need-an-account" aria-label="Link to Do I need an account?">#</a></h3>
+<p>No. The public app has no sign-up, and riders do not log in.</p>
+<h3 id="does-vrtiq-work-without-location">Does vrtIQ work without location?<a class="heading-anchor" href="#does-vrtiq-work-without-location" aria-label="Link to Does vrtIQ work without location?">#</a></h3>
+<p>Yes. Choose <strong>Browse without location</strong> and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions.</p>
+<h3 id="does-it-work-offline">Does it work offline?<a class="heading-anchor" href="#does-it-work-offline" aria-label="Link to Does it work offline?">#</a></h3>
+<p>Yes, within limits. The app saves the last board snapshot, marks it as offline, shows when it was saved, and queues wait reports for later. Voice cues work offline after the voice files are downloaded. Live conditions need a connection.</p>
+<h3 id="is-vrtiq-free">Is vrtIQ free?<a class="heading-anchor" href="#is-vrtiq-free" aria-label="Link to Is vrtIQ free?">#</a></h3>
+<p>Yes. It is free for riders, with no ads and no rider account.</p>
+<h3 id="which-mountains-are-covered">Which mountains are covered?<a class="heading-anchor" href="#which-mountains-are-covered" aria-label="Link to Which mountains are covered?">#</a></h3>
+<p>Coverage depends on the public mountain list on the board. New mountains are added over time. You can suggest one through the contact page.</p>
+<h3 id="where-can-i-get-help">Where can I get help?<a class="heading-anchor" href="#where-can-i-get-help" aria-label="Link to Where can I get help?">#</a></h3>
+<p>Use the <a href="https://vrtiq.com/contact.html">contact page</a> for bug reports, data questions, and mountain requests. Mountain staff can sign in on the admin page.</p>
+          </article>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="container footer-wrap">
+        <div class="footer-brand">
+          <a class="brand brand-dark" href="/" aria-label="vrtIQ home">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span>vrtIQ</span>
+          </a>
+          <p>Less waiting. More laps.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="/app/">Open the app</a>
+          <a href="/docs/">Docs</a>
+          <a href="/blog/">Blog</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/app/admin">Mountain staff</a>
+          <a href="/contact.html">Contact</a>
+        </nav>
+        <p class="footer-copy">© 2026 vrtIQ</p>
+      </div>
+    </footer>
+  </body>
+</html>

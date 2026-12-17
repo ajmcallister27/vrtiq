@@ -1,3 +1,5 @@
+// Idempotent seed data for local and first-run databases.
+
 import { all, batch, get, run, transaction } from './lib/db.js';
 import { hashPassword } from './lib/auth.js';
 import { generateDefaultCurves } from './lib/admin.js';

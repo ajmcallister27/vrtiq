@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Page not found | vrtIQ</title>
+    <meta name="description" content="The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the documentation." />
+    <meta name="robots" content="noindex, follow" />
+    
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="color-scheme" content="light" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="vrtIQ" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Page not found | vrtIQ" />
+    <meta property="og:description" content="The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the documentation." />
+    
+    <meta property="og:image" content="https://vrtiq.com/assets/og-default.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="vrtIQ — live lift wait times and snow reports" />
+    
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Page not found | vrtIQ" />
+    <meta name="twitter:description" content="The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the documentation." />
+    <meta name="twitter:image" content="https://vrtiq.com/assets/og-default.jpg" />
+    <meta name="twitter:image:alt" content="vrtIQ — live lift wait times and snow reports" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/inter-latin-var.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/space-grotesk-latin-var.woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/content.css" />
+    <link rel="alternate" type="application/rss+xml" title="vrtIQ Field Notes" href="https://vrtiq.com/feed.xml" />
+    
+    
+    
+    <script>
+      // Old app bookmarks from when vrtIQ lived at the site root still redirect.
+      (function () {
+        var p = window.location.pathname;
+        var old = ['/admin', '/glance', '/login', '/lifts', '/privacy'];
+        for (var i = 0; i < old.length; i += 1) {
+          if (p === old[i] || p.indexOf(old[i] + '/') === 0) {
+            window.location.replace('/app' + p + window.location.search + window.location.hash);
+            return;
+          }
+        }
+        if (p === '/app' || p.indexOf('/app/') === 0) {
+          window.location.replace('/app/' + window.location.search + window.location.hash);
+        }
+      })();
+    </script>
+  </head>
+  <body data-testid="not-found-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="/" aria-label="vrtIQ home">
+          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <span>vrtIQ</span>
+        </a>
+        <nav class="content-nav" aria-label="Site">
+          <a href="/">Home</a>
+          <a href="/docs/">Docs</a>
+          <a class="btn btn-small btn-primary" href="/app/">Open the app</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="error-page">
+      <div class="container error-wrap">
+        <p class="eyebrow">404</p>
+        <h1>This trail does not exist.</h1>
+        <p>The page may have moved, or the link has a small typo. Pick a marked route below.</p>
+        <div class="error-actions">
+          <a class="btn btn-primary" href="/">Back to vrtIQ</a>
+          <a class="btn btn-outline-dark" href="/app/">Open the app</a>
+          <a class="btn btn-outline-dark" href="/docs/">Read the docs</a>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="container footer-wrap">
+        <div class="footer-brand">
+          <a class="brand brand-dark" href="/" aria-label="vrtIQ home">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span>vrtIQ</span>
+          </a>
+          <p>Less waiting. More laps.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="/app/">Open the app</a>
+          <a href="/docs/">Docs</a>
+          <a href="/blog/">Blog</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/app/admin">Mountain staff</a>
+          <a href="/contact.html">Contact</a>
+        </nav>
+        <p class="footer-copy">© 2026 vrtIQ</p>
+      </div>
+    </footer>
+  </body>
+</html>

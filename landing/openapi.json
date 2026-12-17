@@ -1,0 +1,1425 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "vrtIQ Public API",
+    "version": "2.0.0",
+    "summary": "Public lift wait, snow, routing, and tracking-zone data for vrtIQ.",
+    "description": "Read-only board and resort data, plus anonymous write routes for wait observations, presence, routing recommendations, contact messages, and signed RFID throughput. No API key is needed for public routes. Raw location and sensor readings are never accepted or stored.",
+    "contact": {
+      "name": "vrtIQ team",
+      "url": "https://vrtiq.com/contact.html"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://vrtiq.onrender.com",
+      "description": "Production API and app origin"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Board",
+      "description": "Resorts, lift waits, forecasts, and snow."
+    },
+    {
+      "name": "Routing",
+      "description": "Reachable next-lift recommendations."
+    },
+    {
+      "name": "Reporting",
+      "description": "Anonymous observations, presence, and signed RFID throughput."
+    },
+    {
+      "name": "Tracking",
+      "description": "Resort perimeters and lift-zone geofences."
+    },
+    {
+      "name": "Contact",
+      "description": "Contact form."
+    },
+    {
+      "name": "Health",
+      "description": "Service readiness."
+    }
+  ],
+  "paths": {
+    "/api/v1/resorts": {
+      "get": {
+        "tags": [
+          "Board"
+        ],
+        "operationId": "listResorts",
+        "summary": "List active mountains with current summary and snow",
+        "responses": {
+          "200": {
+            "description": "Active resorts and generation time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "resorts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ResortListItem"
+                      }
+                    },
+                    "generated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "resorts",
+                    "generated_at"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/board": {
+      "get": {
+        "tags": [
+          "Board"
+        ],
+        "operationId": "getBoard",
+        "summary": "Get the full lift board for one or more mountains",
+        "description": "Returns resort summaries, lift cards, live waits, arrival forecasts, snow, and operating status. With no resorts parameter, returns every active mountain. Closed lifts are never counted as a zero-minute wait.",
+        "parameters": [
+          {
+            "name": "resorts",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated resort IDs, for example alpental,snoqualmie-west. Alias: resort.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Board payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/widget/summary": {
+      "get": {
+        "tags": [
+          "Board"
+        ],
+        "operationId": "getWidgetSummary",
+        "summary": "Get compact resort cards for the landing page",
+        "parameters": [
+          {
+            "name": "resorts",
+            "in": "query",
+            "required": false,
+            "description": "Optional comma-separated resort IDs.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compact summary cards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "generated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "best_pick_resort_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "resorts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WidgetResort"
+                      }
+                    }
+                  },
+                  "required": [
+                    "generated_at",
+                    "best_pick_resort_id",
+                    "resorts"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tracking/zones": {
+      "get": {
+        "tags": [
+          "Tracking"
+        ],
+        "operationId": "getTrackingZones",
+        "summary": "Get resort perimeters, lift-area geofences, and lift connections",
+        "responses": {
+          "200": {
+            "description": "Geofence data for passive lift timing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "resorts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "lifts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "connections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "generated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "resorts",
+                    "lifts",
+                    "connections"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/routing/recommend": {
+      "post": {
+        "tags": [
+          "Routing"
+        ],
+        "operationId": "recommendRoute",
+        "summary": "Recommend a reachable next lift for a goal",
+        "description": "Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Primary recommendation, rider distribution, and qualifying lifts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing resort_id/from_lift_id or unknown goal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations/batch": {
+      "post": {
+        "tags": [
+          "Reporting"
+        ],
+        "operationId": "submitObservationBatch",
+        "summary": "Submit anonymous wait observations",
+        "description": "Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "observations"
+                ],
+                "properties": {
+                  "observations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "$ref": "#/components/schemas/Observation"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch summary with accepted and rejected index lists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "integer"
+                    },
+                    "accepted": {
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "type": "integer"
+                    },
+                    "queue_observations_accepted": {
+                      "type": "integer"
+                    },
+                    "arrivals_accepted": {
+                      "type": "integer"
+                    },
+                    "accepted_indexes": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "rejected_indexes": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "rejected_details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "duplicates_skipped": {
+                      "type": "integer"
+                    },
+                    "recalculated_lifts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "observations must be a non-empty array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More than 500 observations in one batch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/app/presence": {
+      "post": {
+        "tags": [
+          "Reporting"
+        ],
+        "operationId": "sendPresence",
+        "summary": "Send an anonymous presence heartbeat",
+        "description": "The server stores a daily rotating HMAC hash of visitor_key, never the raw key. While riding, the phone may include derived chair motion (moving or stopped), its source, and its duration. Raw sensor readings are not accepted.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Presence recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid visitor key, state, motion, resort, or lift.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/contact": {
+      "post": {
+        "tags": [
+          "Contact"
+        ],
+        "operationId": "sendContactMessage",
+        "summary": "Send a contact form message",
+        "description": "Saves the message for the vrtIQ team and forwards it by email when configured. Rate limited. The optional website field is a honeypot and should stay empty.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message received.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, email, or message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/rfid-throughput": {
+      "post": {
+        "tags": [
+          "Reporting"
+        ],
+        "operationId": "submitRfidThroughput",
+        "summary": "Submit RFID scan throughput for a lift",
+        "description": "Requires the resort RFID API key in x-rfid-api-key or as a Bearer token. Converts scans_per_minute into a derived wait observation using the lift capacity.",
+        "parameters": [
+          {
+            "name": "x-rfid-api-key",
+            "in": "header",
+            "required": false,
+            "description": "Resort RFID API key. Authorization: Bearer <key> also works.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lift_id",
+                  "scans_per_minute"
+                ],
+                "properties": {
+                  "lift_id": {
+                    "type": "string"
+                  },
+                  "resort_id": {
+                    "type": "string",
+                    "description": "Optional; must match the lift resort when present."
+                  },
+                  "scans_per_minute": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Derived wait and current lift state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid lift, resort, or scans_per_minute.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Integration not enabled or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lift not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "getHealth",
+        "summary": "Service and database summary",
+        "responses": {
+          "200": {
+            "description": "Service is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "getReadiness",
+        "summary": "Readiness check including the database",
+        "responses": {
+          "200": {
+            "description": "Service is ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Snow": {
+        "type": "object",
+        "properties": {
+          "recorded_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_snow_24h_inches": {
+            "type": "number"
+          },
+          "base_depth_inches": {
+            "type": "number"
+          },
+          "surface_condition": {
+            "type": "string"
+          },
+          "wind_mph": {
+            "type": "number"
+          },
+          "temperature_f": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fetched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "forecast": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "ResortSummary": {
+        "type": "object",
+        "properties": {
+          "avg_wait_minutes": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Average wait across open lifts only."
+          },
+          "avg_predicted_wait_minutes": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "open_lifts_count": {
+            "type": "integer"
+          },
+          "total_lifts_count": {
+            "type": "integer"
+          },
+          "new_snow_24h_inches": {
+            "type": "number"
+          },
+          "base_depth_inches": {
+            "type": "number"
+          },
+          "wind_mph": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avg_wait_minutes",
+          "open_lifts_count",
+          "total_lifts_count",
+          "new_snow_24h_inches"
+        ]
+      },
+      "ResortListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "pass_tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_elevation_ft": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "summit_elevation_ft": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ResortSummary"
+          },
+          "snow": {
+            "$ref": "#/components/schemas/Snow"
+          },
+          "is_best_pick": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary"
+        ]
+      },
+      "WaitState": {
+        "type": "object",
+        "properties": {
+          "lift_id": {
+            "type": "string"
+          },
+          "displayed_wait_minutes": {
+            "type": "number"
+          },
+          "predicted_arrival_wait_minutes": {
+            "type": "number"
+          },
+          "data_mode": {
+            "type": "string"
+          },
+          "last_live_reading_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confidence_score": {
+            "type": "number"
+          },
+          "provenance_label": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_ago_minutes": {
+            "type": "integer"
+          },
+          "forecast": {
+            "type": "object",
+            "properties": {
+              "wait_minutes": {
+                "type": "number"
+              },
+              "wait_without_snow_minutes": {
+                "type": "number"
+              },
+              "snow_impact_minutes": {
+                "type": "number"
+              },
+              "snow_multiplier": {
+                "type": "number"
+              },
+              "snow_basis": {
+                "type": "string",
+                "enum": [
+                  "measured",
+                  "none"
+                ]
+              },
+              "snow_samples": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "Lift": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "resort_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lift_type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "hold",
+              "maintenance"
+            ]
+          },
+          "terrain_difficulty": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "vertical_feet": {
+            "type": "number"
+          },
+          "ride_time_minutes": {
+            "type": "number"
+          },
+          "uphill_capacity_per_hour": {
+            "type": "number"
+          },
+          "state": {
+            "$ref": "#/components/schemas/WaitState"
+          }
+        },
+        "additionalProperties": true
+      },
+      "ResortBoard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "pass_tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "local_hour": {
+            "type": "integer"
+          },
+          "day_type": {
+            "type": "string"
+          },
+          "is_best_pick": {
+            "type": "boolean"
+          },
+          "snow": {
+            "$ref": "#/components/schemas/Snow"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ResortSummary"
+          },
+          "lifts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lift"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "lifts"
+        ]
+      },
+      "BoardResponse": {
+        "type": "object",
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "best_pick_resort_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resorts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResortBoard"
+            }
+          }
+        },
+        "required": [
+          "generated_at",
+          "best_pick_resort_id",
+          "resorts"
+        ]
+      },
+      "WidgetResort": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avg_wait_minutes": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "open_lifts_count": {
+            "type": "integer"
+          },
+          "total_lifts_count": {
+            "type": "integer"
+          },
+          "new_snow_24h_inches": {
+            "type": "number"
+          },
+          "best_lift": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "wait_minutes": {
+                "type": "number"
+              },
+              "data_mode": {
+                "type": "string"
+              }
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "open_lifts_count",
+          "total_lifts_count",
+          "new_snow_24h_inches"
+        ]
+      },
+      "RoutingRequest": {
+        "type": "object",
+        "properties": {
+          "resort_id": {
+            "type": "string",
+            "description": "Resort to route from. Required unless from_lift_id is present."
+          },
+          "from_lift_id": {
+            "type": "string",
+            "description": "Lift just ridden. Limits suggestions to reachable lifts."
+          },
+          "goal": {
+            "type": "string",
+            "enum": [
+              "balanced",
+              "most_vert",
+              "blue_runs",
+              "shortest_lines"
+            ],
+            "default": "balanced"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 1
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, returns a recommendation without saving rider counts."
+          }
+        }
+      },
+      "RoutingResponse": {
+        "type": "object",
+        "properties": {
+          "resort_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resort_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_lift": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "accessible_lifts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "goal": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "persisted": {
+            "type": "boolean"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "window_minutes": {
+            "type": "integer"
+          },
+          "primary": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "lift_id": {
+                "type": "string"
+              },
+              "lift_name": {
+                "type": "string"
+              },
+              "resort_id": {
+                "type": "string"
+              },
+              "resort_name": {
+                "type": "string"
+              },
+              "predicted_arrival_wait_minutes": {
+                "type": "number"
+              },
+              "displayed_wait_minutes": {
+                "type": "number"
+              },
+              "effective_wait_minutes": {
+                "type": "number"
+              },
+              "via_lift_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "via_lift_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "final_goal": {
+                "type": "boolean"
+              },
+              "route": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          },
+          "distribution": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "qualifying_lifts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "count",
+          "primary",
+          "message"
+        ]
+      },
+      "Observation": {
+        "type": "object",
+        "required": [
+          "lift_id",
+          "observed_at_utc",
+          "wait_seconds"
+        ],
+        "properties": {
+          "lift_id": {
+            "type": "string"
+          },
+          "observed_at_utc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 7200
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "passive_geofence"
+            ],
+            "default": "passive_geofence"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "queue_wait",
+              "downhill_arrival"
+            ],
+            "default": "queue_wait"
+          },
+          "is_offline_backfill": {
+            "type": "boolean",
+            "default": false
+          },
+          "client_observation_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{8,80}$"
+          }
+        }
+      },
+      "PresenceRequest": {
+        "type": "object",
+        "required": [
+          "visitor_key"
+        ],
+        "properties": {
+          "visitor_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+            "description": "Random anonymous key generated on the device."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "browsing",
+              "in_resort",
+              "in_queue",
+              "riding",
+              "skiing"
+            ],
+            "default": "browsing"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "location",
+              "fallback",
+              "browser"
+            ],
+            "default": "browser"
+          },
+          "resort_id": {
+            "type": "string"
+          },
+          "lift_id": {
+            "type": "string",
+            "description": "Required for in_queue and riding."
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200
+          },
+          "queue_entered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "loaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "motion_state": {
+            "type": "string",
+            "enum": [
+              "moving",
+              "stopped"
+            ]
+          },
+          "motion_source": {
+            "type": "string",
+            "enum": [
+              "barometer",
+              "gps"
+            ]
+          },
+          "motion_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200
+          }
+        }
+      },
+      "ContactRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "message"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "website": {
+            "type": "string",
+            "description": "Honeypot field. Leave empty."
+          }
+        }
+      }
+    }
+  }
+}

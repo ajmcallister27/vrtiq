@@ -1,3 +1,5 @@
+// Small status, motion, terrain, and wait badges shared across lift cards.
+
 import React from 'react';
 import { ArrowUp, Pause } from 'lucide-react';
 import { STATUS_LABELS, statusPillClass, waitBadgeClass, waitTone } from '@/lib/format';

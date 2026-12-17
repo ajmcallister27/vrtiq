@@ -1,3 +1,5 @@
+// Express middleware for bearer-token users and staff permission checks.
+
 import { get } from './lib/db.js';
 import { verifyToken } from './lib/auth.js';
 import { accessCapabilities, safeUser, httpError } from './lib/admin.js';

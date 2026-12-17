@@ -1,3 +1,5 @@
+// Zero-PII sanitizing at the ingest boundary and audit helpers.
+
 import { all, run } from './db.js';
 import { nowIso, uuid } from './util.js';
 

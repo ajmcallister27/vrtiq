@@ -1,0 +1,1863 @@
+#!/usr/bin/env node
+// Content build for vrtIQ.
+//
+// Source files:
+//   content/docs.md          -> landing/docs/index.html + landing/docs/index.md
+//   content/blog/*.md        -> landing/blog/<slug>/index.html + index.md
+//
+// Generated support files:
+//   landing/blog/index.html + index.md
+//   landing/sitemap.xml, robots.txt, feed.xml
+//   landing/llms.txt, llms-full.txt, openapi.json
+//   landing/404.html
+//
+// The script has no dependencies. Run it with `npm run build:content` or as
+// part of `npm run build:landing`. Every function is small and named so the
+// build is easy to follow from top to bottom.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CONTENT_DIR = path.join(ROOT, 'content');
+const BLOG_CONTENT_DIR = path.join(CONTENT_DIR, 'blog');
+const LANDING_DIR = path.join(ROOT, 'landing');
+
+const SITE_ORIGIN = 'https://vrtiq.com';
+const SITE_NAME = 'vrtIQ';
+const SITE_TAGLINE = 'Less waiting. More laps.';
+const AUTHOR_NAME = 'vrtIQ Team';
+const SITE_DESCRIPTION = 'vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, forecasts, snow data, and the best reachable next lift.';
+const DEFAULT_OG_IMAGE = '/assets/og-default.jpg';
+const DEFAULT_OG_WIDTH = 1200;
+const DEFAULT_OG_HEIGHT = 630;
+const SITE_UPDATED_FALLBACK = '2026-12-17';
+
+// ---------------------------------------------------------------------------
+// 1. Small text helpers
+// ---------------------------------------------------------------------------
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeXml(value) {
+  return escapeHtml(value);
+}
+
+function absoluteUrl(pathname) {
+  if (!pathname) return SITE_ORIGIN;
+  if (/^https?:\/\//i.test(pathname)) return pathname;
+  return `${SITE_ORIGIN}${pathname.startsWith('/') ? '' : '/'}${pathname}`;
+}
+
+function formatDate(isoDate, style = 'short') {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return date.toLocaleDateString('en-US', {
+    month: style === 'long' ? 'long' : 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function rssDate(isoDate) {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return new Date().toUTCString();
+  return date.toUTCString();
+}
+
+function plainText(markdown) {
+  return String(markdown || '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/&[a-z]+;/g, ' ')
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-') || 'section';
+}
+
+function wordCount(markdown) {
+  return plainText(markdown).split(/\s+/).filter(Boolean).length;
+}
+
+function readingMinutes(markdown) {
+  return Math.max(1, Math.round(wordCount(markdown) / 220));
+}
+
+// ---------------------------------------------------------------------------
+// 2. Front matter and content loading
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse a Markdown file that starts with a simple `key: value` front matter
+ * block. Lists can be written as `[one, two]`; quoted values are unquoted.
+ */
+function parseFrontMatter(raw, sourceName) {
+  const match = String(raw).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) throw new Error(`Missing front matter in ${sourceName}`);
+  const data = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon === -1) continue;
+    const key = trimmed.slice(0, colon).trim();
+    let value = trimmed.slice(colon + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (value.startsWith('[') && value.endsWith(']')) {
+      data[key] = value.slice(1, -1).split(',').map((item) => item.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+    } else {
+      data[key] = value;
+    }
+  }
+  return { data, body: match[2].trim() };
+}
+
+function loadDocs() {
+  const file = path.join(CONTENT_DIR, 'docs.md');
+  const { data, body } = parseFrontMatter(fs.readFileSync(file, 'utf8'), 'content/docs.md');
+  return {
+    ...data,
+    title: data.title || 'vrtIQ documentation',
+    description: data.description || SITE_DESCRIPTION,
+    updated: data.updated || SITE_UPDATED_FALLBACK,
+    body,
+    wordCount: wordCount(body),
+    minutes: readingMinutes(body),
+  };
+}
+
+function loadPosts() {
+  if (!fs.existsSync(BLOG_CONTENT_DIR)) return [];
+  const posts = fs.readdirSync(BLOG_CONTENT_DIR)
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => {
+      const raw = fs.readFileSync(path.join(BLOG_CONTENT_DIR, name), 'utf8');
+      const { data, body } = parseFrontMatter(raw, `content/blog/${name}`);
+      const slug = data.slug || name.replace(/\.md$/, '');
+      for (const required of ['title', 'description', 'date', 'category']) {
+        if (!data[required]) throw new Error(`Missing "${required}" in content/blog/${name}`);
+      }
+      const tags = Array.isArray(data.tags) ? data.tags : String(data.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+      return {
+        ...data,
+        slug,
+        tags,
+        body,
+        updated: data.updated || data.date,
+        url: `/blog/${slug}/`,
+        cover: data.cover || DEFAULT_OG_IMAGE,
+        coverAlt: data.coverAlt || data.title,
+        coverWidth: Number(data.coverWidth) || DEFAULT_OG_WIDTH,
+        coverHeight: Number(data.coverHeight) || DEFAULT_OG_HEIGHT,
+        wordCount: wordCount(body),
+        minutes: readingMinutes(body),
+      };
+    })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.slug.localeCompare(b.slug));
+  return posts;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Markdown renderer
+// ---------------------------------------------------------------------------
+
+function safeHref(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (/^(https?:\/\/|mailto:|\/(?!\/)|#)/i.test(url)) return url;
+  return '#';
+}
+
+function renderEmphasis(text) {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+}
+
+/**
+ * Render inline Markdown (code spans, links, bold, italic). Code spans and
+ * links are swapped for placeholder tokens first so their contents are never
+ * changed by the emphasis rules.
+ */
+function renderInline(source) {
+  const tokens = [];
+  const stash = (html) => {
+    tokens.push(html);
+    return `\u0000${tokens.length - 1}\u0000`;
+  };
+  const restore = (text) => text.replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)] ?? '');
+
+  let text = escapeHtml(source);
+  text = text.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+  text = text.replace(/\[([^\]]+)\]\(([^\s)]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, label, url, title) => {
+    const href = safeHref(url);
+    if (href === '#') return label;
+    const external = /^https?:\/\//i.test(href) && !href.startsWith(SITE_ORIGIN);
+    const titleAttr = title ? ` title="${title}"` : '';
+    const relAttr = external ? ' rel="noopener"' : '';
+    return stash(`<a href="${escapeHtml(href)}"${titleAttr}${relAttr}>${renderEmphasis(label)}</a>`);
+  });
+  return restore(renderEmphasis(text));
+}
+
+function isTableSeparator(line) {
+  return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+}
+
+function splitTableRow(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
+function startsBlock(lines, index) {
+  const line = lines[index];
+  if (!line || !line.trim()) return true;
+  if (/^```/.test(line)) return true;
+  if (/^#{2,4}\s+/.test(line)) return true;
+  if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) return true;
+  if (/^\s*>\s?/.test(line)) return true;
+  if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) return true;
+  if (line.includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1])) return true;
+  return false;
+}
+
+/**
+ * Render the block Markdown used by the docs and blog. It supports headings,
+ * paragraphs, lists, fenced code, tables, blockquotes, links, and emphasis.
+ * Headings h2 and h3 are collected in `toc` so pages can show "On this page".
+ */
+function renderMarkdown(markdown) {
+  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+  const toc = [];
+  const usedIds = new Map();
+  const out = [];
+  let i = 0;
+
+  const uniqueId = (text) => {
+    const base = slugify(plainText(text));
+    const count = usedIds.get(base) || 0;
+    usedIds.set(base, count + 1);
+    return count === 0 ? base : `${base}-${count + 1}`;
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block.
+    const fence = line.match(/^```([a-zA-Z0-9-]*)\s*$/);
+    if (fence) {
+      const code = [];
+      i += 1;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+        code.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      const langClass = fence[1] ? ` class="language-${escapeHtml(fence[1])}"` : '';
+      out.push(`<pre><code${langClass}>${escapeHtml(code.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    // Headings h2-h4. Only h2 and h3 go in the table of contents.
+    const heading = line.match(/^(#{2,4})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const level = heading[1].length;
+      const rawTitle = heading[2];
+      const id = uniqueId(rawTitle);
+      const label = plainText(rawTitle);
+      if (level <= 3) toc.push({ level, id, label });
+      out.push(`<h${level} id="${id}">${renderInline(rawTitle)}<a class="heading-anchor" href="#${id}" aria-label="Link to ${escapeHtml(label)}">#</a></h${level}>`);
+      i += 1;
+      continue;
+    }
+
+    // Horizontal rule.
+    if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      out.push('<hr />');
+      i += 1;
+      continue;
+    }
+
+    // Table.
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = splitTableRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        rows.push(splitTableRow(lines[i]));
+        i += 1;
+      }
+      const head = headers.map((cell) => `<th scope="col">${renderInline(cell)}</th>`).join('');
+      const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${renderInline(cell)}</td>`).join('')}</tr>`).join('\n');
+      out.push(`<div class="table-scroll" tabindex="0"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`);
+      continue;
+    }
+
+    // Blockquote. Render the inner lines as normal blocks.
+    if (/^\s*>\s?/.test(line)) {
+      const quoted = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoted.push(lines[i].replace(/^\s*>\s?/, ''));
+        i += 1;
+      }
+      out.push(`<blockquote>${renderMarkdown(quoted.join('\n')).html}</blockquote>`);
+      continue;
+    }
+
+    // Unordered or ordered list.
+    const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (unordered || ordered) {
+      const tag = unordered ? 'ul' : 'ol';
+      const pattern = unordered ? /^\s*[-*+]\s+(.+)$/ : /^\s*\d+[.)]\s+(.+)$/;
+      const items = [];
+      while (i < lines.length) {
+        const item = lines[i].match(pattern);
+        if (!item) break;
+        items.push(`<li>${renderInline(item[1].trim())}</li>`);
+        i += 1;
+      }
+      out.push(`<${tag}>${items.join('\n')}</${tag}>`);
+      continue;
+    }
+
+    // Paragraph: join wrapped lines until a blank line or another block.
+    const paragraph = [line.trim()];
+    i += 1;
+    while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) {
+      paragraph.push(lines[i].trim());
+      i += 1;
+    }
+    out.push(`<p>${renderInline(paragraph.join(' '))}</p>`);
+  }
+
+  return { html: out.join('\n'), toc };
+}
+
+function extractFaq(body) {
+  const section = String(body).split(/^## FAQ\s*$/m)[1]?.split(/^## /m)[0] || '';
+  const faq = [];
+  // Questions are h3 headings; each answer runs until the next h3 or the end.
+  const matches = section.matchAll(/^### (.+)\r?\n([\s\S]*?)(?=^### |(?![\s\S]))/gm);
+  for (const match of matches) {
+    const answer = plainText(match[2]);
+    if (answer) faq.push({ question: plainText(match[1]), answer });
+  }
+  return faq;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Shared layout, navigation, and structured data
+// ---------------------------------------------------------------------------
+
+const ORGANIZATION_NODE = {
+  '@type': 'Organization',
+  '@id': `${SITE_ORIGIN}/#organization`,
+  name: SITE_NAME,
+  url: `${SITE_ORIGIN}/`,
+  logo: {
+    '@type': 'ImageObject',
+    url: `${SITE_ORIGIN}/pwa-512x512.png`,
+    width: 512,
+    height: 512,
+  },
+  description: SITE_DESCRIPTION,
+};
+
+const WEBSITE_NODE = {
+  '@type': 'WebSite',
+  '@id': `${SITE_ORIGIN}/#website`,
+  name: SITE_NAME,
+  url: `${SITE_ORIGIN}/`,
+  description: SITE_DESCRIPTION,
+  inLanguage: 'en',
+  publisher: { '@id': `${SITE_ORIGIN}/#organization` },
+};
+
+function softwareApplicationNode() {
+  return {
+    '@type': 'WebApplication',
+    '@id': `${SITE_ORIGIN}/#app`,
+    name: 'vrtIQ — Lift Wait Times',
+    url: `${SITE_ORIGIN}/app/`,
+    description: 'Live lift wait times, arrival forecasts, snow reports, and reachable next-lift suggestions for skiers and snowboarders.',
+    applicationCategory: 'SportsApplication',
+    applicationSubCategory: 'Ski resort conditions',
+    operatingSystem: 'Web, iOS, Android',
+    browserRequirements: 'Requires JavaScript. Works as an installable PWA.',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    featureList: [
+      'Live lift wait times',
+      'Predicted arrival waits',
+      'Snow and weather context',
+      'Reachable next-lift routing',
+      'Offline saved board',
+      'Hands-free voice cues with offline neural voices',
+      'Dark mode and battery saver',
+    ],
+    publisher: { '@id': `${SITE_ORIGIN}/#organization` },
+  };
+}
+
+function breadcrumbNode(items, pageUrl) {
+  return {
+    '@type': 'BreadcrumbList',
+    '@id': `${pageUrl}#breadcrumb`,
+    itemListElement: items.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.name,
+      ...(item.path ? { item: absoluteUrl(item.path) } : {}),
+    })),
+  };
+}
+
+function serializeJsonLd(nodes) {
+  const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes });
+  return json.replace(/</g, '\\u003c');
+}
+
+function renderBreadcrumbs(items, testId = 'breadcrumbs') {
+  const parts = items.map((item, index) => {
+    const isLast = index === items.length - 1;
+    const label = isLast
+      ? `<span aria-current="page">${escapeHtml(item.name)}</span>`
+      : `<a href="${escapeHtml(item.path)}">${escapeHtml(item.name)}</a>`;
+    return `${label}${isLast ? '' : '<span class="crumb-sep" aria-hidden="true">/</span>'}`;
+  });
+  return `<nav class="breadcrumbs" aria-label="Breadcrumb" data-testid="${testId}">${parts.join('')}</nav>`;
+}
+
+function renderHead({
+  seoTitle,
+  description,
+  canonicalPath,
+  markdownPath = '',
+  ogType = 'website',
+  ogImage = DEFAULT_OG_IMAGE,
+  ogImageWidth = DEFAULT_OG_WIDTH,
+  ogImageHeight = DEFAULT_OG_HEIGHT,
+  ogImageAlt = 'vrtIQ — live lift wait times and snow reports',
+  noindex = false,
+  publishedTime = '',
+  modifiedTime = '',
+  section = '',
+  tags = [],
+  jsonLd = [],
+  extraHead = '',
+}) {
+  const canonical = canonicalPath ? absoluteUrl(canonicalPath) : '';
+  const imageUrl = absoluteUrl(ogImage);
+  const robots = noindex
+    ? 'noindex, follow'
+    : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+  const articleMeta = ogType === 'article'
+    ? [
+        publishedTime ? `<meta property="article:published_time" content="${escapeHtml(publishedTime)}" />` : '',
+        modifiedTime ? `<meta property="article:modified_time" content="${escapeHtml(modifiedTime)}" />` : '',
+        section ? `<meta property="article:section" content="${escapeHtml(section)}" />` : '',
+        ...tags.map((tag) => `<meta property="article:tag" content="${escapeHtml(tag)}" />`),
+        `<meta name="author" content="${escapeHtml(AUTHOR_NAME)}" />`,
+      ].filter(Boolean).join('\n    ')
+    : '';
+  return `    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>${escapeHtml(seoTitle)}</title>
+    <meta name="description" content="${escapeHtml(description)}" />
+    <meta name="robots" content="${robots}" />
+    ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}" />` : ''}
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="color-scheme" content="light" />
+    <meta property="og:type" content="${escapeHtml(ogType)}" />
+    <meta property="og:site_name" content="${SITE_NAME}" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="${escapeHtml(seoTitle)}" />
+    <meta property="og:description" content="${escapeHtml(description)}" />
+    ${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}" />` : ''}
+    <meta property="og:image" content="${escapeHtml(imageUrl)}" />
+    <meta property="og:image:width" content="${ogImageWidth}" />
+    <meta property="og:image:height" content="${ogImageHeight}" />
+    <meta property="og:image:alt" content="${escapeHtml(ogImageAlt)}" />
+    ${articleMeta}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapeHtml(seoTitle)}" />
+    <meta name="twitter:description" content="${escapeHtml(description)}" />
+    <meta name="twitter:image" content="${escapeHtml(imageUrl)}" />
+    <meta name="twitter:image:alt" content="${escapeHtml(ogImageAlt)}" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/inter-latin-var.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/space-grotesk-latin-var.woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/content.css" />
+    <link rel="alternate" type="application/rss+xml" title="vrtIQ Field Notes" href="${SITE_ORIGIN}/feed.xml" />
+    ${markdownPath ? `<link rel="alternate" type="text/markdown" href="${escapeHtml(absoluteUrl(markdownPath))}" title="Markdown version" />` : ''}
+    ${jsonLd.length ? `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>` : ''}
+    ${extraHead}`;
+}
+
+function renderFooter() {
+  return `    <footer class="site-footer">
+      <div class="container footer-wrap">
+        <div class="footer-brand">
+          <a class="brand brand-dark" href="/" aria-label="vrtIQ home">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span>vrtIQ</span>
+          </a>
+          <p>${SITE_TAGLINE}</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="/app/">Open the app</a>
+          <a href="/docs/">Docs</a>
+          <a href="/blog/">Blog</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/app/admin">Mountain staff</a>
+          <a href="/contact.html">Contact</a>
+        </nav>
+        <p class="footer-copy">© 2026 vrtIQ</p>
+      </div>
+    </footer>`;
+}
+
+function renderHeader() {
+  return `    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="/" aria-label="vrtIQ home">
+          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <span>vrtIQ</span>
+        </a>
+        <nav class="content-nav" aria-label="Site">
+          <a href="/">Home</a>
+          <a href="/docs/">Docs</a>
+          <a class="btn btn-small btn-primary" href="/app/">Open the app</a>
+        </nav>
+      </div>
+    </header>`;
+}
+
+function pageShell({ head, bodyTestId, body }) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+${head}
+  </head>
+  <body data-testid="${escapeHtml(bodyTestId)}">
+    <a class="skip-link" href="#main">Skip to content</a>
+${renderHeader()}
+${body}
+${renderFooter()}
+  </body>
+</html>
+`;
+}
+
+// ---------------------------------------------------------------------------
+// 5. Blog cards, blog index, and blog posts
+// ---------------------------------------------------------------------------
+
+function renderPostMeta(post) {
+  return `<p class="post-meta">
+      <span class="post-category">${escapeHtml(post.category)}</span>
+      <span aria-hidden="true">·</span>
+      <time datetime="${escapeHtml(post.date)}">${escapeHtml(formatDate(post.date))}</time>
+      <span aria-hidden="true">·</span>
+      <span>${post.minutes} min read</span>
+    </p>`;
+}
+
+function renderFeaturedCard(post) {
+  return `<article class="featured-post" data-testid="blog-featured-post">
+      <a class="featured-post-cover" href="${post.url}" tabindex="-1" aria-hidden="true">
+        <img src="${escapeHtml(post.cover)}" alt="" width="${post.coverWidth}" height="${post.coverHeight}" fetchpriority="high" decoding="async" />
+      </a>
+      <div class="featured-post-body">
+        ${renderPostMeta(post)}
+        <h2><a href="${post.url}">${escapeHtml(post.title)}</a></h2>
+        <p class="featured-post-dek">${escapeHtml(post.description)}</p>
+        <a class="post-card-link" href="${post.url}" aria-label="Read ${escapeHtml(post.title)}">Read the note <span aria-hidden="true">→</span></a>
+      </div>
+    </article>`;
+}
+
+function renderPostCard(post, headingLevel = 'h3') {
+  return `<article class="post-card" data-testid="blog-post-card">
+      <a class="post-card-cover" href="${post.url}" tabindex="-1" aria-hidden="true">
+        <img src="${escapeHtml(post.cover)}" alt="" width="${post.coverWidth}" height="${post.coverHeight}" loading="lazy" decoding="async" />
+      </a>
+      <div class="post-card-body">
+        ${renderPostMeta(post)}
+        <${headingLevel} class="post-card-title"><a href="${post.url}">${escapeHtml(post.title)}</a></${headingLevel}>
+        <p>${escapeHtml(post.description)}</p>
+        <a class="post-card-link" href="${post.url}" aria-label="Read ${escapeHtml(post.title)}">Read the note <span aria-hidden="true">→</span></a>
+      </div>
+    </article>`;
+}
+
+function renderBlogIndexMarkdown(posts, latestDate) {
+  const lines = [
+    '# Field notes from vrtIQ',
+    '',
+    '> Practical writing about lift lines, snow, cold hands, and the quiet engineering behind a good ski day.',
+    '',
+    `Canonical: ${SITE_ORIGIN}/blog/`,
+    `Updated: ${formatDate(latestDate, 'long')}`,
+    '',
+  ];
+  for (const post of posts) {
+    lines.push(`## ${post.title}`, '', `${formatDate(post.date, 'long')} · ${post.category} · ${post.minutes} min read`, '', post.description, '', `Read: ${SITE_ORIGIN}${post.url}`, `Markdown: ${SITE_ORIGIN}${post.url}index.md`, '');
+  }
+  return `${lines.join('\n').trim()}\n`;
+}
+
+function buildBlogIndex(posts) {
+  const latestDate = posts[0]?.updated || SITE_UPDATED_FALLBACK;
+  const pageUrl = `${SITE_ORIGIN}/blog/`;
+  const seoTitle = 'Field notes — practical writing about ski days | vrtIQ';
+  const description = 'Practical notes from vrtIQ about lift lines, snow, cold-weather days with no signal, chairlift sensors, and reading mountain data without being fooled.';
+  const [featured, ...rest] = posts;
+  const markdown = renderBlogIndexMarkdown(posts, latestDate);
+
+  const jsonLd = [
+    ORGANIZATION_NODE,
+    WEBSITE_NODE,
+    {
+      '@type': 'CollectionPage',
+      '@id': `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: 'Field notes from vrtIQ',
+      description,
+      isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
+      about: { '@id': `${SITE_ORIGIN}/#app` },
+      inLanguage: 'en',
+      dateModified: latestDate,
+      breadcrumb: { '@id': `${pageUrl}#breadcrumb` },
+    },
+    {
+      '@type': 'Blog',
+      '@id': `${pageUrl}#blog`,
+      name: 'vrtIQ Field Notes',
+      description,
+      url: pageUrl,
+      publisher: { '@id': `${SITE_ORIGIN}/#organization` },
+      blogPost: posts.map((post) => ({
+        '@type': 'BlogPosting',
+        '@id': `${SITE_ORIGIN}${post.url}#article`,
+        headline: post.title,
+        url: `${SITE_ORIGIN}${post.url}`,
+        datePublished: post.date,
+        dateModified: post.updated,
+      })),
+    },
+    breadcrumbNode([
+      { name: 'Home', path: '/' },
+      { name: 'Field notes', path: '/blog/' },
+    ], pageUrl),
+  ];
+
+  const head = renderHead({
+    seoTitle,
+    description,
+    canonicalPath: '/blog/',
+    markdownPath: '/blog/index.md',
+    ogImage: featured?.cover || DEFAULT_OG_IMAGE,
+    ogImageWidth: featured?.coverWidth || DEFAULT_OG_WIDTH,
+    ogImageHeight: featured?.coverHeight || DEFAULT_OG_HEIGHT,
+    ogImageAlt: featured?.coverAlt || 'vrtIQ Field Notes',
+    modifiedTime: latestDate,
+    jsonLd,
+  });
+
+  const body = `    <main id="main">
+      <section class="journal-hero">
+        <div class="container">
+          ${renderBreadcrumbs([{ name: 'Home', path: '/' }, { name: 'Field notes' }])}
+          <p class="eyebrow">Field notes</p>
+          <h1>Notes from the mountain.</h1>
+          <p class="journal-lede">Practical writing about lift lines, snow, cold hands, and the quiet engineering behind a good ski day. No hype, no hard sell, and nothing that wastes your time in line.</p>
+          <p class="journal-count">${posts.length} article${posts.length === 1 ? '' : 's'} · Updated <time datetime="${escapeHtml(latestDate)}">${escapeHtml(formatDate(latestDate, 'long'))}</time></p>
+        </div>
+      </section>
+
+      <section class="journal-list" aria-label="Articles">
+        <div class="container">
+          ${featured ? renderFeaturedCard(featured) : '<p class="journal-empty">The first field notes are on their way.</p>'}
+          ${rest.length ? `<div class="post-grid">\n${rest.map((post) => renderPostCard(post)).join('\n')}\n</div>` : ''}
+          <div class="journal-foot">
+            <p>New notes are published every week or so. Follow along with the <a href="/feed.xml">RSS feed</a>.</p>
+            <a class="btn btn-dark" href="/app/">Open the live board</a>
+          </div>
+        </div>
+      </section>
+    </main>`;
+
+  const html = pageShell({ head, bodyTestId: 'blog-page', body });
+  return { html, markdown, head };
+}
+
+function buildBlogPost(post, allPosts) {
+  const pageUrl = `${SITE_ORIGIN}${post.url}`;
+  const imageUrl = absoluteUrl(post.cover);
+  const seoTitle = `${post.title} | vrtIQ Field Notes`;
+  const rendered = renderMarkdown(post.body);
+  const related = allPosts.filter((item) => item.slug !== post.slug).slice(0, 3);
+  const keywords = [post.category, ...post.tags].join(', ');
+
+  const articleNode = {
+    '@type': 'BlogPosting',
+    '@id': `${pageUrl}#article`,
+    headline: post.title,
+    description: post.description,
+    image: {
+      '@type': 'ImageObject',
+      url: imageUrl,
+      width: post.coverWidth,
+      height: post.coverHeight,
+    },
+    datePublished: post.date,
+    dateModified: post.updated,
+    author: { '@type': 'Organization', name: AUTHOR_NAME, url: `${SITE_ORIGIN}/` },
+    publisher: { '@id': `${SITE_ORIGIN}/#organization` },
+    mainEntityOfPage: { '@id': `${pageUrl}#webpage` },
+    url: pageUrl,
+    articleSection: post.category,
+    keywords,
+    wordCount: post.wordCount,
+    timeRequired: `PT${post.minutes}M`,
+    inLanguage: 'en',
+    isAccessibleForFree: true,
+  };
+
+  const jsonLd = [
+    ORGANIZATION_NODE,
+    WEBSITE_NODE,
+    {
+      '@type': 'WebPage',
+      '@id': `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: post.title,
+      description: post.description,
+      isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
+      primaryImageOfPage: imageUrl,
+      datePublished: post.date,
+      dateModified: post.updated,
+      inLanguage: 'en',
+      breadcrumb: { '@id': `${pageUrl}#breadcrumb` },
+    },
+    articleNode,
+    breadcrumbNode([
+      { name: 'Home', path: '/' },
+      { name: 'Field notes', path: '/blog/' },
+      { name: post.title, path: post.url },
+    ], pageUrl),
+  ];
+
+  const head = renderHead({
+    seoTitle,
+    description: post.description,
+    canonicalPath: post.url,
+    markdownPath: `${post.url}index.md`,
+    ogType: 'article',
+    ogImage: post.cover,
+    ogImageWidth: post.coverWidth,
+    ogImageHeight: post.coverHeight,
+    ogImageAlt: post.coverAlt,
+    publishedTime: post.date,
+    modifiedTime: post.updated,
+    section: post.category,
+    tags: post.tags,
+    jsonLd,
+  });
+
+  const markdownLines = [
+    `# ${post.title}`,
+    '',
+    `> ${post.description}`,
+    '',
+    `Canonical: ${pageUrl}`,
+    `Published: ${formatDate(post.date, 'long')} · Updated: ${formatDate(post.updated, 'long')}`,
+    `Author: ${AUTHOR_NAME} · Category: ${post.category} · ${post.minutes} min read`,
+    '',
+    post.body,
+    '',
+  ];
+
+  const tocHtml = rendered.toc.length > 0
+    ? `<details class="post-toc-mobile">
+          <summary>In this note</summary>
+          <ol>${rendered.toc.filter((item) => item.level === 2).map((item) => `<li><a href="#${item.id}">${escapeHtml(item.label)}</a></li>`).join('')}</ol>
+        </details>`
+    : '';
+
+  const body = `    <main id="main" class="journal-post">
+      <article itemscope itemtype="https://schema.org/BlogPosting">
+        <header class="container post-header">
+          ${renderBreadcrumbs([{ name: 'Home', path: '/' }, { name: 'Field notes', path: '/blog/' }, { name: post.title }])}
+          ${renderPostMeta(post)}
+          <h1 itemprop="headline">${escapeHtml(post.title)}</h1>
+          <p class="post-dek" itemprop="description">${escapeHtml(post.description)}</p>
+          <p class="post-byline">By <span itemprop="author">${AUTHOR_NAME}</span> · Published <time datetime="${escapeHtml(post.date)}" itemprop="datePublished">${escapeHtml(formatDate(post.date, 'long'))}</time>${post.updated !== post.date ? ` · Updated <time datetime="${escapeHtml(post.updated)}" itemprop="dateModified">${escapeHtml(formatDate(post.updated, 'long'))}</time>` : ''}</p>
+          ${tocHtml}
+        </header>
+        <figure class="container post-cover">
+          <img src="${escapeHtml(post.cover)}" alt="${escapeHtml(post.coverAlt)}" width="${post.coverWidth}" height="${post.coverHeight}" fetchpriority="high" decoding="async" itemprop="image" />
+        </figure>
+        <div class="container">
+          <div class="post-body" itemprop="articleBody">
+${rendered.html}
+          </div>
+          <footer class="post-footer">
+            <div class="author-note">
+              <img src="/favicon.svg" alt="" width="36" height="36" />
+              <p><strong>Written by the vrtIQ team.</strong> We build a free lift-wait app for skiers and snowboarders. Field notes are about the mountain first: what we learn, what we get wrong, and what is worth knowing before the next run.</p>
+            </div>
+            ${related.length ? `<section class="related-posts" aria-labelledby="related-title">
+              <div class="related-head">
+                <h2 id="related-title">More field notes</h2>
+                <a class="text-link" href="/blog/">All articles <span aria-hidden="true">→</span></a>
+              </div>
+              <div class="post-grid post-grid-compact">
+${related.map((item) => renderPostCard(item, 'h3')).join('\n')}
+              </div>
+            </section>` : ''}
+          </footer>
+        </div>
+      </article>
+    </main>`;
+
+  const html = pageShell({ head, bodyTestId: 'blog-post-page', body });
+  return { html, markdown: `${markdownLines.join('\n')}\n`, head };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Documentation page
+// ---------------------------------------------------------------------------
+
+function renderTocList(toc) {
+  return toc.map((item) => `<li class="toc-level-${item.level}"><a href="#${item.id}">${escapeHtml(item.label)}</a></li>`).join('\n');
+}
+
+function buildDocsPage(docs) {
+  const pageUrl = `${SITE_ORIGIN}/docs/`;
+  const seoTitle = 'vrtIQ documentation — app guide and public API | vrtIQ';
+  const rendered = renderMarkdown(docs.body);
+  const faq = extractFaq(docs.body);
+  const topToc = rendered.toc.filter((item) => item.level === 2);
+
+  const jsonLd = [
+    ORGANIZATION_NODE,
+    WEBSITE_NODE,
+    {
+      '@type': 'WebPage',
+      '@id': `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: docs.title,
+      description: docs.description,
+      isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
+      about: { '@id': `${SITE_ORIGIN}/#app` },
+      dateModified: docs.updated,
+      inLanguage: 'en',
+      breadcrumb: { '@id': `${pageUrl}#breadcrumb` },
+    },
+    {
+      '@type': 'TechArticle',
+      '@id': `${pageUrl}#article`,
+      headline: docs.title,
+      description: docs.description,
+      url: pageUrl,
+      mainEntityOfPage: { '@id': `${pageUrl}#webpage` },
+      dateModified: docs.updated,
+      author: { '@type': 'Organization', name: AUTHOR_NAME, url: `${SITE_ORIGIN}/` },
+      publisher: { '@id': `${SITE_ORIGIN}/#organization` },
+      about: { '@id': `${SITE_ORIGIN}/#app` },
+      proficiencyLevel: 'Beginner',
+      audience: [
+        { '@type': 'Audience', audienceType: 'Skiers and snowboarders using vrtIQ' },
+        { '@type': 'Audience', audienceType: 'Mountain staff' },
+        { '@type': 'Audience', audienceType: 'Developers and AI agents' },
+      ],
+      wordCount: docs.wordCount,
+      inLanguage: 'en',
+      isAccessibleForFree: true,
+    },
+    breadcrumbNode([
+      { name: 'Home', path: '/' },
+      { name: 'Docs', path: '/docs/' },
+    ], pageUrl),
+  ];
+
+  if (faq.length > 0) {
+    jsonLd.push({
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faq.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: { '@type': 'Answer', text: item.answer },
+      })),
+    });
+  }
+
+  const head = renderHead({
+    seoTitle,
+    description: docs.description,
+    canonicalPath: '/docs/',
+    markdownPath: '/docs/index.md',
+    modifiedTime: docs.updated,
+    jsonLd,
+  });
+
+  const body = `    <main id="main">
+      <header class="doc-header">
+        <div class="container">
+          ${renderBreadcrumbs([{ name: 'Home', path: '/' }, { name: 'Docs' }])}
+          <p class="eyebrow">Documentation</p>
+          <h1>${escapeHtml(docs.title)}</h1>
+          <p class="doc-lede">${escapeHtml(docs.description)}</p>
+          <p class="doc-meta">
+            Updated <time datetime="${escapeHtml(docs.updated)}">${escapeHtml(formatDate(docs.updated, 'long'))}</time>
+            <span aria-hidden="true">·</span> ${docs.minutes} min read
+            <span aria-hidden="true">·</span> <a href="/docs/index.md">Markdown version</a>
+            <span aria-hidden="true">·</span> <a href="/openapi.json">OpenAPI spec</a>
+          </p>
+        </div>
+      </header>
+
+      <div class="container doc-layout">
+        <aside class="doc-sidebar">
+          <nav class="doc-toc" aria-label="On this page">
+            <p class="doc-toc-title">On this page</p>
+            <ol>
+${renderTocList(rendered.toc)}
+            </ol>
+          </nav>
+          <div class="doc-agent-box">
+            <strong>For agents and developers</strong>
+            <p>Read this page as Markdown, fetch the API spec, or use the site map for AI tools.</p>
+            <a href="/docs/index.md">docs/index.md</a>
+            <a href="/openapi.json">openapi.json</a>
+            <a href="/llms.txt">llms.txt</a>
+          </div>
+        </aside>
+
+        <div class="doc-main">
+          <details class="doc-toc-mobile">
+            <summary>On this page</summary>
+            <ol>
+${renderTocList(topToc)}
+            </ol>
+          </details>
+          <article class="doc-body">
+${rendered.html}
+          </article>
+        </div>
+      </div>
+    </main>`;
+
+  const markdown = [
+    `# ${docs.title}`,
+    '',
+    `> ${docs.description}`,
+    '',
+    `Canonical: ${pageUrl}`,
+    `Updated: ${formatDate(docs.updated, 'long')}`,
+    `OpenAPI: ${SITE_ORIGIN}/openapi.json`,
+    '',
+    docs.body,
+    '',
+  ].join('\n');
+
+  const html = pageShell({ head, bodyTestId: 'docs-page', body });
+  return { html, markdown };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Landing page blog teaser
+// ---------------------------------------------------------------------------
+
+function renderLandingTeaser(posts) {
+  const picks = posts.slice(0, 3);
+  const cards = picks.map((post) => `        <article class="journal-teaser-card" data-testid="landing-blog-card">
+          <a class="journal-teaser-cover" href="${post.url}" tabindex="-1" aria-hidden="true">
+            <img src="${escapeHtml(post.cover)}" alt="" width="${post.coverWidth}" height="${post.coverHeight}" loading="lazy" decoding="async" />
+          </a>
+          <div class="journal-teaser-body">
+            <p class="journal-teaser-meta"><span>${escapeHtml(post.category)}</span><span aria-hidden="true">·</span><time datetime="${escapeHtml(post.date)}">${escapeHtml(formatDate(post.date))}</time><span aria-hidden="true">·</span><span>${post.minutes} min read</span></p>
+            <h3><a href="${post.url}">${escapeHtml(post.title)}</a></h3>
+            <p>${escapeHtml(post.description)}</p>
+            <span class="journal-teaser-more" aria-hidden="true">Read the note <span aria-hidden="true">→</span></span>
+          </div>
+        </article>`).join('\n');
+
+  return `<!-- journal:start -->
+      <section class="journal-band section" id="journal" aria-labelledby="journal-title" data-testid="landing-blog-teaser">
+        <div class="container">
+          <div class="journal-band-head">
+            <div>
+              <p class="eyebrow">Field notes</p>
+              <h2 id="journal-title">Good reading for the lift line.</h2>
+            </div>
+            <div class="journal-band-copy">
+              <p>Practical notes on lift lines, snow, cold hands, and the days when the bars drop. Written by the people who build vrtIQ, without the sales pitch.</p>
+              <a class="text-link" href="/blog/">Browse all field notes <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+          <div class="journal-teaser-grid">
+${cards}
+          </div>
+        </div>
+      </section>
+      <!-- journal:end -->`;
+}
+
+function updateLandingTeaser(posts) {
+  const file = path.join(LANDING_DIR, 'index.html');
+  if (!fs.existsSync(file)) return false;
+  const html = fs.readFileSync(file, 'utf8');
+  if (!/<!-- journal:start -->[\s\S]*?<!-- journal:end -->/.test(html)) {
+    console.warn('Landing teaser markers not found; skipped landing blog section.');
+    return false;
+  }
+  const next = html.replace(/<!-- journal:start -->[\s\S]*?<!-- journal:end -->/, renderLandingTeaser(posts));
+  fs.writeFileSync(file, next);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Sitemap, robots.txt, RSS feed, llms.txt, and the 404 page
+// ---------------------------------------------------------------------------
+
+function sitemapEntry(pathname, lastmod, changefreq, priority) {
+  return `  <url>
+    <loc>${escapeXml(absoluteUrl(pathname))}</loc>
+    <lastmod>${escapeXml(lastmod)}</lastmod>
+    <changefreq>${changefreq}</changefreq>
+    <priority>${priority}</priority>
+  </url>`;
+}
+
+function buildSitemap(posts, docs, siteUpdated) {
+  const latestPost = posts[0]?.updated || siteUpdated;
+  const entries = [
+    sitemapEntry('/', siteUpdated, 'weekly', '1.0'),
+    sitemapEntry('/app/', siteUpdated, 'weekly', '0.9'),
+    sitemapEntry('/docs/', docs.updated, 'weekly', '0.8'),
+    sitemapEntry('/blog/', latestPost, 'weekly', '0.8'),
+    ...posts.map((post) => sitemapEntry(post.url, post.updated, 'monthly', '0.7')),
+    sitemapEntry('/privacy.html', siteUpdated, 'yearly', '0.3'),
+    sitemapEntry('/contact.html', siteUpdated, 'yearly', '0.3'),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${entries.join('\n')}
+</urlset>
+`;
+}
+
+function buildRobots() {
+  const aiBots = [
+    'GPTBot',
+    'OAI-SearchBot',
+    'ChatGPT-User',
+    'ClaudeBot',
+    'Claude-SearchBot',
+    'PerplexityBot',
+    'Google-Extended',
+    'Applebot-Extended',
+    'CCBot',
+  ];
+  const groups = [
+    '# vrtIQ robots.txt',
+    '# Public pages, field notes, docs, and the public API are open to crawlers.',
+    '# Staff and sign-in screens are closed to indexing in each page head as well.',
+    '',
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /app/admin',
+    'Disallow: /app/login',
+    'Disallow: /app/glance',
+    '',
+    '# AI search and assistant crawlers are welcome on public content.',
+    ...aiBots.flatMap((bot) => [
+      `User-agent: ${bot}`,
+      'Allow: /',
+      'Disallow: /app/admin',
+      'Disallow: /app/login',
+      '',
+    ]),
+    `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+    `# Guide for AI tools: ${SITE_ORIGIN}/llms.txt`,
+    '',
+  ];
+  return groups.join('\n');
+}
+
+function buildFeed(posts) {
+  const latestDate = posts[0]?.updated || SITE_UPDATED_FALLBACK;
+  const items = posts.map((post) => `    <item>
+      <title>${escapeXml(post.title)}</title>
+      <link>${escapeXml(absoluteUrl(post.url))}</link>
+      <guid isPermaLink="true">${escapeXml(absoluteUrl(post.url))}</guid>
+      <pubDate>${escapeXml(rssDate(post.date))}</pubDate>
+      <dc:creator>${escapeXml(AUTHOR_NAME)}</dc:creator>
+      <category>${escapeXml(post.category)}</category>
+      <description>${escapeXml(post.description)}</description>
+    </item>`).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>vrtIQ Field Notes</title>
+    <link>${SITE_ORIGIN}/blog/</link>
+    <atom:link href="${SITE_ORIGIN}/feed.xml" rel="self" type="application/rss+xml" />
+    <description>Practical writing about lift lines, snow, cold hands, and the quiet engineering behind a good ski day.</description>
+    <language>en-us</language>
+    <lastBuildDate>${escapeXml(rssDate(latestDate))}</lastBuildDate>
+    <image>
+      <url>${SITE_ORIGIN}/pwa-192x192.png</url>
+      <title>vrtIQ Field Notes</title>
+      <link>${SITE_ORIGIN}/blog/</link>
+    </image>
+${items}
+  </channel>
+</rss>
+`;
+}
+
+function buildLlmsTxt(posts, docs) {
+  const lines = [
+    '# vrtIQ',
+    '',
+    `> ${SITE_DESCRIPTION}`,
+    '',
+    'Key facts:',
+    '- Free for riders. No account, no ads, and no third-party ad trackers in the public app.',
+    '- Available as an installable web app at https://vrtiq.com/app/ and as native Android and iPhone shells.',
+    '- Shows live waits, arrival forecasts, snow, lift status, and reachable next-lift routing by goal (balanced, most vert, blue runs, shortest lines).',
+    '- Raw GPS coordinates, GPS trails, barometer readings, and altitude readings stay on the phone.',
+    '- Offline mode uses a saved board snapshot and shows when it was saved. Neural voice cues work offline after the voice files are downloaded.',
+    '',
+    '## Start here',
+    `- [Documentation](${SITE_ORIGIN}/docs/): how vrtIQ works, how to read the numbers, privacy, admin roles, and the public API.`,
+    `- [Markdown documentation](${SITE_ORIGIN}/docs/index.md): the same guide as clean Markdown for tools and agents.`,
+    `- [Public API (OpenAPI 3.1)](${SITE_ORIGIN}/openapi.json): machine-readable spec for the public endpoints.`,
+    `- [Open the app](${SITE_ORIGIN}/app/): live lift board and at-a-glance home.`,
+    `- [Try the device lab](${SITE_ORIGIN}/#try): run the real app in iPhone and Android phone frames in a browser.`,
+    '',
+    '## Field notes (blog)',
+    `- [All field notes](${SITE_ORIGIN}/blog/): practical articles about lift lines, snow, offline ski days, chairlift sensors, and reading wait data. [Markdown index](${SITE_ORIGIN}/blog/index.md) · [RSS](${SITE_ORIGIN}/feed.xml)`,
+    ...posts.map((post) => `- [${post.title}](${SITE_ORIGIN}${post.url}): ${post.description} [Markdown](${SITE_ORIGIN}${post.url}index.md)`),
+    '',
+    '## Reference',
+    `- [Privacy policy](${SITE_ORIGIN}/privacy.html): what stays on the phone and what reaches the server.`,
+    `- [Contact](${SITE_ORIGIN}/contact.html): bug reports and mountain requests.`,
+    `- [Sitemap](${SITE_ORIGIN}/sitemap.xml)`,
+    docs.updated ? `- Documentation last updated: ${docs.updated}` : '',
+    '',
+    '## Optional',
+    `- [Full text for language models](${SITE_ORIGIN}/llms-full.txt): documentation and every field note in one Markdown file.`,
+    '',
+  ];
+  return lines.filter((line) => line !== null).join('\n');
+}
+
+function buildLlmsFullTxt(posts, docs) {
+  const parts = [
+    `# vrtIQ — full reference for language models`,
+    '',
+    `Canonical: ${SITE_ORIGIN}/`,
+    `Documentation: ${SITE_ORIGIN}/docs/`,
+    `OpenAPI: ${SITE_ORIGIN}/openapi.json`,
+    `Updated: ${docs.updated}`,
+    '',
+    '---',
+    '',
+    `# ${docs.title}`,
+    '',
+    `> ${docs.description}`,
+    '',
+    docs.body,
+    '',
+    '---',
+    '',
+    '# Field notes',
+    '',
+  ];
+  for (const post of posts) {
+    parts.push(
+      `## ${post.title}`,
+      '',
+      `URL: ${SITE_ORIGIN}${post.url}`,
+      `Published: ${post.date} · Updated: ${post.updated} · Category: ${post.category}`,
+      '',
+      `> ${post.description}`,
+      '',
+      post.body,
+      '',
+    );
+  }
+  parts.push('---', '', `End of vrtIQ reference. Privacy: ${SITE_ORIGIN}/privacy.html`, '');
+  return parts.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// 9. 404 page
+// ---------------------------------------------------------------------------
+
+function buildNotFoundPage() {
+  const head = renderHead({
+    seoTitle: 'Page not found | vrtIQ',
+    description: 'The page you asked for does not exist. Go back to vrtIQ, open the live lift board, or read the documentation.',
+    canonicalPath: '',
+    noindex: true,
+  });
+  const redirectScript = `    <script>
+      // Old app bookmarks from when vrtIQ lived at the site root still redirect.
+      (function () {
+        var p = window.location.pathname;
+        var old = ['/admin', '/glance', '/login', '/lifts', '/privacy'];
+        for (var i = 0; i < old.length; i += 1) {
+          if (p === old[i] || p.indexOf(old[i] + '/') === 0) {
+            window.location.replace('/app' + p + window.location.search + window.location.hash);
+            return;
+          }
+        }
+        if (p === '/app' || p.indexOf('/app/') === 0) {
+          window.location.replace('/app/' + window.location.search + window.location.hash);
+        }
+      })();
+    </script>`;
+  const body = `    <main id="main" class="error-page">
+      <div class="container error-wrap">
+        <p class="eyebrow">404</p>
+        <h1>This trail does not exist.</h1>
+        <p>The page may have moved, or the link has a small typo. Pick a marked route below.</p>
+        <div class="error-actions">
+          <a class="btn btn-primary" href="/">Back to vrtIQ</a>
+          <a class="btn btn-outline-dark" href="/app/">Open the app</a>
+          <a class="btn btn-outline-dark" href="/docs/">Read the docs</a>
+        </div>
+      </div>
+    </main>`;
+  return pageShell({
+    head: `${head}\n${redirectScript}`,
+    bodyTestId: 'not-found-page',
+    body,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 10. OpenAPI 3.1 description of the public API
+// ---------------------------------------------------------------------------
+
+function buildOpenApi() {
+  const json = (schema) => ({ 'application/json': { schema } });
+  const errorResponse = (description) => ({
+    description,
+    content: json({ $ref: '#/components/schemas/Error' }),
+  });
+  const ok = (description, schema) => ({
+    description,
+    content: json(schema),
+  });
+
+  const spec = {
+    openapi: '3.1.0',
+    info: {
+      title: 'vrtIQ Public API',
+      version: '2.0.0',
+      summary: 'Public lift wait, snow, routing, and tracking-zone data for vrtIQ.',
+      description: 'Read-only board and resort data, plus anonymous write routes for wait observations, presence, routing recommendations, contact messages, and signed RFID throughput. No API key is needed for public routes. Raw location and sensor readings are never accepted or stored.',
+      contact: { name: 'vrtIQ team', url: `${SITE_ORIGIN}/contact.html` },
+    },
+    servers: [
+      { url: 'https://vrtiq.onrender.com', description: 'Production API and app origin' },
+    ],
+    tags: [
+      { name: 'Board', description: 'Resorts, lift waits, forecasts, and snow.' },
+      { name: 'Routing', description: 'Reachable next-lift recommendations.' },
+      { name: 'Reporting', description: 'Anonymous observations, presence, and signed RFID throughput.' },
+      { name: 'Tracking', description: 'Resort perimeters and lift-zone geofences.' },
+      { name: 'Contact', description: 'Contact form.' },
+      { name: 'Health', description: 'Service readiness.' },
+    ],
+    paths: {
+      '/api/v1/resorts': {
+        get: {
+          tags: ['Board'],
+          operationId: 'listResorts',
+          summary: 'List active mountains with current summary and snow',
+          responses: {
+            200: {
+              description: 'Active resorts and generation time.',
+              content: json({
+                type: 'object',
+                properties: {
+                  resorts: { type: 'array', items: { $ref: '#/components/schemas/ResortListItem' } },
+                  generated_at: { type: 'string', format: 'date-time' },
+                },
+                required: ['resorts', 'generated_at'],
+              }),
+            },
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/board': {
+        get: {
+          tags: ['Board'],
+          operationId: 'getBoard',
+          summary: 'Get the full lift board for one or more mountains',
+          description: 'Returns resort summaries, lift cards, live waits, arrival forecasts, snow, and operating status. With no resorts parameter, returns every active mountain. Closed lifts are never counted as a zero-minute wait.',
+          parameters: [
+            {
+              name: 'resorts',
+              in: 'query',
+              required: false,
+              description: 'Comma-separated resort IDs, for example alpental,snoqualmie-west. Alias: resort.',
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            200: {
+              description: 'Board payload.',
+              content: json({ $ref: '#/components/schemas/BoardResponse' }),
+            },
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/widget/summary': {
+        get: {
+          tags: ['Board'],
+          operationId: 'getWidgetSummary',
+          summary: 'Get compact resort cards for the landing page',
+          parameters: [
+            {
+              name: 'resorts',
+              in: 'query',
+              required: false,
+              description: 'Optional comma-separated resort IDs.',
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            200: {
+              description: 'Compact summary cards.',
+              content: json({
+                type: 'object',
+                properties: {
+                  generated_at: { type: 'string', format: 'date-time' },
+                  best_pick_resort_id: { type: ['string', 'null'] },
+                  resorts: { type: 'array', items: { $ref: '#/components/schemas/WidgetResort' } },
+                },
+                required: ['generated_at', 'best_pick_resort_id', 'resorts'],
+              }),
+            },
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/tracking/zones': {
+        get: {
+          tags: ['Tracking'],
+          operationId: 'getTrackingZones',
+          summary: 'Get resort perimeters, lift-area geofences, and lift connections',
+          responses: {
+            200: {
+              description: 'Geofence data for passive lift timing.',
+              content: json({
+                type: 'object',
+                properties: {
+                  resorts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+                  lifts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+                  connections: { type: 'array', items: { type: 'object', additionalProperties: true } },
+                  generated_at: { type: 'string', format: 'date-time' },
+                },
+                required: ['resorts', 'lifts', 'connections'],
+              }),
+            },
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/routing/recommend': {
+        post: {
+          tags: ['Routing'],
+          operationId: 'recommendRoute',
+          summary: 'Recommend a reachable next lift for a goal',
+          description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true.',
+          requestBody: {
+            required: true,
+            content: json({ $ref: '#/components/schemas/RoutingRequest' }),
+          },
+          responses: {
+            200: {
+              description: 'Primary recommendation, rider distribution, and qualifying lifts.',
+              content: json({ $ref: '#/components/schemas/RoutingResponse' }),
+            },
+            400: errorResponse('Missing resort_id/from_lift_id or unknown goal.'),
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/observations/batch': {
+        post: {
+          tags: ['Reporting'],
+          operationId: 'submitObservationBatch',
+          summary: 'Submit anonymous wait observations',
+          description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary.',
+          requestBody: {
+            required: true,
+            content: json({
+              type: 'object',
+              required: ['observations'],
+              properties: {
+                observations: {
+                  type: 'array',
+                  minItems: 1,
+                  maxItems: 500,
+                  items: { $ref: '#/components/schemas/Observation' },
+                },
+              },
+            }),
+          },
+          responses: {
+            200: {
+              description: 'Batch summary with accepted and rejected index lists.',
+              content: json({
+                type: 'object',
+                properties: {
+                  received: { type: 'integer' },
+                  accepted: { type: 'integer' },
+                  rejected: { type: 'integer' },
+                  queue_observations_accepted: { type: 'integer' },
+                  arrivals_accepted: { type: 'integer' },
+                  accepted_indexes: { type: 'array', items: { type: 'integer' } },
+                  rejected_indexes: { type: 'array', items: { type: 'integer' } },
+                  rejected_details: { type: 'array', items: { type: 'object', additionalProperties: true } },
+                  duplicates_skipped: { type: 'integer' },
+                  recalculated_lifts: { type: 'array', items: { type: 'string' } },
+                },
+              }),
+            },
+            400: errorResponse('observations must be a non-empty array.'),
+            413: errorResponse('More than 500 observations in one batch.'),
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/app/presence': {
+        post: {
+          tags: ['Reporting'],
+          operationId: 'sendPresence',
+          summary: 'Send an anonymous presence heartbeat',
+          description: 'The server stores a daily rotating HMAC hash of visitor_key, never the raw key. While riding, the phone may include derived chair motion (moving or stopped), its source, and its duration. Raw sensor readings are not accepted.',
+          requestBody: {
+            required: true,
+            content: json({ $ref: '#/components/schemas/PresenceRequest' }),
+          },
+          responses: {
+            200: {
+              description: 'Presence recorded.',
+              content: json({ type: 'object', additionalProperties: true }),
+            },
+            400: errorResponse('Invalid visitor key, state, motion, resort, or lift.'),
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/contact': {
+        post: {
+          tags: ['Contact'],
+          operationId: 'sendContactMessage',
+          summary: 'Send a contact form message',
+          description: 'Saves the message for the vrtIQ team and forwards it by email when configured. Rate limited. The optional website field is a honeypot and should stay empty.',
+          requestBody: {
+            required: true,
+            content: json({ $ref: '#/components/schemas/ContactRequest' }),
+          },
+          responses: {
+            201: {
+              description: 'Message received.',
+              content: json({
+                type: 'object',
+                properties: {
+                  ok: { type: 'boolean' },
+                  message: { type: 'string' },
+                },
+              }),
+            },
+            400: errorResponse('Invalid name, email, or message.'),
+            429: errorResponse('Too many messages.'),
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/api/v1/integrations/rfid-throughput': {
+        post: {
+          tags: ['Reporting'],
+          operationId: 'submitRfidThroughput',
+          summary: 'Submit RFID scan throughput for a lift',
+          description: 'Requires the resort RFID API key in x-rfid-api-key or as a Bearer token. Converts scans_per_minute into a derived wait observation using the lift capacity.',
+          parameters: [
+            {
+              name: 'x-rfid-api-key',
+              in: 'header',
+              required: false,
+              description: 'Resort RFID API key. Authorization: Bearer <key> also works.',
+              schema: { type: 'string' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: json({
+              type: 'object',
+              required: ['lift_id', 'scans_per_minute'],
+              properties: {
+                lift_id: { type: 'string' },
+                resort_id: { type: 'string', description: 'Optional; must match the lift resort when present.' },
+                scans_per_minute: { type: 'number', exclusiveMinimum: 0, maximum: 100000 },
+              },
+            }),
+          },
+          responses: {
+            200: {
+              description: 'Derived wait and current lift state.',
+              content: json({ type: 'object', additionalProperties: true }),
+            },
+            400: errorResponse('Invalid lift, resort, or scans_per_minute.'),
+            401: errorResponse('Integration not enabled or invalid API key.'),
+            404: errorResponse('Lift not found.'),
+            500: errorResponse('Server error.'),
+          },
+        },
+      },
+      '/health': {
+        get: {
+          tags: ['Health'],
+          operationId: 'getHealth',
+          summary: 'Service and database summary',
+          responses: { 200: ok('Service is up.', { type: 'object', additionalProperties: true }) },
+        },
+      },
+      '/health/ready': {
+        get: {
+          tags: ['Health'],
+          operationId: 'getReadiness',
+          summary: 'Readiness check including the database',
+          responses: {
+            200: ok('Service is ready.', { type: 'object', additionalProperties: true }),
+            503: ok('Database is unavailable.', { type: 'object', additionalProperties: true }),
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Error: {
+          type: 'object',
+          properties: { error: { type: 'string' }, code: { type: 'string' } },
+          required: ['error'],
+        },
+        Snow: {
+          type: 'object',
+          properties: {
+            recorded_date: { type: ['string', 'null'] },
+            new_snow_24h_inches: { type: 'number' },
+            base_depth_inches: { type: 'number' },
+            surface_condition: { type: 'string' },
+            wind_mph: { type: 'number' },
+            temperature_f: { type: ['number', 'null'] },
+            source: { type: ['string', 'null'] },
+            fetched_at: { type: ['string', 'null'], format: 'date-time' },
+            forecast: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          },
+          additionalProperties: true,
+        },
+        ResortSummary: {
+          type: 'object',
+          properties: {
+            avg_wait_minutes: { type: ['number', 'null'], description: 'Average wait across open lifts only.' },
+            avg_predicted_wait_minutes: { type: ['number', 'null'] },
+            open_lifts_count: { type: 'integer' },
+            total_lifts_count: { type: 'integer' },
+            new_snow_24h_inches: { type: 'number' },
+            base_depth_inches: { type: 'number' },
+            wind_mph: { type: 'number' },
+          },
+          required: ['avg_wait_minutes', 'open_lifts_count', 'total_lifts_count', 'new_snow_24h_inches'],
+        },
+        ResortListItem: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            region: { type: 'string' },
+            timezone: { type: 'string' },
+            pass_tier: { type: ['string', 'null'] },
+            base_elevation_ft: { type: ['number', 'null'] },
+            summit_elevation_ft: { type: ['number', 'null'] },
+            summary: { $ref: '#/components/schemas/ResortSummary' },
+            snow: { $ref: '#/components/schemas/Snow' },
+            is_best_pick: { type: 'boolean' },
+          },
+          required: ['id', 'name', 'summary'],
+        },
+        WaitState: {
+          type: 'object',
+          properties: {
+            lift_id: { type: 'string' },
+            displayed_wait_minutes: { type: 'number' },
+            predicted_arrival_wait_minutes: { type: 'number' },
+            data_mode: { type: 'string' },
+            last_live_reading_at: { type: ['string', 'null'], format: 'date-time' },
+            confidence_score: { type: 'number' },
+            provenance_label: { type: 'string' },
+            updated_at: { type: 'string', format: 'date-time' },
+            updated_ago_minutes: { type: 'integer' },
+            forecast: {
+              type: 'object',
+              properties: {
+                wait_minutes: { type: 'number' },
+                wait_without_snow_minutes: { type: 'number' },
+                snow_impact_minutes: { type: 'number' },
+                snow_multiplier: { type: 'number' },
+                snow_basis: { type: 'string', enum: ['measured', 'none'] },
+                snow_samples: { type: 'integer' },
+              },
+            },
+          },
+          additionalProperties: true,
+        },
+        Lift: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            resort_id: { type: 'string' },
+            name: { type: 'string' },
+            lift_type: { type: 'string' },
+            status: { type: 'string', enum: ['open', 'closed', 'hold', 'maintenance'] },
+            terrain_difficulty: { type: 'array', items: { type: 'string' } },
+            vertical_feet: { type: 'number' },
+            ride_time_minutes: { type: 'number' },
+            uphill_capacity_per_hour: { type: 'number' },
+            state: { $ref: '#/components/schemas/WaitState' },
+          },
+          additionalProperties: true,
+        },
+        ResortBoard: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            region: { type: 'string' },
+            timezone: { type: 'string' },
+            pass_tier: { type: ['string', 'null'] },
+            local_hour: { type: 'integer' },
+            day_type: { type: 'string' },
+            is_best_pick: { type: 'boolean' },
+            snow: { $ref: '#/components/schemas/Snow' },
+            summary: { $ref: '#/components/schemas/ResortSummary' },
+            lifts: { type: 'array', items: { $ref: '#/components/schemas/Lift' } },
+          },
+          required: ['id', 'name', 'summary', 'lifts'],
+        },
+        BoardResponse: {
+          type: 'object',
+          properties: {
+            generated_at: { type: 'string', format: 'date-time' },
+            best_pick_resort_id: { type: ['string', 'null'] },
+            resorts: { type: 'array', items: { $ref: '#/components/schemas/ResortBoard' } },
+          },
+          required: ['generated_at', 'best_pick_resort_id', 'resorts'],
+        },
+        WidgetResort: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            avg_wait_minutes: { type: ['number', 'null'] },
+            open_lifts_count: { type: 'integer' },
+            total_lifts_count: { type: 'integer' },
+            new_snow_24h_inches: { type: 'number' },
+            best_lift: {
+              type: ['object', 'null'],
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                wait_minutes: { type: 'number' },
+                data_mode: { type: 'string' },
+              },
+            },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+          required: ['id', 'name', 'open_lifts_count', 'total_lifts_count', 'new_snow_24h_inches'],
+        },
+        RoutingRequest: {
+          type: 'object',
+          properties: {
+            resort_id: { type: 'string', description: 'Resort to route from. Required unless from_lift_id is present.' },
+            from_lift_id: { type: 'string', description: 'Lift just ridden. Limits suggestions to reachable lifts.' },
+            goal: { type: 'string', enum: ['balanced', 'most_vert', 'blue_runs', 'shortest_lines'], default: 'balanced' },
+            count: { type: 'integer', minimum: 1, maximum: 500, default: 1 },
+            preview: { type: 'boolean', default: false, description: 'When true, returns a recommendation without saving rider counts.' },
+          },
+        },
+        RoutingResponse: {
+          type: 'object',
+          properties: {
+            resort_id: { type: ['string', 'null'] },
+            resort_name: { type: ['string', 'null'] },
+            from_lift: { type: ['object', 'null'], additionalProperties: true },
+            accessible_lifts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            goal: { type: 'string' },
+            count: { type: 'integer' },
+            persisted: { type: 'boolean' },
+            preview: { type: 'boolean' },
+            generated_at: { type: 'string', format: 'date-time' },
+            window_minutes: { type: 'integer' },
+            primary: {
+              type: ['object', 'null'],
+              properties: {
+                lift_id: { type: 'string' },
+                lift_name: { type: 'string' },
+                resort_id: { type: 'string' },
+                resort_name: { type: 'string' },
+                predicted_arrival_wait_minutes: { type: 'number' },
+                displayed_wait_minutes: { type: 'number' },
+                effective_wait_minutes: { type: 'number' },
+                via_lift_id: { type: ['string', 'null'] },
+                via_lift_name: { type: ['string', 'null'] },
+                final_goal: { type: 'boolean' },
+                route: { type: ['array', 'null'], items: { type: 'object', additionalProperties: true } },
+                reason: { type: 'string' },
+              },
+              additionalProperties: true,
+            },
+            distribution: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            qualifying_lifts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            message: { type: 'string' },
+          },
+          required: ['goal', 'count', 'primary', 'message'],
+        },
+        Observation: {
+          type: 'object',
+          required: ['lift_id', 'observed_at_utc', 'wait_seconds'],
+          properties: {
+            lift_id: { type: 'string' },
+            observed_at_utc: { type: 'string', format: 'date-time' },
+            wait_seconds: { type: 'integer', minimum: 15, maximum: 7200 },
+            source: { type: 'string', enum: ['passive_geofence'], default: 'passive_geofence' },
+            kind: { type: 'string', enum: ['queue_wait', 'downhill_arrival'], default: 'queue_wait' },
+            is_offline_backfill: { type: 'boolean', default: false },
+            client_observation_id: { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,80}$' },
+          },
+        },
+        PresenceRequest: {
+          type: 'object',
+          required: ['visitor_key'],
+          properties: {
+            visitor_key: { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,128}$', description: 'Random anonymous key generated on the device.' },
+            state: { type: 'string', enum: ['browsing', 'in_resort', 'in_queue', 'riding', 'skiing'], default: 'browsing' },
+            mode: { type: 'string', enum: ['location', 'fallback', 'browser'], default: 'browser' },
+            resort_id: { type: 'string' },
+            lift_id: { type: 'string', description: 'Required for in_queue and riding.' },
+            wait_seconds: { type: 'integer', minimum: 0, maximum: 7200 },
+            queue_entered_at: { type: 'string', format: 'date-time' },
+            loaded_at: { type: 'string', format: 'date-time' },
+            motion_state: { type: 'string', enum: ['moving', 'stopped'] },
+            motion_source: { type: 'string', enum: ['barometer', 'gps'] },
+            motion_seconds: { type: 'integer', minimum: 0, maximum: 7200 },
+          },
+        },
+        ContactRequest: {
+          type: 'object',
+          required: ['name', 'email', 'message'],
+          properties: {
+            name: { type: 'string', maxLength: 100 },
+            email: { type: 'string', format: 'email', maxLength: 254 },
+            message: { type: 'string', maxLength: 4000 },
+            website: { type: 'string', description: 'Honeypot field. Leave empty.' },
+          },
+        },
+      },
+    },
+  };
+  return `${JSON.stringify(spec, null, 2)}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Build entry point
+// ---------------------------------------------------------------------------
+
+function writeFile(relativePath, contents) {
+  const target = path.join(LANDING_DIR, relativePath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, contents);
+  return relativePath;
+}
+
+export function buildContent() {
+  const docs = loadDocs();
+  const posts = loadPosts();
+  const latestPostDate = posts[0]?.updated || SITE_UPDATED_FALLBACK;
+  const siteUpdated = [SITE_UPDATED_FALLBACK, docs.updated, latestPostDate].sort().at(-1);
+
+  const written = [];
+  const docsPage = buildDocsPage(docs);
+  written.push(writeFile('docs/index.html', docsPage.html));
+  written.push(writeFile('docs/index.md', docsPage.markdown));
+
+  const blogIndex = buildBlogIndex(posts);
+  written.push(writeFile('blog/index.html', blogIndex.html));
+  written.push(writeFile('blog/index.md', blogIndex.markdown));
+
+  for (const post of posts) {
+    const page = buildBlogPost(post, posts);
+    written.push(writeFile(`blog/${post.slug}/index.html`, page.html));
+    written.push(writeFile(`blog/${post.slug}/index.md`, page.markdown));
+  }
+
+  written.push(writeFile('sitemap.xml', buildSitemap(posts, docs, siteUpdated)));
+  written.push(writeFile('robots.txt', buildRobots()));
+  written.push(writeFile('feed.xml', buildFeed(posts)));
+  written.push(writeFile('llms.txt', buildLlmsTxt(posts, docs)));
+  written.push(writeFile('llms-full.txt', buildLlmsFullTxt(posts, docs)));
+  written.push(writeFile('openapi.json', buildOpenApi()));
+  written.push(writeFile('404.html', buildNotFoundPage()));
+
+  if (updateLandingTeaser(posts)) written.push('index.html (blog teaser)');
+
+  console.log(`Built ${posts.length} blog posts, docs, sitemap, robots, RSS, llms files, OpenAPI, and 404.`);
+  return { docs, posts, written };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  buildContent();
+}

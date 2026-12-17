@@ -1,3 +1,5 @@
+// At a glance: the best lift now, pinned lifts, offline state, and the Lift times link.
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BatteryWarning, Clock3, Loader2, Route, Star, WifiOff } from 'lucide-react';

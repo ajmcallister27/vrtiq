@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>vrtIQ Field Notes</title>
+    <link>https://vrtiq.com/blog/</link>
+    <atom:link href="https://vrtiq.com/feed.xml" rel="self" type="application/rss+xml" />
+    <description>Practical writing about lift lines, snow, cold hands, and the quiet engineering behind a good ski day.</description>
+    <language>en-us</language>
+    <lastBuildDate>Thu, 17 Dec 2026 12:00:00 GMT</lastBuildDate>
+    <image>
+      <url>https://vrtiq.com/pwa-192x192.png</url>
+      <title>vrtIQ Field Notes</title>
+      <link>https://vrtiq.com/blog/</link>
+    </image>
+    <item>
+      <title>Why a 20-minute lift line costs more than 20 minutes</title>
+      <link>https://vrtiq.com/blog/cost-of-a-lift-line/</link>
+      <guid isPermaLink="true">https://vrtiq.com/blog/cost-of-a-lift-line/</guid>
+      <pubDate>Thu, 17 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>vrtIQ Team</dc:creator>
+      <category>Mountain math</category>
+      <description>A long wait is only the visible part of the cost. Here is the simple arithmetic behind a ski day, and how to spend your time on the hill with fewer regrets.</description>
+    </item>
+    <item>
+      <title>Why lift lines move in waves</title>
+      <link>https://vrtiq.com/blog/lift-lines-move-in-waves/</link>
+      <guid isPermaLink="true">https://vrtiq.com/blog/lift-lines-move-in-waves/</guid>
+      <pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>vrtIQ Team</dc:creator>
+      <category>Mountain flow</category>
+      <description>A lift line behaves less like a queue and more like a wave. Once you see the pattern, it is easier to predict when a crowded chair is about to clear.</description>
+    </item>
+    <item>
+      <title>What actually works on a ski day with no signal</title>
+      <link>https://vrtiq.com/blog/ski-day-no-signal/</link>
+      <guid isPermaLink="true">https://vrtiq.com/blog/ski-day-no-signal/</guid>
+      <pubDate>Sat, 12 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>vrtIQ Team</dc:creator>
+      <category>Field craft</category>
+      <description>Dead zones, cold batteries, and gloved hands are normal on the hill. A practical guide to the things that still work when the bars drop.</description>
+    </item>
+    <item>
+      <title>What a phone can tell you when a chairlift stops</title>
+      <link>https://vrtiq.com/blog/when-a-chairlift-stops/</link>
+      <guid isPermaLink="true">https://vrtiq.com/blog/when-a-chairlift-stops/</guid>
+      <pubDate>Wed, 09 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>vrtIQ Team</dc:creator>
+      <category>Inside the build</category>
+      <description>Chairlifts stop for ordinary reasons all the time. A phone in your pocket has a tiny altimeter that can notice the difference between a normal ride and a stalled chair. Here is how that works, and where it fails.</description>
+    </item>
+    <item>
+      <title>How to read a wait board without being fooled by averages</title>
+      <link>https://vrtiq.com/blog/reading-a-wait-board/</link>
+      <guid isPermaLink="true">https://vrtiq.com/blog/reading-a-wait-board/</guid>
+      <pubDate>Sat, 05 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>vrtIQ Team</dc:creator>
+      <category>Reading data</category>
+      <description>An average lift wait can hide almost everything that matters. Here are the questions worth asking about any wait number, including ours.</description>
+    </item>
+  </channel>
+</rss>

@@ -1,3 +1,5 @@
+// Admin session state: token storage, current user lookup, login, and logout.
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, clearToken, getToken, setToken } from '@/api/client';
 

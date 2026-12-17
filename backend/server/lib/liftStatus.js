@@ -1,3 +1,5 @@
+// Lift status rules combining operator state and phone motion reports.
+
 import { all, get, run } from './db.js';
 import { nowIso } from './util.js';
 

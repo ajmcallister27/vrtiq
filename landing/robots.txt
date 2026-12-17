@@ -1,0 +1,58 @@
+# vrtIQ robots.txt
+# Public pages, field notes, docs, and the public API are open to crawlers.
+# Staff and sign-in screens are closed to indexing in each page head as well.
+
+User-agent: *
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+Disallow: /app/glance
+
+# AI search and assistant crawlers are welcome on public content.
+User-agent: GPTBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+User-agent: CCBot
+Allow: /
+Disallow: /app/admin
+Disallow: /app/login
+
+Sitemap: https://vrtiq.com/sitemap.xml
+# Guide for AI tools: https://vrtiq.com/llms.txt

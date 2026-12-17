@@ -1,3 +1,5 @@
+// Vite build config: React, aliases, API proxy, and PWA manifest, worker, and cache rules.
+
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { fileURLToPath, URL } from 'node:url'

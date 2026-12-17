@@ -1,3 +1,5 @@
+// Fetch lift status feeds when a mountain provides a mapping.
+
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { normalizeStatus } from './util.js';

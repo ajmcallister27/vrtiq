@@ -1,3 +1,5 @@
+// Validate and store anonymous wait observations in batches.
+
 import { get, transaction } from './db.js';
 import { insertDownhillArrival, insertObservation, recalculateLiftWaitState } from './forecast.js';
 import { sanitizeObservation, writeAuditLog, AUDIT_SOURCES } from './privacy.js';

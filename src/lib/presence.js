@@ -1,3 +1,5 @@
+// Anonymous visitor key and presence payload builder for app-use counts.
+
 import { api } from '@/api/client';
 
 const VISITOR_KEY = 'vrtiq_visitor_key';

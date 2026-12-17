@@ -1,3 +1,5 @@
+// Server entry point: database setup, snow refresh, HTTP listen, and graceful shutdown.
+
 import { openDatabase } from './lib/db.js';
 import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';

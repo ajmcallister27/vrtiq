@@ -1,3 +1,5 @@
+// React hook that subscribes to PWA install state.
+
 import { useEffect, useState } from 'react';
 import { getPwaInstallState, initPwaInstall, subscribePwaInstall } from './pwa';
 

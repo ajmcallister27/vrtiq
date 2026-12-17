@@ -1,3 +1,5 @@
+// Light, dark, and system theme state saved on the device.
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 const THEME_KEY = 'vrtiq_theme';

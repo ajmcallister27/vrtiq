@@ -1,3 +1,5 @@
+// Saved onboarding choice and routing goal helpers.
+
 export const ONBOARDING_KEY = 'vrtiq_onboarding_v1';
 export const ROUTING_GOAL_KEY = 'vrtiq_routing_goal';
 

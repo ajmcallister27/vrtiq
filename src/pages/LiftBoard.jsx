@@ -1,3 +1,5 @@
+// Lift times: the full board, mountain picker, goals, voice, notifications, location, and install controls.
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -469,17 +471,19 @@ export default function LiftBoard() {
     const result = await requestBackgroundLocationAccess();
     if (result.native) {
       setBgState((previous) => ({ ...previous, granted: Boolean(result.granted), mode: result.mode || previous.mode }));
-      if (result.granted) setBgMessage('Background location is on. vRTIQ can time lifts while the app is closed.');
-      else if (result.opened_settings) setBgMessage('In phone settings, open Location and choose Allow all the time, then come back to vRTIQ.');
+      if (result.granted) setBgMessage('Background location is on. vrtIQ can time lifts while the app is closed.');
+      else if (result.opened_settings) setBgMessage('In phone settings, open Location and choose Allow all the time, then come back to vrtIQ.');
       else if (result.error) setBgMessage(result.error);
-      else setBgMessage('Choose Allow all the time (Always Allow on iPhone). You can check again after returning to vRTIQ.');
+      else setBgMessage('Choose Allow all the time (Always Allow on iPhone). You can check again after returning to vrtIQ.');
     } else {
       setBgMessage('Open the vrtIQ phone app for all-the-time background timing. In this browser, location works while the page is open.');
     }
   };
 
   const boardResorts = board?.resorts || [];
-  const totalOpenLifts = boardResorts.reduce((sum, resort) => sum + resort.summary.open_lifts_count, 0);
+  // Cached snapshots from an older app version may miss summary fields, so read them safely.
+  const summaryOf = (resort) => resort.summary || {};
+  const totalOpenLifts = boardResorts.reduce((sum, resort) => sum + (Number(summaryOf(resort).open_lifts_count) || 0), 0);
   const modalOpen = onboarding === null || showPrivacy;
   const notificationsActive = notificationsOn && notificationPermission === 'granted';
   const voiceLoading = selectedProvider === 'kokoro' && neuralVoiceState.status === 'loading';
@@ -900,16 +904,18 @@ export default function LiftBoard() {
               </div>
             ) : (
               boardResorts.map((resort) => {
-                const hasOpenLifts = Number(resort.summary.open_lifts_count) > 0;
+                const summary = summaryOf(resort);
+                const lifts = Array.isArray(resort.lifts) ? resort.lifts : [];
+                const hasOpenLifts = Number(summary.open_lifts_count) > 0;
                 return (
                 <section key={resort.id} data-testid={`resort-section-${resort.id}`} className="mb-8" aria-label={`${resort.name} lifts`}>
                   <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                         <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">{resort.name}</h2>
-                        {resortAverageWaitText(resort.summary) ? (
-                          <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(resort.summary.avg_wait_minutes)}`}>
-                            {resortAverageWaitText(resort.summary)}
+                        {resortAverageWaitText(summary) ? (
+                          <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(summary.avg_wait_minutes)}`}>
+                            {resortAverageWaitText(summary)}
                           </span>
                         ) : (
                           <span data-testid={`resort-avg-wait-${resort.id}`} className="rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-muted">
@@ -920,9 +926,11 @@ export default function LiftBoard() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{resort.region}</span>
                         {hasOpenLifts && (
-                          <span>{resort.summary.open_lifts_count} of {resort.summary.total_lifts_count} lifts open</span>
+                          <span>{summary.open_lifts_count} of {summary.total_lifts_count ?? lifts.length} lifts open</span>
                         )}
-                        <span>{resort.local_hour}:00 local time</span>
+                        {resort.local_hour !== undefined && resort.local_hour !== null && (
+                          <span>{resort.local_hour}:00 local time</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -930,7 +938,7 @@ export default function LiftBoard() {
                   <SnowReport resort={resort} />
 
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                    {resort.lifts.map((lift) => (
+                    {lifts.map((lift) => (
                       <LiftCard
                         key={lift.id}
                         lift={lift}

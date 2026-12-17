@@ -1,3 +1,5 @@
+// Builders for the full board, resort list, and landing widget summary.
+
 import { all, get, parseJsonColumn } from './db.js';
 import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';

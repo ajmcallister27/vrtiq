@@ -1,3 +1,5 @@
+// Search picker for choosing reachable next lifts, including other resorts.
+
 import React, { useMemo, useState } from 'react';
 import { Check, Plus, Search, X } from 'lucide-react';
 

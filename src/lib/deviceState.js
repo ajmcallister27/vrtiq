@@ -1,3 +1,5 @@
+// Device helpers and storage for offline, battery, low-data, and API errors.
+
 export const SIM_OFFLINE_KEY = 'vrtiq_sim_offline';
 export const SIM_BATTERY_KEY = 'vrtiq_sim_battery';
 export const AUDIO_ENABLED_KEY = 'vrtiq_audio_enabled';

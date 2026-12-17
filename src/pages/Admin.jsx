@@ -1,3 +1,5 @@
+// Staff admin area: sign-in, mountain and lift tools, analytics, messages, and accounts.
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import {

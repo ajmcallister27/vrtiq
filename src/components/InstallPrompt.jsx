@@ -1,3 +1,5 @@
+// Install card and top-bar button for installing vrtIQ as a PWA.
+
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Download, Share2, Smartphone } from 'lucide-react';

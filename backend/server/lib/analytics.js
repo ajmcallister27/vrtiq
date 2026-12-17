@@ -1,3 +1,5 @@
+// App-use counts, presence hashing, prediction accuracy, and lift activity.
+
 import crypto from 'node:crypto';
 import { all, get, run } from './db.js';
 import { clamp, getLocalParts, nowIso, uuid } from './util.js';

@@ -1,11 +1,21 @@
+// App footer links, including the site docs and blog links.
+
 import React from 'react';
 import { Link } from 'react-router-dom';
 
-const LINKS = [
+// In-app routes use React Router so navigation stays instant. Docs and the
+// blog live on the main vrtiq.com site, so they use full links that also work
+// in the native apps and on the Render-hosted copy of the app.
+const APP_LINKS = [
   { to: '/', label: 'At a glance' },
   { to: '/lifts', label: 'Lift times' },
   { to: '/contact', label: 'Contact' },
   { to: '/privacy', label: 'Privacy Policy' },
+];
+
+const SITE_LINKS = [
+  { href: 'https://vrtiq.com/docs/', label: 'Docs', testId: 'footer-docs-link' },
+  { href: 'https://vrtiq.com/blog/', label: 'Blog', testId: 'footer-blog-link' },
 ];
 
 export default function Footer() {
@@ -17,8 +27,13 @@ export default function Footer() {
             <span className="font-semibold text-ink">vrtIQ</span> · Free lift wait times for riders. No account needed.
           </div>
           <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            {LINKS.map((link) => (
+            {APP_LINKS.map((link) => (
               <Link key={link.label} to={link.to} className="font-semibold transition hover:text-ink">{link.label}</Link>
+            ))}
+            {SITE_LINKS.map((link) => (
+              <a key={link.label} href={link.href} data-testid={link.testId} className="font-semibold transition hover:text-ink">
+                {link.label}
+              </a>
             ))}
             <Link to="/admin" data-testid="footer-admin-link" className="font-semibold transition hover:text-ink">Admin</Link>
           </nav>

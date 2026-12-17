@@ -1,3 +1,5 @@
+// React entry point: preview storage, theme boot, and manual service-worker registration.
+
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';

@@ -14,6 +14,10 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.webp': 'image/webp',
   '.json': 'application/json',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.webmanifest': 'application/manifest+json',
   '.mjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
@@ -48,8 +52,9 @@ test.beforeAll(async () => {
       res.end(body);
     } catch {
       try {
-        // GitHub Pages serves the landing 404.html (a copy of index.html) for unknown paths.
-        const fallback = await fs.readFile(path.join(landingRoot, 'index.html'));
+        // GitHub Pages serves landing/404.html for unknown paths. The page has
+        // its own noindex content and still redirects old app bookmarks.
+        const fallback = await fs.readFile(path.join(landingRoot, '404.html'));
         res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
         res.end(fallback);
       } catch {

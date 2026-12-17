@@ -1,3 +1,5 @@
+// Small toast provider and hook for short status messages.
+
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { CheckCircle2, Info, X, AlertTriangle } from 'lucide-react';
 

@@ -1,3 +1,5 @@
+// Staff-only API routes for resorts, lifts, status, snow, analytics, contact, connections, and users.
+
 import express from 'express';
 import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';

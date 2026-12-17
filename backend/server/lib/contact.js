@@ -1,3 +1,5 @@
+// Contact message validation, storage, rate limiting, and optional email forwarding.
+
 import { run } from './db.js';
 import { nowIso, uuid } from './util.js';
 

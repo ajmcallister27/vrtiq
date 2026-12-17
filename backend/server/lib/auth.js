@@ -1,3 +1,5 @@
+// Password hashing, JWT signing and checks, and RFID API key hashing.
+
 import crypto from 'node:crypto';
 
 const DEV_SECRET = 'vrtiq-development-secret-change-before-production';

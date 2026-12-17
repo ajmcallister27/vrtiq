@@ -1,3 +1,5 @@
+// Admin chart of measured average waits by weekday and snow condition.
+
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 

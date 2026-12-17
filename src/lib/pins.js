@@ -1,3 +1,5 @@
+// Pinned lifts and pinned-lift wait threshold alerts.
+
 const PINS_KEY = 'vrtiq_pinned_lifts';
 const ALERT_LEVELS_KEY = 'vrtiq_pinned_alert_levels';
 

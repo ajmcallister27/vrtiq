@@ -1,3 +1,5 @@
+// Express app setup: security, CORS, JSON gzip, routers, static app, and errors.
+
 import 'express-async-errors';
 import fs from 'node:fs';
 import path from 'node:path';

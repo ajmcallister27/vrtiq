@@ -1,3 +1,5 @@
+// Capacitor bridge for reading phone barometer samples while riding.
+
 import { Capacitor } from '@capacitor/core';
 import { CapacitorBarometer } from '@capgo/capacitor-barometer';
 

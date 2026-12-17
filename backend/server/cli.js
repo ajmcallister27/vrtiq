@@ -1,3 +1,5 @@
+// Command-line helpers for database migrate, seed, and reset.
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { openDatabase, migrate, all } from './lib/db.js';

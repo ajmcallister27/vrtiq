@@ -1,3 +1,5 @@
+// vrtIQ logo mark and home link used in the top bar and footer.
+
 import React from 'react';
 import { Link } from 'react-router-dom';
 

@@ -1,3 +1,5 @@
+// Admin map editor for drawing and moving resort and lift-zone geofences.
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, Trash2 } from 'lucide-react';
 import {

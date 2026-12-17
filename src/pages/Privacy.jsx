@@ -1,3 +1,5 @@
+// In-app privacy policy page.
+
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';

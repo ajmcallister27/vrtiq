@@ -1,3 +1,5 @@
+// Wait-state math: live medians, time decay, forecasts, snow, arrivals, and outliers.
+
 import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, getDayType, getLocalParts, nowIso, uuid } from './util.js';
 import { recordPredictionSnapshot } from './analytics.js';
