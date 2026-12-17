@@ -111,8 +111,11 @@ test('landing page shows lift-line photos, app screenshots, live data, and the a
   await expect(page.locator('footer').getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app/');
   await expect(page.locator('footer').getByRole('link', { name: 'Mountain staff' })).toHaveAttribute('href', '/app/admin');
   await expect(page.locator('body')).toContainText('vrtiq.com/app');
-  await expect(page.locator('body')).toContainText('offline neural voice');
+  await expect(page.locator('body')).toContainText('Kokoro neural voices');
+  await expect(page.locator('body')).toContainText('At a glance');
   await expect(page.locator('body')).not.toContainText('ElevenLabs');
+  await expect(page.locator('body')).not.toContainText('Piper');
+  await expect(page.locator('body')).not.toContainText('Glance view');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy.html');
 
   // Lift-line photos and real app screenshots all load.
@@ -212,8 +215,8 @@ test('/app/ serves the built app, keeps its worker and offline cache, and old pa
   // Seed the offline voice cache. Visiting the landing page must keep it and
   // must keep the /app/ worker registered.
   await page.evaluate(async () => {
-    const cache = await caches.open('vrtiq-piper-assets-v1');
-    await cache.put('https://vrtiq.com/app/piper/test.txt', new Response('voice'));
+    const cache = await caches.open('vrtiq-voice-assets-v1');
+    await cache.put('https://vrtiq.com/app/voice/test.txt', new Response('voice'));
   });
   await page.goto(`${baseUrl}/`);
   await expect(page.getByTestId('landing-page')).toBeVisible();
@@ -222,7 +225,7 @@ test('/app/ serves the built app, keeps its worker and offline cache, and old pa
     const registrations = await navigator.serviceWorker.getRegistrations();
     const keys = await caches.keys();
     return registrations.some((registration) => new URL(registration.scope).pathname === '/app/')
-      && keys.includes('vrtiq-piper-assets-v1');
+      && keys.includes('vrtiq-voice-assets-v1');
   })).toBe(true);
 
   // Old bookmarks still go to the app.
@@ -239,7 +242,8 @@ test('privacy page is readable on a phone', async ({ browser }) => {
   await expect(page.getByText('Effective December 17, 2026')).toBeVisible();
   await expect(page.locator('main')).toContainText('Raw GPS coordinates');
   await expect(page.locator('main')).toContainText('Contact form');
-  await expect(page.locator('main')).toContainText('runs fully on your device');
+  await expect(page.locator('main')).toContainText('run fully on your device');
+  await expect(page.locator('main')).toContainText('Allow all the time');
   await expect(page.locator('body')).not.toContainText('ElevenLabs');
   await expect(page.locator('main a[href="/contact.html"]')).toHaveCount(2);
   await expect(page.locator('footer').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact.html');

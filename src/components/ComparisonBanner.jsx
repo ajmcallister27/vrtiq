@@ -27,7 +27,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
               key={resort.id}
               data-testid={`comparison-${resort.id}`}
               className={`relative rounded-2xl border p-4 transition ${
-                isBest ? 'border-skyborder bg-gradient-to-br from-skyfill/70 to-white shadow-sm' : 'border-line bg-white'
+                isBest ? 'border-skyborder bg-gradient-to-br from-skyfill/70 to-surface shadow-sm' : 'border-line bg-surface'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -41,7 +41,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
                 {isBest && (
                   <span
                     data-testid={`best-pick-${resort.id}`}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-white"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-onink"
                   >
                     <Award className="h-3.5 w-3.5" />
                     Best pick now
@@ -50,7 +50,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
               </div>
 
               <div className="mt-4 grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-line bg-white/80 p-2.5">
+                <div className="rounded-xl border border-line bg-surface/80 p-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Avg wait</div>
                   <div className="mt-1.5 flex min-h-[28px] items-center">
                     {hasAverage ? (
@@ -67,7 +67,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
                     )}
                   </div>
                 </div>
-                <div className="rounded-xl border border-line bg-white/80 p-2.5">
+                <div className="rounded-xl border border-line bg-surface/80 p-2.5">
                   <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
                     <DoorOpen className="h-3 w-3" /> Open lifts
                   </div>
@@ -77,7 +77,7 @@ export default function ComparisonBanner({ resorts = [], bestPickResortId }) {
                     </div>
                   </div>
                 </div>
-                <div className="rounded-xl border border-line bg-white/80 p-2.5">
+                <div className="rounded-xl border border-line bg-surface/80 p-2.5">
                   <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
                     <CloudSnow className="h-3 w-3" /> New snow
                   </div>

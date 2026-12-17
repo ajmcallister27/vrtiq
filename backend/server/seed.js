@@ -156,8 +156,68 @@ function buildResortSeed() {
         },
       ],
     },
+    {
+      id: 'snoqualmie-central',
+      name: 'Summit at Snoqualmie-Central',
+      region: 'Snoqualmie Pass, WA',
+      timezone: 'America/Los_Angeles',
+      pass_tier: 'mid_tier',
+      base_elevation_ft: 3020,
+      summit_elevation_ft: 4000,
+      perimeter_polygon: {
+        type: 'Polygon',
+        coordinates: [[
+          [-121.406, 47.413], [-121.378, 47.413], [-121.377, 47.432],
+          [-121.392, 47.4335], [-121.405, 47.431], [-121.406, 47.413],
+        ]],
+      },
+      snow: {
+        new_snow_24h_inches: 3.0,
+        base_depth_inches: 47,
+        surface_condition: 'Packed powder',
+        wind_mph: 6,
+        demand_multiplier: 1.1,
+      },
+      lifts: [
+        {
+          id: 'triple-60', name: 'Triple 60', lift_type: 'fixed_grip', status: 'open',
+          active_runs_count: 3, total_runs_count: 4, terrain_difficulty: ['blue', 'black'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 780, ride_time_minutes: 5.5,
+          uphill_capacity_per_hour: 1800, adjacent_overflow_lift_ids: ['central-express', 'silver-fir'],
+          baseLng: -121.398, baseLat: 47.4185, topLng: -121.3945, topLat: 47.4245, peakWait: 12,
+        },
+        {
+          id: 'central-express', name: 'Central Express', lift_type: 'high_speed_quad', status: 'open',
+          active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 950, ride_time_minutes: 5.0,
+          uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['silver-fir', 'triple-60'],
+          baseLng: -121.392, baseLat: 47.419, topLng: -121.388, topLat: 47.426, peakWait: 14,
+        },
+        {
+          id: 'silver-fir', name: 'Silver Fir', lift_type: 'high_speed_quad', status: 'open',
+          active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['blue', 'black'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1040, ride_time_minutes: 5.5,
+          uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['central-express', 'triple-60'],
+          baseLng: -121.386, baseLat: 47.419, topLng: -121.382, topLat: 47.427, peakWait: 13,
+        },
+      ],
+    },
   ];
 }
+
+// Seeded cross-area connections. The Wildside lift is the West-to-Central
+// connector; closing this edge in the admin stops Central lifts from being
+// suggested from Wildside. Admins can add, edit, or close any connection.
+const SEED_CONNECTIONS = [
+  {
+    id: 'wildside-triple-60',
+    from: 'wildside',
+    to: 'triple-60',
+    status: 'open',
+    label: 'Wildside crossover (West to Central)',
+    notes: 'Ride Wildside from West Summit, then cross to Triple 60 at Central when this connection is open.',
+  },
+];
 
 async function seedOneResort(db, spec, now) {
   const timestamp = nowIso(now);
@@ -252,14 +312,31 @@ async function seedUser(db, { email, password, role, assignedResortId, now }) {
   if (existing) return;
   await run(
     db,
-    'INSERT INTO users (id, email, password_hash, role, assigned_resort_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO users (id, email, password_hash, role, access_level, assigned_resort_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     uuid(),
     email,
     hashPassword(password),
     role,
+    role === 'super_admin' ? 'super_admin' : 'manager',
     assignedResortId || null,
     nowIso(now)
   );
+}
+
+async function seedConnections(db, now) {
+  const timestamp = nowIso(now);
+  for (const connection of SEED_CONNECTIONS) {
+    const fromLift = await get(db, 'SELECT id FROM lifts WHERE id = ?', connection.from);
+    const toLift = await get(db, 'SELECT id FROM lifts WHERE id = ?', connection.to);
+    if (!fromLift || !toLift) continue;
+    const existing = await get(db, 'SELECT id FROM lift_connections WHERE from_lift_id = ? AND to_lift_id = ?', connection.from, connection.to);
+    if (existing) continue;
+    await run(
+      db,
+      'INSERT INTO lift_connections (id, from_lift_id, to_lift_id, status, label, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      connection.id, connection.from, connection.to, connection.status, connection.label, connection.notes, timestamp, timestamp
+    );
+  }
 }
 
 export async function seedDatabase(db, { now = new Date() } = {}) {
@@ -269,6 +346,7 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await seedUser(txDb, { ...SEED_ACCOUNTS.superAdmin, role: 'super_admin', assignedResortId: null, now });
     await seedUser(txDb, { ...SEED_ACCOUNTS.alpentalOperator, role: 'resort_operator', assignedResortId: 'alpental', now });
     await seedUser(txDb, { ...SEED_ACCOUNTS.snoqualmieOperator, role: 'resort_operator', assignedResortId: 'snoqualmie-west', now });
+    await seedConnections(txDb, now);
   });
   // No demo analytics or demo wait readings are seeded. Analytics, wait
   // reports, predictions, and phone-motion lift status come from real app use.

@@ -31,10 +31,10 @@ export function ToastProvider({ children }) {
               role="status"
               className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm shadow-card ${
                 toast.type === 'error'
-                  ? 'border-red-200 bg-peakfill text-peaktext'
+                  ? 'border-line bg-peakfill text-peaktext'
                   : toast.type === 'success'
-                    ? 'border-emerald-200 bg-walkon text-walkontext'
-                    : 'border-line bg-white text-ink'
+                    ? 'border-line bg-walkon text-walkontext'
+                    : 'border-line bg-surface text-ink'
               }`}
             >
               <Icon className="mt-0.5 h-4 w-4 shrink-0" />

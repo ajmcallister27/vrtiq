@@ -47,7 +47,7 @@ export function writeSimulatedBattery(level) {
 
 export function readAudioEnabled() {
   const raw = safeGet(AUDIO_ENABLED_KEY);
-  return raw === null ? true : raw === '1';
+  return raw === '1';
 }
 
 export function writeAudioEnabled(value) {

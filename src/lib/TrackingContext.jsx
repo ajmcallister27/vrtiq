@@ -7,6 +7,10 @@ import { startBarometerStream } from './barometerBridge';
 import { ChairMotionTracker, emptyMotionSnapshot } from './motion';
 import { isOfflineNow } from './deviceState';
 import { useDeviceConditions } from './DeviceConditions';
+import { getLatestCachedBoard } from './offlineStore';
+import { pickBestOfflineLift } from './reachable';
+import { buildNextLiftCue } from './cues';
+import { showNextLiftNotification } from './notifications';
 
 const TrackingContext = createContext(null);
 
@@ -100,30 +104,46 @@ export function TrackingProvider({ children }) {
 
       if (event.type === 'top_unloaded') {
         const downhill = result.events.find((item) => item.type === 'downhill_started');
+        const goal = getRoutingGoal();
+        let recommendation = null;
         try {
-          const recommendation = await api.routing.recommend({
-            resort_id: event.resort_id,
-            goal: getRoutingGoal(),
+          // Limit next-lift choices to lifts reachable from the lift just
+          // ridden, using the connections and next-lift modes set in admin.
+          recommendation = await api.routing.recommend({
+            from_lift_id: event.lift_id,
+            goal,
             count: 1,
           });
-          const primary = recommendation.primary;
-          const cue = primary
-            ? `${event.lift_name} unloaded. Take ${primary.lift_name} next for a ${primary.predicted_arrival_wait_minutes}-minute wait.`
-            : `${event.lift_name} unloaded. No open lift meets your goal right now.`;
-          speakNow(cue);
-          setEvents((previous) => [{ id: `route-${Date.now()}`, line: `Next run: ${cue}` }, ...previous].slice(0, 8));
-          if (primary) {
-            submitObservationNow({
-              kind: 'downhill_arrival',
-              lift_id: primary.lift_id,
-              arrived_at_utc: new Date().toISOString(),
-              velocity_mps: downhill?.velocity_mps ?? 8,
-              source: 'passive_geofence',
-              is_offline_backfill: isOfflineNow(),
-            });
-          }
         } catch {
-          // Offline or routing unavailable: keep the run hands-free and local.
+          // Offline: use the saved board and the same reachability rules so a
+          // rider is never sent to a mountain they cannot reach from here.
+          try {
+            const cached = await getLatestCachedBoard();
+            if (cached?.data) {
+              recommendation = pickBestOfflineLift({
+                zones: zonesRef.current,
+                board: cached.data,
+                fromLiftId: event.lift_id,
+                goal,
+              });
+            }
+          } catch { /* keep the run hands-free */ }
+        }
+        if (!recommendation) continue;
+        const primary = recommendation.primary || null;
+        const cue = buildNextLiftCue({ primary, fromLiftName: event.lift_name, resortName: event.resort_name });
+        speakNow(cue);
+        showNextLiftNotification(primary, { fromLiftName: event.lift_name, fromResortName: event.resort_name });
+        setEvents((previous) => [{ id: `route-${Date.now()}`, line: `Next run: ${cue}` }, ...previous].slice(0, 8));
+        if (primary) {
+          submitObservationNow({
+            kind: 'downhill_arrival',
+            lift_id: primary.lift_id,
+            arrived_at_utc: new Date().toISOString(),
+            velocity_mps: downhill?.velocity_mps ?? 8,
+            source: 'passive_geofence',
+            is_offline_backfill: isOfflineNow(),
+          });
         }
       }
     }

@@ -40,15 +40,18 @@ export default defineConfig(() => {
           description: 'Live lift wait times, forecasts, and snow conditions for skiers and snowboarders.',
           categories: ['sports', 'travel', 'weather'],
           lang: 'en-US',
-          orientation: 'portrait-primary',
+          orientation: 'any',
           start_url: appBase,
           scope: appBase,
-          theme_color: '#0F172A',
-          background_color: '#F8FAFC',
           display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          prefer_related_applications: false,
+          theme_color: '#020617',
+          background_color: '#F8FAFC',
           shortcuts: [
-            { name: 'Lift Times', short_name: 'Lifts', url: appBase },
-            { name: 'Glance View', short_name: 'Glance', url: `${appBase}glance` },
+            { name: 'At a Glance', short_name: 'At a glance', url: appBase, icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }] },
+            { name: 'Lift Times', short_name: 'Lifts', url: `${appBase}lifts`, icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }] },
+            { name: 'Admin', short_name: 'Admin', url: `${appBase}admin`, icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }] },
           ],
           icons: [
             { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -58,20 +61,23 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: `${appBase}index.html`,
-          navigateFallbackDenylist: [/^\/api\//, /^\/health/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/health/, /\/voice(\/|$)/],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          importScripts: ['notification-sw.js'],
           runtimeCaching: [
             {
-              // The offline neural voice model and runtime are large, so cache
-              // them the first time they are used instead of on install.
-              urlPattern: /\/piper\/.*\.(?:onnx|wasm|data|mjs|json)$/i,
+              // The offline Kokoro voice model, voices, and ONNX runtime are
+              // large, so cache them the first time they are used instead of
+              // on install. CacheFirst makes later cues work without a signal.
+              urlPattern: /\/voice\/.*\.(?:onnx|wasm|mjs|json|bin)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'vrtiq-piper-assets-v1',
-                expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheName: 'vrtiq-voice-assets-v1',
+                expiration: { maxEntries: 32, maxAgeSeconds: 60 * 60 * 24 * 365 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

@@ -76,7 +76,7 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   it('lists resorts and serves a lightweight widget summary', async () => {
     const list = await request(app).get('/api/v1/resorts');
     expect(list.status).toBe(200);
-    expect(list.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-west']);
+    expect(list.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-central', 'snoqualmie-west']);
 
     const widget = await request(app).get('/api/v1/widget/summary').query({ resorts: 'alpental' });
     expect(widget.status).toBe(200);
@@ -102,14 +102,18 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
   it('serves all geofences for the passive tracking engine', async () => {
     const response = await request(app).get('/api/v1/tracking/zones');
     expect(response.status).toBe(200);
-    expect(response.body.resorts).toHaveLength(2);
-    expect(response.body.lifts).toHaveLength(10);
+    expect(response.body.resorts).toHaveLength(3);
+    expect(response.body.lifts).toHaveLength(13);
     for (const lift of response.body.lifts) {
+      expect(lift.next_lift_mode).toBe('auto');
       for (const key of ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence']) {
         expect(lift[key]?.type).toBe('Polygon');
         expect(lift[key]?.coordinates?.[0]?.length).toBeGreaterThanOrEqual(4);
       }
     }
+    expect(response.body.connections).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'wildside-triple-60', from_lift_id: 'wildside', to_lift_id: 'triple-60', status: 'open' }),
+    ]));
   });
 
   it('removes B2B, ski-school, sponsor, and simulator routes', async () => {

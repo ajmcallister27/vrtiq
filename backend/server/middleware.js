@@ -1,6 +1,6 @@
 import { get } from './lib/db.js';
 import { verifyToken } from './lib/auth.js';
-import { safeUser, httpError } from './lib/admin.js';
+import { accessCapabilities, safeUser, httpError } from './lib/admin.js';
 
 export function attachUser(db) {
   return async (req, res, next) => {
@@ -42,6 +42,19 @@ export function requireRoles(...roles) {
     }
     if (!roles.includes(req.user.role)) {
       return res.status(403).json({ error: 'You do not have access to this resource.', code: 'forbidden' });
+    }
+    next();
+  };
+}
+
+export function requireCapability(capability) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.', code: 'unauthorized' });
+    }
+    const capabilities = accessCapabilities(req.user);
+    if (!capabilities[capability]) {
+      return res.status(403).json({ error: 'Your admin access level does not allow this action.', code: 'forbidden' });
     }
     next();
   };

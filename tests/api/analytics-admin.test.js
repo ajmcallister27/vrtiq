@@ -38,7 +38,7 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     const other = await request(app).get('/api/v1/admin/analytics').query({ resort_id: 'snoqualmie-west' }).set(auth(superToken));
     expect(other.status).toBe(200);
     expect(other.body.resort.id).toBe('snoqualmie-west');
-    expect(other.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-west']);
+    expect(other.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-central', 'snoqualmie-west']);
     expect((await request(app).get('/api/v1/admin/lifts/not-a-lift/activity').set(auth(superToken))).status).toBe(404);
   });
 

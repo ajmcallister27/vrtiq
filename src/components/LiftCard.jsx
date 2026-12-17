@@ -43,11 +43,11 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
           <button
             type="button"
             data-testid={`pin-${lift.id}`}
-            aria-label={pinned ? `Unpin ${lift.name}` : `Pin ${lift.name} to see it in Glance`}
+            aria-label={pinned ? `Unpin ${lift.name}` : `Pin ${lift.name} to see it At a glance`}
             aria-pressed={pinned}
             onClick={() => onTogglePin(lift.id)}
             className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-              pinned ? 'border-amber-200 bg-amber-50 text-amber-500' : 'border-line bg-white text-slate-400 hover:text-amber-500'
+              pinned ? 'border-line bg-modfill text-modtext' : 'border-line bg-surface text-muted hover:text-ink'
             }`}
           >
             <Star className={`h-4 w-4 ${pinned ? 'fill-amber-400' : ''}`} />
@@ -57,7 +57,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
       </div>
 
       {lift.traverse_warning && (
-        <div data-testid={`traverse-warning-${lift.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-modfill/70 px-3 py-2 text-xs font-medium leading-relaxed text-modtext">
+        <div data-testid={`traverse-warning-${lift.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-modfill/70 px-3 py-2 text-xs font-medium leading-relaxed text-modtext">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span><span className="font-bold">Flat exit:</span> {lift.traverse_warning}</span>
         </div>
@@ -72,7 +72,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
       </div>
 
       {snow && (
-        <div data-testid={`snow-effect-${lift.id}`} className="mt-3 rounded-xl border border-sky-100 bg-skyfill/50 px-3 py-2.5">
+        <div data-testid={`snow-effect-${lift.id}`} className="mt-3 rounded-xl border border-line bg-skyfill/50 px-3 py-2.5">
           <div className="flex items-start gap-2">
             <Snowflake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-skytext" />
             <div className="min-w-0">

@@ -1,28 +1,31 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Mountain, Glasses } from 'lucide-react';
+import { Activity, Mountain, Moon, Sun } from 'lucide-react';
 import Brand from './Brand';
+import InstallPrompt from './InstallPrompt';
+import { useTheme } from '@/lib/ThemeContext';
 
 const NAV = [
-  { to: '/', label: 'Lift times', icon: Mountain, end: true },
-  { to: '/glance', label: 'Glance', icon: Glasses },
+  { to: '/', label: 'At a glance', icon: Activity, end: true },
+  { to: '/lifts', label: 'Lift times', icon: Mountain },
 ];
 
 function navClass({ isActive }, mobile = false) {
   if (mobile) {
-    return `inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition-colors ${
+    return `inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition-colors ${
       isActive ? 'bg-skyfill text-skytext' : 'text-muted hover:text-ink'
     }`;
   }
-  return `inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors ${
+  return `inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors ${
     isActive ? 'bg-skyfill text-skytext' : 'text-muted hover:bg-canvas hover:text-ink'
   }`;
 }
 
 export default function TopBar() {
+  const { isDark, toggleTheme } = useTheme();
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
+    <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 lg:px-6">
         <Brand compact />
         <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">
           {NAV.map(({ to, label, icon: Icon, end }) => (
@@ -32,6 +35,19 @@ export default function TopBar() {
             </NavLink>
           ))}
         </nav>
+        <div className="flex items-center gap-1.5">
+          <InstallPrompt compact />
+          <button
+            type="button"
+            data-testid="theme-toggle"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
       </div>
       <nav className="flex items-center gap-1 px-4 pb-2 sm:hidden" aria-label="Mobile navigation">
         {NAV.map(({ to, label, icon: Icon, end }) => (

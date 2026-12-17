@@ -76,6 +76,7 @@ export const api = {
     logout: () => request('/auth/logout', { method: 'POST' }),
   },
   resorts: () => request('/resorts', { auth: false }),
+  contact: (payload) => request('/contact', { method: 'POST', body: payload, auth: false, timeoutMs: 15000 }),
   board: (resortIds) => request('/board', { query: { resorts: resortIds?.join(',') }, auth: false }),
   trackingZones: () => request('/tracking/zones', { auth: false }),
   presence: (payload) => request('/app/presence', { method: 'POST', body: payload, auth: false, timeoutMs: 6000 }),
@@ -101,6 +102,14 @@ export const api = {
     deleteLift: (liftId) => request(`/admin/lifts/${liftId}`, { method: 'DELETE' }),
     contactMessages: () => request('/admin/contact-messages'),
     setContactMessageRead: (id, read = true) => request(`/admin/contact-messages/${id}/read`, { method: 'POST', body: { read } }),
+    users: () => request('/admin/users'),
+    createUser: (payload) => request('/admin/users', { method: 'POST', body: payload }),
+    updateUser: (id, payload) => request(`/admin/users/${id}`, { method: 'PATCH', body: payload }),
+    deleteUser: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
+    connections: (resortId) => request('/admin/connections', { query: resortId ? { resort_id: resortId } : undefined }),
+    createConnection: (payload) => request('/admin/connections', { method: 'POST', body: payload }),
+    updateConnection: (id, payload) => request(`/admin/connections/${id}`, { method: 'PUT', body: payload }),
+    deleteConnection: (id) => request(`/admin/connections/${id}`, { method: 'DELETE' }),
   },
 };
 

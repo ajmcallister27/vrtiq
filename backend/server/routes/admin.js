@@ -6,20 +6,28 @@ import { buildSnowDemandInsights, loadResortSnowSamples, refreshResortSnow, trig
 import { buildAdminAnalytics, getLiftActivity } from '../lib/analytics.js';
 import { autoCreateLift, autoCreateResort } from '../lib/resortSetup.js';
 import {
+  ACCESS_LEVELS,
+  ACCESS_LEVEL_DESCRIPTIONS,
+  ACCESS_LEVEL_LABELS,
+  NEXT_LIFT_MODES,
   buildTelemetryHealth,
   createAdminUser,
   createLiftRecord,
   createResortRecord,
+  deleteAdminUser,
   getAdminResortDetail,
   httpError,
   importResortBundle,
+  listAdminUsers,
   rotateRfidKey,
   safeUser,
   saveLiftCurves,
+  updateAdminUser,
   updateLiftRecord,
   updateResortRecord,
 } from '../lib/admin.js';
-import { assertResortAccess, requireAuth, requireRoles } from '../middleware.js';
+import { createConnection, deleteConnection, getConnection, listConnections, updateConnection } from '../lib/connections.js';
+import { assertResortAccess, requireAuth, requireCapability, requireRoles } from '../middleware.js';
 import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
 
@@ -139,7 +147,7 @@ export function createAdminRouter(db) {
   });
 
   // Pull the latest snow conditions from the weather API for the selected resort.
-  router.post('/snow/refresh', async (req, res, next) => {
+  router.post('/snow/refresh', requireCapability('refresh_snow'), async (req, res, next) => {
     try {
       let resortId = req.body?.resort_id ? String(req.body.resort_id) : (req.query.resort_id ? String(req.query.resort_id) : null);
       if (!resortId) {
@@ -208,7 +216,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.put('/resorts/:id', async (req, res, next) => {
+  router.put('/resorts/:id', requireCapability('edit_resort'), async (req, res, next) => {
     try {
       await getResortRow(req.params.id);
       assertResortAccess(req.user, req.params.id);
@@ -229,7 +237,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.post('/resorts/:id/lifts', async (req, res, next) => {
+  router.post('/resorts/:id/lifts', requireCapability('edit_lifts'), async (req, res, next) => {
     try {
       await getResortRow(req.params.id);
       assertResortAccess(req.user, req.params.id);
@@ -243,7 +251,7 @@ export function createAdminRouter(db) {
 
   // Add a lift from a name. Map zones, type, capacity, ride time, and starter
   // wait curves are filled in automatically.
-  router.post('/resorts/:id/lifts/quick-add', async (req, res, next) => {
+  router.post('/resorts/:id/lifts/quick-add', requireCapability('edit_lifts'), async (req, res, next) => {
     try {
       await getResortRow(req.params.id);
       assertResortAccess(req.user, req.params.id);
@@ -254,7 +262,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.put('/lifts/:id', async (req, res, next) => {
+  router.put('/lifts/:id', requireCapability('edit_lifts'), async (req, res, next) => {
     try {
       const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
       if (!lift) throw httpError(404, 'Lift not found.');
@@ -267,7 +275,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.delete('/lifts/:id', async (req, res, next) => {
+  router.delete('/lifts/:id', requireCapability('edit_lifts'), async (req, res, next) => {
     try {
       const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
       if (!lift) throw httpError(404, 'Lift not found.');
@@ -288,7 +296,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.put('/lifts/:id/curves', async (req, res, next) => {
+  router.put('/lifts/:id/curves', requireCapability('edit_lifts'), async (req, res, next) => {
     try {
       const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
       if (!lift) throw httpError(404, 'Lift not found.');
@@ -301,7 +309,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.post('/lifts/:id/status', async (req, res, next) => {
+  router.post('/lifts/:id/status', requireCapability('set_lift_status'), async (req, res, next) => {
     try {
       const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
       if (!lift) throw httpError(404, 'Lift not found.');
@@ -318,7 +326,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  router.post('/resorts/:id/rfid-key/rotate', async (req, res, next) => {
+  router.post('/resorts/:id/rfid-key/rotate', requireCapability('edit_resort'), async (req, res, next) => {
     try {
       await getResortRow(req.params.id);
       assertResortAccess(req.user, req.params.id);
@@ -390,15 +398,126 @@ export function createAdminRouter(db) {
     }
   });
 
+  // ---- Admin accounts (super admin only) ----
+  router.get('/users', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const users = await listAdminUsers(db);
+      const resorts = await all(db, 'SELECT id, name FROM resorts ORDER BY name ASC');
+      res.json({
+        users,
+        resorts,
+        access_levels: ACCESS_LEVELS.map((value) => ({
+          value,
+          label: ACCESS_LEVEL_LABELS[value],
+          description: ACCESS_LEVEL_DESCRIPTIONS[value],
+          needs_resort: value !== 'super_admin',
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/users', requireSuperAdmin, async (req, res, next) => {
     try {
       const user = await createAdminUser(db, {
         email: req.body?.email,
         password: req.body?.password,
         role: req.body?.role,
+        accessLevel: req.body?.access_level,
         assignedResortId: req.body?.assigned_resort_id || null,
       });
-      res.status(201).json({ user: safeUser(user) });
+      res.status(201).json({ user });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch('/users/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      const user = await updateAdminUser(db, req.params.id, {
+        access_level: req.body?.access_level,
+        assigned_resort_id: req.body?.assigned_resort_id,
+        password: req.body?.password,
+      }, { actingUserId: req.user.id });
+      res.json({ user });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/users/:id', requireSuperAdmin, async (req, res, next) => {
+    try {
+      res.json(await deleteAdminUser(db, req.params.id, { actingUserId: req.user.id }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ---- Next-lift connections (editable routing graph) ----
+  router.get('/connections', async (req, res, next) => {
+    try {
+      const requestedResortId = req.query.resort_id ? String(req.query.resort_id) : null;
+      let fromResortId = null;
+      if (req.user.role !== 'super_admin') {
+        fromResortId = req.user.assigned_resort_id;
+      } else if (requestedResortId) {
+        fromResortId = requestedResortId;
+      }
+      const connections = await listConnections(db, { fromResortId });
+      const lifts = await all(db, `
+        SELECT l.id, l.name, l.resort_id, l.status, l.next_lift_mode, r.name AS resort_name
+          FROM lifts l JOIN resorts r ON r.id = l.resort_id
+         ORDER BY r.name ASC, l.name ASC
+      `);
+      const resorts = await all(db, 'SELECT id, name FROM resorts ORDER BY name ASC');
+      res.json({
+        connections,
+        lifts,
+        resorts,
+        modes: NEXT_LIFT_MODES,
+        can_manage: Boolean(req.user.capabilities?.manage_connections),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/connections', requireCapability('manage_connections'), async (req, res, next) => {
+    try {
+      const fromLift = await get(db, 'SELECT id, resort_id FROM lifts WHERE id = ?', String(req.body?.from_lift_id || ''));
+      if (!fromLift) throw httpError(400, 'from_lift_id does not exist.');
+      assertResortAccess(req.user, fromLift.resort_id);
+      const connection = await createConnection(db, req.body || {});
+      res.status(201).json({ connection });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/connections/:id', requireCapability('manage_connections'), async (req, res, next) => {
+    try {
+      const existing = await getConnection(db, req.params.id);
+      if (!existing) throw httpError(404, 'Connection not found.');
+      assertResortAccess(req.user, existing.from_resort_id);
+      if (req.body?.from_lift_id !== undefined) {
+        const nextFrom = await get(db, 'SELECT id, resort_id FROM lifts WHERE id = ?', String(req.body.from_lift_id || ''));
+        if (!nextFrom) throw httpError(400, 'from_lift_id does not exist.');
+        assertResortAccess(req.user, nextFrom.resort_id);
+      }
+      const connection = await updateConnection(db, req.params.id, req.body || {});
+      res.json({ connection });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/connections/:id', requireCapability('manage_connections'), async (req, res, next) => {
+    try {
+      const existing = await getConnection(db, req.params.id);
+      if (!existing) throw httpError(404, 'Connection not found.');
+      assertResortAccess(req.user, existing.from_resort_id);
+      res.json(await deleteConnection(db, req.params.id));
     } catch (error) {
       next(error);
     }

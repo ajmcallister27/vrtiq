@@ -10,7 +10,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     try {
       if (self.caches) {
-        const APP_CACHE = 'vrtiq-piper-assets-v1';
+        const APP_CACHE = 'vrtiq-voice-assets-v1';
         const keys = await caches.keys();
         await Promise.all(keys
           .filter((key) => key !== APP_CACHE && String(key).indexOf('/app/') === -1)

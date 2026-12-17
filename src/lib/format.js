@@ -162,10 +162,10 @@ export function formatShortDate(dateStr) {
 }
 
 export function terrainBadgeClass(terrain) {
-  if (terrain === 'green') return 'bg-walkon text-walkontext border-emerald-200';
-  if (terrain === 'blue') return 'bg-skyfill text-skytext border-sky-200';
-  if (terrain === 'black') return 'bg-ink text-white border-ink';
-  return 'bg-ink text-white border-ink ring-1 ring-inset ring-white/40';
+  if (terrain === 'green') return 'bg-walkon text-walkontext border-line';
+  if (terrain === 'blue') return 'bg-skyfill text-skytext border-skyborder';
+  if (terrain === 'black') return 'bg-ink text-onink border-ink';
+  return 'bg-ink text-onink border-ink ring-1 ring-inset ring-onink/40';
 }
 
 export function terrainSymbol(terrain) {

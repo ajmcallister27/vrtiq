@@ -27,7 +27,7 @@ export function LoginForm({ title = 'Admin sign in', subtitle = 'Sign in with yo
   return (
     <div className="mx-auto w-full max-w-md">
       <div className="card overflow-hidden p-0">
-        <div className="border-b border-line bg-gradient-to-br from-skyfill/70 via-white to-white px-6 py-5">
+        <div className="border-b border-line bg-gradient-to-br from-skyfill/70 via-surface to-surface px-6 py-5">
           <div className="flex items-center gap-2.5">
             <BrandMark size={36} />
             <BrandWordmark />
@@ -62,7 +62,7 @@ export function LoginForm({ title = 'Admin sign in', subtitle = 'Sign in with yo
               className="field mt-1.5"
             />
           </label>
-          {error && <div role="alert" data-testid="login-error" className="rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-semibold text-peaktext">{error}</div>}
+          {error && <div role="alert" data-testid="login-error" className="rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-semibold text-peaktext">{error}</div>}
           <button type="submit" data-testid="login-submit" disabled={submitting} className="btn-primary w-full">
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             Sign in
@@ -70,7 +70,7 @@ export function LoginForm({ title = 'Admin sign in', subtitle = 'Sign in with yo
           <div className="text-center">
             <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink">
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to lift times
+              Back to vrtIQ
             </Link>
           </div>
         </form>

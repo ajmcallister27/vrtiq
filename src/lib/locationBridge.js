@@ -1,6 +1,6 @@
 import { distanceMeters } from './geofence.js';
 
-function nativeBridge() {
+export function nativeBridge() {
   if (typeof window === 'undefined') return null;
   const capacitor = window.Capacitor;
   if (!capacitor?.isNativePlatform?.()) return null;

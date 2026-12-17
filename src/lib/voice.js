@@ -1,8 +1,8 @@
 // Voice preference and ranking helpers for spoken lift cues.
-// The app's default voice is the bundled offline Piper neural voice. Device
+// The app's default voice is the bundled offline Kokoro neural voice. Device
 // voices stay available as a fallback and as a user choice.
 
-import { NEURAL_VOICE_ID } from './piper.js';
+import { NEURAL_VOICE, NEURAL_VOICE_ID } from './neuralVoice.js';
 
 export const VOICE_URI_KEY = 'vrtiq_voice_uri';
 export const VOICE_NAME_KEY = 'vrtiq_voice_name';
@@ -83,18 +83,24 @@ export function readVoicePreference() {
   const lang = safeGet(VOICE_LANG_KEY) || '';
   const savedProvider = safeGet(VOICE_PROVIDER_KEY) || '';
   const legacyCloudChoice = savedProvider === 'elevenlabs';
-  let provider = savedProvider === 'piper' || savedProvider === 'browser' ? savedProvider : '';
+  // Older builds saved 'piper:…' voice ids. They now use the Kokoro voices.
+  let provider = savedProvider === 'kokoro' || savedProvider === 'piper'
+    ? 'kokoro'
+    : savedProvider === 'browser' ? 'browser' : '';
   if (!provider && !legacyCloudChoice && (uri || name || id)) provider = 'browser';
-  return { provider, id: provider === 'piper' ? (id || NEURAL_VOICE_ID) : '', uri, name, lang };
+  const knownId = savedProvider === 'kokoro' && id ? id : NEURAL_VOICE_ID;
+  return { provider, id: provider === 'kokoro' ? knownId : '', uri, name, lang };
 }
 
 export function writeVoicePreference(voice) {
   if (!voice) return;
-  const provider = voice.provider === 'piper' || voice.provider === 'neural' || (voice.id && !voice.voiceURI) ? 'piper' : 'browser';
+  const provider = voice.provider === 'kokoro' || voice.provider === 'piper' || voice.provider === 'neural' || (voice.id && !voice.voiceURI)
+    ? 'kokoro'
+    : 'browser';
   safeSet(VOICE_PROVIDER_KEY, provider);
-  if (provider === 'piper') {
+  if (provider === 'kokoro') {
     safeSet(VOICE_ID_KEY, voice.id || NEURAL_VOICE_ID);
-    safeSet(VOICE_NAME_KEY, voice.name || 'John');
+    safeSet(VOICE_NAME_KEY, voice.name || NEURAL_VOICE.name);
     safeSet(VOICE_URI_KEY, '');
     safeSet(VOICE_LANG_KEY, 'en-US');
     return;

@@ -14,9 +14,60 @@ export const TERRAIN_DIFFICULTIES = ['green', 'blue', 'black', 'double_black'];
 export const FEED_TYPES = ['manual', 'json_endpoint', 'html_scraper'];
 export const DAY_TYPES = ['weekday', 'weekend', 'holiday'];
 export const ROLES = ['super_admin', 'resort_operator'];
+export const ACCESS_LEVELS = ['super_admin', 'manager', 'operator', 'viewer'];
+export const RESORT_ACCESS_LEVELS = ['manager', 'operator', 'viewer'];
+export const NEXT_LIFT_MODES = ['auto', 'custom'];
+
+export const ACCESS_LEVEL_LABELS = {
+  super_admin: 'Super admin',
+  manager: 'Resort manager',
+  operator: 'Lift operator',
+  viewer: 'Viewer',
+};
+
+export const ACCESS_LEVEL_DESCRIPTIONS = {
+  super_admin: 'All mountains, admin accounts, contact messages, and routing connections.',
+  manager: 'Edit the assigned mountain, lifts, status, snow refresh, and routing connections.',
+  operator: 'Change lift status for the assigned mountain and view its admin data.',
+  viewer: 'View admin data for the assigned mountain only.',
+};
 
 export function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode });
+}
+
+/** Super admins always have full access. Other accounts use their access_level. */
+export function effectiveAccessLevel(user) {
+  if (!user) return null;
+  if (user.role === 'super_admin') return 'super_admin';
+  return RESORT_ACCESS_LEVELS.includes(user.access_level) ? user.access_level : 'manager';
+}
+
+export function accessCapabilities(user) {
+  const level = effectiveAccessLevel(user);
+  const isSuper = level === 'super_admin';
+  const isManager = isSuper || level === 'manager';
+  const isOperator = isManager || level === 'operator';
+  return {
+    access_level: level,
+    view_admin: Boolean(level),
+    manage_admins: isSuper,
+    manage_contact_messages: isSuper,
+    add_resorts: isSuper,
+    delete_resorts: isSuper,
+    edit_resort: isManager,
+    edit_lifts: isManager,
+    manage_connections: isManager,
+    refresh_snow: isManager,
+    set_lift_status: Boolean(isOperator),
+  };
+}
+
+export function normalizeAccessLevel(value, fallback = 'manager') {
+  const level = String(value || '').trim().toLowerCase();
+  if (ACCESS_LEVELS.includes(level)) return level;
+  if (!level) return fallback;
+  throw httpError(400, `access_level must be one of: ${ACCESS_LEVELS.join(', ')}.`);
 }
 
 function asFiniteNumber(value, fallback = null) {
@@ -322,6 +373,11 @@ function normalizeLiftInput(db, input, existing = null) {
   }
   if (overflowIds === undefined || overflowIds === null) overflowIds = [];
 
+  const nextLiftMode = String(merged.next_lift_mode || 'auto').trim().toLowerCase();
+  if (!NEXT_LIFT_MODES.includes(nextLiftMode)) {
+    throw httpError(400, `next_lift_mode must be one of: ${NEXT_LIFT_MODES.join(', ')}.`);
+  }
+
   return {
     name,
     lift_type: liftType,
@@ -335,6 +391,7 @@ function normalizeLiftInput(db, input, existing = null) {
     ride_time_minutes: rideTime,
     uphill_capacity_per_hour: capacity,
     adjacent_overflow_lift_ids: overflowIds,
+    next_lift_mode: nextLiftMode,
     queue_entry_geofence: merged.queue_entry_geofence,
     chair_load_geofence: merged.chair_load_geofence,
     top_unload_geofence: merged.top_unload_geofence,
@@ -360,8 +417,8 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
   const timestamp = nowIso(now);
   await run(
     db,
-    `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, next_lift_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     resortId,
     normalized.name,
@@ -378,6 +435,7 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
     normalized.ride_time_minutes,
     normalized.uphill_capacity_per_hour,
     JSON.stringify(overflowIds),
+    normalized.next_lift_mode,
     JSON.stringify(queueGeofence),
     JSON.stringify(loadGeofence),
     JSON.stringify(unloadGeofence),
@@ -425,7 +483,7 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
   const statusReason = statusInputProvided ? 'declared' : (existing.status_reason || 'declared');
   await run(
     db,
-    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, declared_status = ?, declared_at = ?, auto_status_at = ?, status_reason = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, declared_status = ?, declared_at = ?, auto_status_at = ?, status_reason = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, next_lift_mode = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
     normalized.name,
     normalized.lift_type,
     shownStatus,
@@ -442,6 +500,7 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
     normalized.ride_time_minutes,
     normalized.uphill_capacity_per_hour,
     JSON.stringify(overflowIds),
+    normalized.next_lift_mode,
     JSON.stringify(queueGeofence),
     JSON.stringify(loadGeofence),
     JSON.stringify(unloadGeofence),
@@ -685,29 +744,148 @@ export async function buildTelemetryHealth(db, { resortId = null, now = new Date
   };
 }
 
-export async function createAdminUser(db, { email, password, role = 'resort_operator', assignedResortId = null, now = new Date() }) {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!normalizedEmail || !normalizedEmail.includes('@')) throw httpError(400, 'A valid e-mail is required.');
-  if (!password || String(password).length < 8) throw httpError(400, 'Password must be at least 8 characters.');
-  if (!ROLES.includes(role)) throw httpError(400, `role must be one of: ${ROLES.join(', ')}.`);
-  if (role === 'resort_operator' && !assignedResortId) throw httpError(400, 'resort_operator requires assigned_resort_id.');
-  if (assignedResortId && !(await get(db, 'SELECT id FROM resorts WHERE id = ?', assignedResortId))) throw httpError(400, 'Assigned resort does not exist.');
-  if (await get(db, 'SELECT id FROM users WHERE email = ?', normalizedEmail)) throw httpError(409, 'A user with that e-mail already exists.');
-  const id = uuid();
-  await run(
-    db,
-    'INSERT INTO users (id, email, password_hash, role, assigned_resort_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    id, normalizedEmail, hashPassword(password), role, assignedResortId || null, nowIso(now)
-  );
-  return get(db, 'SELECT id, email, role, assigned_resort_id, created_at FROM users WHERE id = ?', id);
-}
-
-export function safeUser(row) {
+function publicUserRow(row) {
   if (!row) return null;
+  const accessLevel = effectiveAccessLevel(row);
   return {
     id: row.id,
     email: row.email,
     role: row.role,
+    access_level: accessLevel,
+    access_label: ACCESS_LEVEL_LABELS[accessLevel] || accessLevel,
     assigned_resort_id: row.assigned_resort_id || null,
+    assigned_resort_name: row.assigned_resort_name || null,
+    created_at: row.created_at || null,
+    capabilities: accessCapabilities({ ...row, access_level: accessLevel }),
   };
+}
+
+export function safeUser(row) {
+  const user = publicUserRow(row);
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    access_level: user.access_level,
+    access_label: user.access_label,
+    assigned_resort_id: user.assigned_resort_id,
+    capabilities: user.capabilities,
+  };
+}
+
+async function countSuperAdmins(db) {
+  const row = await get(db, "SELECT COUNT(*) AS count FROM users WHERE role = 'super_admin'");
+  return Number(row?.count) || 0;
+}
+
+function normalizePassword(password) {
+  if (!password || String(password).length < 8) throw httpError(400, 'Password must be at least 8 characters.');
+  return String(password);
+}
+
+export async function createAdminUser(db, {
+  email,
+  password,
+  role = 'resort_operator',
+  accessLevel,
+  access_level,
+  assignedResortId = null,
+  now = new Date(),
+}) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw httpError(400, 'A valid e-mail is required.');
+  const cleanPassword = normalizePassword(password);
+  let level;
+  const requestedLevel = accessLevel ?? access_level;
+  if (requestedLevel !== undefined && requestedLevel !== null && requestedLevel !== '') {
+    level = normalizeAccessLevel(requestedLevel);
+  } else if (role === 'super_admin') {
+    level = 'super_admin';
+  } else if (role === 'resort_operator' || role === undefined || role === null || role === '') {
+    level = 'manager';
+  } else {
+    if (!ROLES.includes(role)) throw httpError(400, `role must be one of: ${ROLES.join(', ')}.`);
+    level = 'manager';
+  }
+  const storedRole = level === 'super_admin' ? 'super_admin' : 'resort_operator';
+  let resortId = assignedResortId ? String(assignedResortId) : null;
+  if (level !== 'super_admin') {
+    if (!resortId) throw httpError(400, 'Choose a mountain for this admin account.');
+    if (!(await get(db, 'SELECT id FROM resorts WHERE id = ?', resortId))) throw httpError(400, 'Assigned mountain does not exist.');
+  } else {
+    resortId = null;
+  }
+  if (await get(db, 'SELECT id FROM users WHERE email = ?', normalizedEmail)) throw httpError(409, 'A user with that e-mail already exists.');
+  const id = uuid();
+  await run(
+    db,
+    'INSERT INTO users (id, email, password_hash, role, access_level, assigned_resort_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, normalizedEmail, hashPassword(cleanPassword), storedRole, level, resortId, nowIso(now)
+  );
+  const row = await get(
+    db,
+    'SELECT u.id, u.email, u.role, u.access_level, u.assigned_resort_id, u.created_at, r.name AS assigned_resort_name FROM users u LEFT JOIN resorts r ON r.id = u.assigned_resort_id WHERE u.id = ?',
+    id
+  );
+  return publicUserRow(row);
+}
+
+export async function listAdminUsers(db) {
+  const rows = await all(
+    db,
+    'SELECT u.id, u.email, u.role, u.access_level, u.assigned_resort_id, u.created_at, r.name AS assigned_resort_name FROM users u LEFT JOIN resorts r ON r.id = u.assigned_resort_id ORDER BY CASE WHEN u.role = \'super_admin\' THEN 0 ELSE 1 END, u.email ASC'
+  );
+  return rows.map(publicUserRow);
+}
+
+export async function updateAdminUser(db, userId, patch, { actingUserId = null, now = new Date() } = {}) {
+  const existing = await get(db, 'SELECT * FROM users WHERE id = ?', userId);
+  if (!existing) throw httpError(404, 'Admin account not found.');
+  const currentLevel = effectiveAccessLevel(existing);
+  let nextLevel = currentLevel;
+  if (patch.access_level !== undefined || patch.accessLevel !== undefined) {
+    nextLevel = normalizeAccessLevel(patch.access_level ?? patch.accessLevel, currentLevel);
+  }
+  let nextResortId = patch.assigned_resort_id !== undefined ? (patch.assigned_resort_id || null) : (existing.assigned_resort_id || null);
+  if (patch.assignedResortId !== undefined) nextResortId = patch.assignedResortId || null;
+  if (nextLevel !== 'super_admin') {
+    if (!nextResortId) throw httpError(400, 'Choose a mountain for this admin account.');
+    if (!(await get(db, 'SELECT id FROM resorts WHERE id = ?', nextResortId))) throw httpError(400, 'Assigned mountain does not exist.');
+  } else {
+    nextResortId = null;
+  }
+  if (currentLevel === 'super_admin' && nextLevel !== 'super_admin' && (await countSuperAdmins(db)) <= 1) {
+    throw httpError(400, 'At least one super admin is required.');
+  }
+  if (actingUserId && actingUserId === userId && nextLevel !== 'super_admin') {
+    throw httpError(400, 'You cannot remove your own super admin access.');
+  }
+  const storedRole = nextLevel === 'super_admin' ? 'super_admin' : 'resort_operator';
+  let passwordHash = existing.password_hash;
+  if (patch.password !== undefined && patch.password !== null && patch.password !== '') {
+    passwordHash = hashPassword(normalizePassword(patch.password));
+  }
+  await run(
+    db,
+    'UPDATE users SET role = ?, access_level = ?, assigned_resort_id = ?, password_hash = ? WHERE id = ?',
+    storedRole, nextLevel, nextResortId, passwordHash, userId
+  );
+  const row = await get(
+    db,
+    'SELECT u.id, u.email, u.role, u.access_level, u.assigned_resort_id, u.created_at, r.name AS assigned_resort_name FROM users u LEFT JOIN resorts r ON r.id = u.assigned_resort_id WHERE u.id = ?',
+    userId
+  );
+  return publicUserRow(row);
+}
+
+export async function deleteAdminUser(db, userId, { actingUserId = null } = {}) {
+  const existing = await get(db, 'SELECT * FROM users WHERE id = ?', userId);
+  if (!existing) throw httpError(404, 'Admin account not found.');
+  if (actingUserId && actingUserId === userId) throw httpError(400, 'You cannot delete your own account.');
+  if (existing.role === 'super_admin' && (await countSuperAdmins(db)) <= 1) {
+    throw httpError(400, 'At least one super admin is required.');
+  }
+  await run(db, 'DELETE FROM users WHERE id = ?', userId);
+  return { ok: true, id: userId };
 }

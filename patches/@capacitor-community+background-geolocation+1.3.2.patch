@@ -1,8 +1,21 @@
 diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
-index a92fcf9..51a1a9c 100644
+index a92fcf9..38ca790 100644
 --- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
 +++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
-@@ -159,7 +159,9 @@ public class BackgroundGeolocation extends Plugin {
+@@ -45,6 +45,12 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+                                 Manifest.permission.ACCESS_FINE_LOCATION
+                         },
+                         alias = "location"
++                ),
++                @Permission(
++                        strings = {
++                                Manifest.permission.ACCESS_BACKGROUND_LOCATION
++                        },
++                        alias = "backgroundLocation"
+                 )
+         }
+ )
+@@ -159,10 +165,63 @@ public class BackgroundGeolocation extends Plugin {
          service.addWatcher(
                  call.getCallbackId(),
                  backgroundNotification,
@@ -12,6 +25,60 @@ index a92fcf9..51a1a9c 100644
 +                "high".equals(call.getString("accuracy", "balanced"))
          );
      }
+ 
++    @PermissionCallback
++    private void backgroundPermissionsCallback(PluginCall call) {
++        JSObject result = new JSObject();
++        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
++                || getPermissionState("backgroundLocation") == PermissionState.GRANTED;
++        result.put("granted", granted);
++        result.put("mode", granted ? "always" : "foreground_only");
++        result.put("opened_settings", false);
++        call.resolve(result);
++    }
++
++    @PluginMethod
++    public void checkBackgroundLocation(PluginCall call) {
++        JSObject result = new JSObject();
++        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
++                || getPermissionState("backgroundLocation") == PermissionState.GRANTED;
++        result.put("granted", granted);
++        result.put("mode", granted ? "always" : "foreground_only");
++        call.resolve(result);
++    }
++
++    @PluginMethod
++    public void requestBackgroundLocation(PluginCall call) {
++        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
++                || getPermissionState("backgroundLocation") == PermissionState.GRANTED;
++        if (granted) {
++            JSObject result = new JSObject();
++            result.put("granted", true);
++            result.put("mode", "always");
++            result.put("opened_settings", false);
++            call.resolve(result);
++            return;
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++            // Android 11+ will not show "Allow all the time" in a runtime
++            // dialog. Send the rider to this app's settings page where they
++            // can pick Location -> Allow all the time.
++            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
++            intent.setData(Uri.fromParts("package", getContext().getPackageName(), null));
++            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++            getContext().startActivity(intent);
++            JSObject result = new JSObject();
++            result.put("granted", false);
++            result.put("mode", "settings");
++            result.put("opened_settings", true);
++            call.resolve(result);
++            return;
++        }
++        requestPermissionForAlias("backgroundLocation", call, "backgroundPermissionsCallback");
++    }
++
+     @PermissionCallback
+     private void locationPermissionsCallback(PluginCall call) {
  
 diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
 index 6d7392c..b44e1dc 100644
@@ -58,10 +125,21 @@ index 6d7392c..b44e1dc 100644
              LocationCallback callback = new LocationCallback(){
                  @Override
 diff --git a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
-index d4a5965..0768e31 100644
+index d4a5965..3715d30 100644
 --- a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
 +++ b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
-@@ -98,11 +98,18 @@ public class BackgroundGeolocation: CAPPlugin,
+@@ -75,7 +75,9 @@ public class BackgroundGeolocation: CAPPlugin,
+     public let pluginMethods: [CAPPluginMethod] = [
+         CAPPluginMethod(name: "addWatcher", returnType: CAPPluginReturnCallback),
+         CAPPluginMethod(name: "removeWatcher", returnType: CAPPluginReturnPromise),
+-        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise)
++        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
++        CAPPluginMethod(name: "checkBackgroundLocation", returnType: CAPPluginReturnPromise),
++        CAPPluginMethod(name: "requestBackgroundLocation", returnType: CAPPluginReturnPromise)
+     ]
+ 
+     @objc public override func load() {
+@@ -98,11 +100,18 @@ public class BackgroundGeolocation: CAPPlugin,
                  .full,
                  .charging
              ].contains(UIDevice.current.batteryState)
@@ -85,7 +163,7 @@ index d4a5965..0768e31 100644
              var distanceFilter = call.getDouble("distanceFilter")
              // It appears that setting manager.distanceFilter to 0 can prevent
              // subsequent location updates. See issue #88.
-@@ -110,9 +117,10 @@ public class BackgroundGeolocation: CAPPlugin,
+@@ -110,9 +119,10 @@ public class BackgroundGeolocation: CAPPlugin,
                  distanceFilter = kCLDistanceFilterNone
              }
              manager.distanceFilter = distanceFilter!
@@ -97,3 +175,42 @@ index d4a5965..0768e31 100644
              self.watchers.append(watcher)
              if call.getBool("requestPermissions") != false {
                  let status = CLLocationManager.authorizationStatus()
+@@ -138,6 +148,38 @@ public class BackgroundGeolocation: CAPPlugin,
+         }
+     }
+ 
++    @objc func checkBackgroundLocation(_ call: CAPPluginCall) {
++        let authorized = CLLocationManager.authorizationStatus() == .authorizedAlways
++        call.resolve([
++            "granted": authorized,
++            "mode": authorized ? "always" : "foreground_only"
++        ])
++    }
++
++    @objc func requestBackgroundLocation(_ call: CAPPluginCall) {
++        DispatchQueue.main.async {
++            let manager = CLLocationManager()
++            let status = manager.authorizationStatus
++            if status == .authorizedAlways {
++                call.resolve(["granted": true, "mode": "always", "opened_settings": false])
++                return
++            }
++            if status == .notDetermined || status == .authorizedWhenInUse {
++                // iOS first asks for While Using; the next prompt lets the
++                // rider choose Always Allow for background lift timing.
++                manager.requestAlwaysAuthorization()
++                call.resolve(["granted": false, "mode": "requested", "opened_settings": false])
++                return
++            }
++            if let url = URL(string: UIApplication.openSettingsURLString) {
++                UIApplication.shared.open(url)
++                call.resolve(["granted": false, "mode": "settings", "opened_settings": true])
++                return
++            }
++            call.resolve(["granted": false, "mode": "denied", "opened_settings": false])
++        }
++    }
++
+     @objc func removeWatcher(_ call: CAPPluginCall) {
+         // CLLocationManager requires main thread
+         DispatchQueue.main.async {

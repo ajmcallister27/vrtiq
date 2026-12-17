@@ -8,7 +8,7 @@ import {
   voiceOptionLabel,
   writeVoicePreference,
 } from '../../src/lib/voice.js';
-import { NEURAL_VOICE, NEURAL_VOICE_ID, NEURAL_VOICE_KEY, isNeuralVoiceKey, neuralVoiceOptionLabel } from '../../src/lib/piper.js';
+import { NEURAL_VOICES, NEURAL_VOICE, NEURAL_VOICE_ID, NEURAL_VOICE_KEY, isNeuralVoiceKey, neuralVoiceIdFromKey, neuralVoiceKey, neuralVoiceOptionLabel } from '../../src/lib/neuralVoice.js';
 
 const VOICES = [
   { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak', default: true, localService: true },
@@ -43,9 +43,13 @@ describe('voice helpers', () => {
     expect(isNeuralVoiceKey(NEURAL_VOICE_KEY)).toBe(true);
     expect(isNeuralVoiceKey('samantha')).toBe(false);
     const label = neuralVoiceOptionLabel(NEURAL_VOICE);
-    expect(label).toContain('John');
-    expect(label.toLowerCase()).toContain('neural');
+    expect(label).toContain('Heart');
     expect(label.toLowerCase()).toContain('offline');
+    expect(NEURAL_VOICE_KEY).toBe('kokoro:af_heart');
+    expect(NEURAL_VOICES.map((voice) => voice.id)).toEqual(['af_heart', 'am_michael']);
+    expect(neuralVoiceKey('am_michael')).toBe('kokoro:am_michael');
+    expect(neuralVoiceIdFromKey('kokoro:am_michael')).toBe('am_michael');
+    expect(neuralVoiceIdFromKey('piper:en_US-john-medium')).toBe('af_heart');
   });
 });
 
@@ -69,11 +73,19 @@ describe('voice preference storage', () => {
     writeVoicePreference({ provider: 'browser', voiceURI: 'samantha', name: 'Samantha', lang: 'en-US' });
     expect(readVoicePreference()).toMatchObject({ provider: 'browser', uri: 'samantha', name: 'Samantha' });
 
-    writeVoicePreference({ provider: 'piper', id: NEURAL_VOICE_ID, name: 'John' });
-    expect(map.get('vrtiq_voice_provider')).toBe('piper');
-    expect(map.get('vrtiq_voice_id')).toBe(NEURAL_VOICE_ID);
+    writeVoicePreference({ provider: 'kokoro', id: 'am_michael', name: 'Michael' });
+    expect(map.get('vrtiq_voice_provider')).toBe('kokoro');
+    expect(map.get('vrtiq_voice_id')).toBe('am_michael');
     expect(map.get('vrtiq_voice_uri')).toBeUndefined();
-    expect(readVoicePreference()).toMatchObject({ provider: 'piper', id: NEURAL_VOICE_ID, name: 'John', uri: '' });
+    expect(readVoicePreference()).toMatchObject({ provider: 'kokoro', id: 'am_michael', name: 'Michael', uri: '' });
+  });
+
+  it('migrates an old Piper choice to the new Kokoro default voice', () => {
+    const map = makeStorage();
+    map.set('vrtiq_voice_provider', 'piper');
+    map.set('vrtiq_voice_id', 'en_US-john-medium');
+    map.set('vrtiq_voice_name', 'John');
+    expect(readVoicePreference()).toMatchObject({ provider: 'kokoro', id: NEURAL_VOICE_ID, uri: '' });
   });
 
   it('returns no provider by default so the neural voice is used', () => {

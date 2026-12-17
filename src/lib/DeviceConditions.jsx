@@ -23,14 +23,17 @@ import {
   writeVoicePreference,
 } from './voice';
 import {
+  NEURAL_VOICES,
   NEURAL_VOICE,
-  NEURAL_VOICE_KEY,
   isNeuralVoiceKey,
+  neuralVoiceById,
+  neuralVoiceIdFromKey,
+  neuralVoiceKey,
   neuralVoiceOptionLabel,
-  onPiperProgress,
-  piperSupported,
+  neuralSupported as detectNeuralSupport,
+  onNeuralVoiceProgress,
   synthesizeNeuralVoice,
-} from './piper';
+} from './neuralVoice';
 
 const DeviceConditionsContext = createContext(null);
 const OBSERVATION_BATCH_LIMIT = 500;
@@ -43,7 +46,7 @@ export function DeviceConditionsProvider({ children }) {
   const [audioEnabled, setAudioEnabledState] = useState(readAudioEnabled);
   const [pendingCount, setPendingCount] = useState(0);
   const [speechAvailable] = useState(() => speechSupported());
-  const [neuralSupported] = useState(() => piperSupported());
+  const [neuralSupported] = useState(() => detectNeuralSupport());
   const [voices, setVoices] = useState(() => loadSpeechVoices());
   const [voiceLoadDone, setVoiceLoadDone] = useState(() => voices.length > 0);
   const [voicePreference, setVoicePreferenceState] = useState(() => readVoicePreference());
@@ -199,7 +202,7 @@ export function DeviceConditionsProvider({ children }) {
   // Track progress while the single bundled neural voice loads for the first time.
   useEffect(() => {
     if (!neuralSupported) return undefined;
-    return onPiperProgress((progress) => {
+    return onNeuralVoiceProgress((progress) => {
       setNeuralVoiceState((previous) => {
         const status = progress.ready || progress.percent === 100 ? 'ready' : 'loading';
         if (previous.status === status && previous.percent === progress.percent) return previous;
@@ -214,18 +217,26 @@ export function DeviceConditionsProvider({ children }) {
     return english.length > 0 ? english : sorted;
   }, [voices]);
   const browserVoice = useMemo(() => pickVoice(pickerVoices, voicePreference), [pickerVoices, voicePreference]);
-  const selectedProvider = voicePreference.provider === 'browser' || !neuralSupported ? 'browser' : 'piper';
-  const selectedVoice = selectedProvider === 'piper' ? NEURAL_VOICE : browserVoice;
-  const selectedVoiceKey = selectedProvider === 'piper' ? NEURAL_VOICE_KEY : voiceKey(browserVoice);
+  const selectedProvider = voicePreference.provider === 'browser' || !neuralSupported ? 'browser' : 'kokoro';
+  const selectedNeuralVoice = useMemo(
+    () => neuralVoiceById(neuralVoiceIdFromKey(neuralVoiceKey(voicePreference.id || NEURAL_VOICE.id))),
+    [voicePreference.id]
+  );
+  const selectedVoice = selectedProvider === 'kokoro'
+    ? { ...selectedNeuralVoice, provider: 'kokoro', key: neuralVoiceKey(selectedNeuralVoice.id) }
+    : browserVoice;
+  const selectedVoiceKey = selectedProvider === 'kokoro' ? neuralVoiceKey(selectedNeuralVoice.id) : voiceKey(browserVoice);
   const voiceOptions = useMemo(() => {
     const list = [];
     if (neuralSupported) {
-      list.push({
-        key: NEURAL_VOICE_KEY,
-        label: neuralVoiceOptionLabel(NEURAL_VOICE),
-        provider: 'piper',
-        voice: NEURAL_VOICE,
-      });
+      for (const voice of NEURAL_VOICES) {
+        list.push({
+          key: neuralVoiceKey(voice.id),
+          label: neuralVoiceOptionLabel(voice),
+          provider: 'kokoro',
+          voice: { ...voice, provider: 'kokoro' },
+        });
+      }
     }
     for (const voice of pickerVoices) {
       list.push({
@@ -242,7 +253,8 @@ export function DeviceConditionsProvider({ children }) {
   const setSelectedVoice = useCallback((key) => {
     if (isNeuralVoiceKey(key)) {
       if (!neuralSupported) return;
-      const next = { provider: 'piper', id: NEURAL_VOICE.id, name: NEURAL_VOICE.name, uri: '', lang: NEURAL_VOICE.lang };
+      const voice = neuralVoiceById(neuralVoiceIdFromKey(key));
+      const next = { provider: 'kokoro', id: voice.id, name: voice.name, uri: '', lang: voice.lang };
       writeVoicePreference(next);
       setVoicePreferenceState(next);
       return;
@@ -337,10 +349,10 @@ export function DeviceConditionsProvider({ children }) {
     if (!force && (!audioEnabled || batterySaver)) return false;
     stopSpeaking();
     const seq = speakSeqRef.current;
-    if (selectedProvider === 'piper' && neuralSupported) {
+    if (selectedProvider === 'kokoro' && neuralSupported) {
       setNeuralVoiceState((previous) => (previous.status === 'ready' ? previous : { status: 'loading', percent: previous.percent }));
       try {
-        const blob = await synthesizeNeuralVoice(text);
+        const blob = await synthesizeNeuralVoice(text, { voiceId: selectedNeuralVoice.id });
         if (seq !== speakSeqRef.current) return false;
         setNeuralVoiceState({ status: 'ready', percent: 100 });
         return await playBlob(blob, seq, text);
@@ -351,7 +363,7 @@ export function DeviceConditionsProvider({ children }) {
       }
     }
     return browserSpeak(text);
-  }, [audioEnabled, batterySaver, browserSpeak, neuralSupported, playBlob, selectedProvider, stopSpeaking]);
+  }, [audioEnabled, batterySaver, browserSpeak, neuralSupported, playBlob, selectedNeuralVoice.id, selectedProvider, stopSpeaking]);
 
   useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 

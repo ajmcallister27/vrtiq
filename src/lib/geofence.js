@@ -281,6 +281,7 @@ export class GeofenceEngine {
         lift_id: lift.id,
         lift_name: lift.name,
         resort_id: lift.resort_id,
+        resort_name: this.resortById.get(lift.resort_id)?.name || null,
         queue_entry_utc: this.queueEntryUtc,
         load_utc: this.loadUtc,
         wait_seconds: waitSeconds,

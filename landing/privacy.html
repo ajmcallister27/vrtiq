@@ -41,7 +41,8 @@
           <li>With your permission, the app uses your phone location to find when you enter and leave lift-terminal areas and to time your wait.</li>
           <li>While you ride, the app uses your phone barometer or GPS elevation to tell whether the chair is moving or stopped.</li>
           <li>Raw GPS coordinates, GPS trails, pressure readings, and altitude readings stay on your phone. They are not sent to our servers or stored in our database.</li>
-          <li>You can use the app without location permission by browsing live waits in fallback mode. Background location is used only if you allow it, so the app can keep low-power lift-area checks running. Native tracking uses balanced accuracy outside lift areas, switches to lift-area accuracy near terminals, and goes slower when the phone is still to save battery.</li>
+          <li>You can use the app without location permission by browsing live waits in fallback mode. Background location is used only if you allow it. In the installed phone app, choose <strong>Allow all the time</strong> (iPhone: <strong>Always Allow</strong>) so low-power lift-area checks can keep timing waits while the app is closed. Native tracking uses balanced accuracy outside lift areas, switches to lift-area accuracy near terminals, and goes slower when the phone is still to save battery.</li>
+          <li>Browsers and installed web apps (PWAs) only provide location while the app is open. For all-the-time background timing, use the vrtIQ phone app.</li>
         </ul>
 
         <h2>What the app sends to our servers</h2>
@@ -54,16 +55,16 @@
         <p>Wait estimates are saved so later reports can check how accurate they were. They contain lift-level data, not personal data.</p>
 
         <h2>Realistic voice cues</h2>
-        <p>Voice cues are off by default. The built-in neural voice runs fully on your device with a bundled open-source Piper model and ONNX Runtime. The cue text and the voice are processed on your phone; no cue text or audio is sent to our servers or to a voice service. The model is free and unlimited, and it works offline after the first load. If you choose a device voice instead, speech is made by your phone's built-in speech system. The cue text still stays on your device.</p>
+        <p>Voice cues and next-lift notifications are off until you turn them on. The built-in neural voices (Heart and Michael) run fully on your device with a bundled open-source Kokoro model and ONNX Runtime. The cue text and the voice are processed on your phone; no cue text or audio is sent to our servers or to a voice service. The model is free and unlimited, and it works offline after the first load. Next-lift notifications are created locally on your device. If you choose a device voice instead, speech is made by your phone's built-in speech system. The cue text still stays on your device.</p>
 
         <h2>Saved on your device</h2>
-        <p>Your phone keeps your app settings, selected mountains, pinned lifts, voice choice, a cached board snapshot for dead zones, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
+        <p>Your phone keeps your app settings, selected mountains, pinned lifts, theme, voice choice, notification setting, a cached board snapshot for dead zones, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
 
         <h2>Contact form</h2>
         <p>If you send a message with our <a href="/contact.html">contact form</a>, we receive the name, email address, and message you type. We use them only to read and answer your message. The message is saved for the site operator and sent by email to the operator's inbox. Please do not include sensitive personal information in the form.</p>
 
         <h2>Mountain staff accounts</h2>
-        <p>Mountain staff can sign in to the admin page with an email address and password. This is separate from the public app. The login token is stored in the browser and used only to manage that mountain's lifts and map areas.</p>
+        <p>Mountain staff can sign in to the admin page with an email address and password. This is separate from the public app. Super admins can create other admin accounts with different access levels: manager, operator, or viewer. The login token is stored in the browser and used only for the admin tools allowed by that account's access level, such as editing lifts, lift status, map areas, next-lift connections, or (for managers) the assigned mountain's settings.</p>
 
         <h2>Service providers</h2>
         <p>We use service providers to run vrtIQ:</p>

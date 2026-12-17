@@ -105,6 +105,37 @@ export async function getCachedBoard(resortIds) {
   }
 }
 
+const LATEST_BOARD_KEY = 'board:latest';
+
+export async function cacheLatestBoard(data) {
+  const record = { data, cachedAt: new Date().toISOString() };
+  try {
+    const database = await openDb();
+    const tx = database.transaction(KV_STORE, 'readwrite');
+    tx.objectStore(KV_STORE).put(record, LATEST_BOARD_KEY);
+    await txDone(tx);
+  } catch {
+    try { localStorage.setItem(FALLBACK_CACHE_PREFIX + LATEST_BOARD_KEY, JSON.stringify(record)); } catch { /* ignore */ }
+  }
+  return record;
+}
+
+export async function getLatestCachedBoard() {
+  try {
+    const database = await openDb();
+    const tx = database.transaction(KV_STORE, 'readonly');
+    const record = await requestToPromise(tx.objectStore(KV_STORE).get(LATEST_BOARD_KEY));
+    if (record) return record;
+  } catch {
+    // fall through to localStorage
+  }
+  try {
+    return safeParse(localStorage.getItem(FALLBACK_CACHE_PREFIX + LATEST_BOARD_KEY), null);
+  } catch {
+    return null;
+  }
+}
+
 export async function enqueuePendingObservation(observation) {
   const record = {
     local_id: newLocalId(),

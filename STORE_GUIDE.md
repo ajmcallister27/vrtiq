@@ -8,7 +8,7 @@ This guide covers the steps that need your accounts or a Mac. Everything that co
 | --- | --- | --- |
 | Landing page on `https://vrtiq.com` | Ready | Static files in `landing/`. Push to `master` deploys them with GitHub Pages. |
 | App on `https://vrtiq.com/app/` | Ready | `npm run build:landing` builds the React app with base `/app/` and API base `https://vrtiq.onrender.com/api/v1`. The GitHub Pages workflow runs it automatically and publishes `landing/app/` with the landing page. Old links redirect to `/app/...`. No DNS changes needed. |
-| Realistic voice | Ready, no key needed | Default voice is **John**, a public-domain Piper neural voice (`en_US-john-medium`). It runs in a Web Worker with ONNX Runtime WASM from bundled files in `public/piper/` (~63 MB). Free, unlimited, private, and offline after first load. Device voices stay as fallback. |
+| Realistic voice | Ready, no key needed | Built-in **Heart** and **Michael** Kokoro neural voices (`af_heart`, `am_michael`) run in a Web Worker with ONNX Runtime WASM from bundled files in `public/voice/` (~89 MB quantized model). Free, unlimited, private, and offline after first load. Voice cues and notifications start off. Device voices stay as fallback. |
 | Background lift timing and battery | Code ready; test on phones | Native shells use the patched background-geolocation plugin: slow balanced checks outside resorts, 10 s / 20 m accurate checks near terminals, automatic pause when stationary on iOS, and paused/slowed polling in the app when hidden or in battery saver. Render and GitHub Pages hosts need no new keys. |
 | Android app | Debug APK and unsigned release AAB previously built | Rebuild after these changes (`npm ci`, `npm run build:native`, `npx cap sync android`, `./gradlew assembleDebug`). A store upload needs your signing key. Device/emulator testing and Play Console steps remain. |
 | iPhone app | Xcode project synced and checked here | Cannot compile on Linux. Build and archive on a Mac with Xcode, then test background timing on a real iPhone. |
@@ -20,8 +20,8 @@ This guide covers the steps that need your accounts or a Mac. Everything that co
 
 ## 1. How the sites are arranged
 
-- **`https://vrtiq.com`** is the landing page, served from `landing/` by GitHub Pages. It links to `/app/`, shows `vrtiq.com/app` in the browser mockup, and explains the offline neural voice. Old `/admin`, `/glance`, and `/login` links redirect to `/app/...`.
-- **`https://vrtiq.com/app/`** is the web app. `.github/workflows/gh-pages.yml` runs `npm ci` and `npm run build:landing` on every push to `master`, then publishes `landing/`. The build sets `base: '/app/'` and API base `https://vrtiq.onrender.com/api/v1`, and creates route copies (`glance`, `admin`, `login`) for direct links. The `/app/` PWA manifest uses scope and start URL `/app/`; its service worker caches the app shell and the voice files (cache `vrtiq-piper-assets-v1`).
+- **`https://vrtiq.com`** is the landing page, served from `landing/` by GitHub Pages. It links to `/app/`, shows `vrtiq.com/app` in the browser mockup, and explains the offline neural voice. Old `/admin`, `/glance`, and `/login` links redirect to `/app/...`; the old At a glance link is gone.
+- **`https://vrtiq.com/app/`** is the web app. `.github/workflows/gh-pages.yml` runs `npm ci` and `npm run build:landing` on every push to `master`, then publishes `landing/`. The build sets `base: '/app/'` and API base `https://vrtiq.onrender.com/api/v1`, and creates route copies (`lifts`, `privacy`, `glance`, `admin`, `login`) for direct links. The `/app/` PWA manifest uses scope and start URL `/app/`, so the installed app opens to At a glance. Its service worker caches the app shell and the voice files (cache `vrtiq-voice-assets-v1`).
 - **Old `/app` worker cleanup:** `landing/sw.js` and `landing/registerSW.js` only unregister the old root-scope worker and clear old root caches. They leave the `/app/` worker and the offline voice cache alone.
 - **API and Render app:** the `vrtiq` Render service runs `backend/`. It serves the API at `https://vrtiq.onrender.com/api/v1` and can also serve a built app at `https://vrtiq.onrender.com/` from `backend/dist/`. After changing `src/`, run `npm run build:render` and commit `backend/dist/` if you want that Render-served copy refreshed. Native shells and `/app/` call the Render API URL directly. CORS already allows `vrtiq.com` and `*.vrtiq.com`.
 - **No custom domain or DNS step is needed.** `app.vrtiq.com` is not used.
@@ -47,12 +47,12 @@ curl -f https://vrtiq.onrender.com/health/ready
 
 The default voice is bundled with the app; there is nothing to buy, connect, or configure.
 
-- **Model:** `public/piper/voices/en_US-john-medium.onnx` (~61 MB), its JSON config, and its model card. The voice is public domain (LibriVox, trained by Bryce Beattie).
-- **Runtime:** `public/piper/piper_phonemize.wasm`, `piper_phonemize.data`, and `public/piper/ort/ort-wasm-simd-threaded.wasm` + `.mjs`, using `onnxruntime-web` and `@diffusionstudio/piper-wasm`. The Web Worker is `src/lib/piperWorker.js`; the UI client is `src/lib/piper.js`.
+- **Model:** `public/voice/model/onnx/model_quantized.onnx` (Kokoro-82M quantized, ~89 MB), `public/voice/model/voices/af_heart.bin` (Heart) and `am_michael.bin` (Michael), plus `config.json` and tokenizer files.
+- **Runtime:** `public/voice/ort/ort-wasm-simd-threaded.jsep.wasm` + `.mjs`, using `kokoro-js` bundled at `src/lib/kokoro.web.js`. The Web Worker is `src/lib/kokoroWorker.js`; the UI client is `src/lib/neuralVoice.js`. Cue wording lives in `src/lib/cues.js`.
 - **Privacy:** cue text is processed on the device and is not sent to a server or a voice provider. There is no server voice route and no API key.
 - **Offline:** the service worker caches the model and runtime after the first voice use in the `/app/` PWA. Native apps bundle the files locally. The app falls back to the device voice if the neural voice fails or cannot load.
-- **Size:** the voice is about 63 MB on first use; it is cached once and works offline after that. Keep `public/piper/` in the build and keep the `vrtiq-piper-assets-v1` cache when editing the landing cleanup scripts.
-- **Test in the app:** open **Voice cues** settings. The picker shows **John — Neural voice · offline & unlimited** first and **Device voices** below. Tap **Test next lift**; the first test can take a few seconds while the voice loads, then plays. On the web app, after that first test switch off the network and test again.
+- **Size:** the voice is about 89 MB on first use; it is cached once and works offline after that. Keep `public/voice/` in the build and keep the `vrtiq-voice-assets-v1` cache when editing the landing cleanup scripts.
+- **Test in the app:** open **Voice settings** from At a glance or the board. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. Tap **Test next lift**; the first test can take a few seconds while the voice loads, then plays. On the web app, after that first test switch off the network and test again.
 
 ---
 
@@ -64,7 +64,7 @@ The native shells keep location timing alive with a foreground service (Android)
 
 - **Adaptive watcher:** outside a resort the app asks for balanced accuracy, a 60 s interval, a 50 m displacement, and automatic pause when stationary on iOS. Once a sample enters a resort perimeter, it restarts the watcher with high accuracy, a 10 s interval, and a 20 m displacement for lift-terminal timing. Crossing back outside restores the low-power settings.
 - **Plugin patch:** `patches/@capacitor-community+background-geolocation+1.3.2.patch` replaces the plugin's hardcoded 1 s high-accuracy request with these options on Android (`LocationRequest.Builder`) and iOS (`kCLLocationAccuracyHundredMeters` / `kCLLocationAccuracyNearestTenMeters`, `pausesLocationUpdatesAutomatically`, `activityType = .fitness`). `npm ci` runs `postinstall` → `patch-package`, so rebuild the native apps to pick it up.
-- **Battery saver in the app:** board refresh slows from 20 s to 60 s, Glance slows from 30 s to 60 s, presence heartbeats slow outside a ride, background voice cues pause, and queued observations stay on the phone until battery is back or you refresh in the app. All polling skips ticks while the page is hidden, and resumes when it becomes visible.
+- **Battery saver in the app:** board refresh slows from 20 s to 60 s, At a glance slows from 30 s to 60 s, presence heartbeats slow outside a ride, background voice cues pause, and queued observations stay on the phone until battery is back or you refresh in the app. All polling skips ticks while the page is hidden, and resumes when it becomes visible.
 - **Browser PWA:** mobile browsers pause page location updates when the page is hidden, so the web app cannot guarantee true background timing. While it is open it uses coarse location outside resorts and GPS inside them. Use the debug native build for the full background experience.
 
 ### Test on a phone
@@ -100,8 +100,8 @@ Install `android/app/build/outputs/apk/debug/app-debug.apk` with `adb install -r
 
 - board loads live data from Render;
 - allow location **While using** and then **Allow all the time** for background timing;
-- open **Voice cues**, confirm **John — Neural voice · offline & unlimited** is selected, and test both cues; test again in airplane mode;
-- test background tracking with the screen locked, battery saver, offline queueing, pinned lifts, and the Glance tab.
+- open **Voice cues**, confirm **Heart** or **Michael** is selected, and test both cues; test again in airplane mode;
+- test background tracking with the screen locked, battery saver, offline queueing, pinned lifts, and the At a glance tab.
 
 ### Create your upload key and sign the release bundle
 
@@ -151,7 +151,7 @@ Before every release: bump `versionCode` and `versionName` in `android/app/build
    - **Notifications:** declare notification permission for pinned-lift alerts (app functionality).
 4. **Store listing:**
    - Short description: `Live ski lift waits, snow, and the best next lift before you drop in.`
-   - Full description: use the landing copy. Mention live waits, forecasts, snow, Glance view, the realistic offline voice, offline board, and that location stays on-device. Do not promise features that are not in the build.
+   - Full description: use the landing copy. Mention live waits, forecasts, snow, At a glance, the realistic offline voice, offline board, and that location stays on-device. Do not promise features that are not in the build.
    - App icon: `store-assets/play-icon-512.png`; feature graphic: `store-assets/play-feature-graphic-1024x500.png`.
    - Phone screenshots: `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
    - Category **Sports** (or Weather); contact `ajmcallister27@gmail.com`; support `https://vrtiq.com/contact.html`; website `https://vrtiq.com`; privacy policy `https://vrtiq.com/privacy.html`.
@@ -178,7 +178,7 @@ npx cap open ios
 3. In Xcode, select **App** → **Signing & Capabilities**, set **Team**, and confirm bundle ID `com.vrtiq.app`. `UIBackgroundModes = location` is already in `Info.plist`.
 4. Test on a simulator, then a real iPhone for real behavior:
    - allow location **While Using**, then **Always** for background checks;
-   - test the live board, Glance view, **Voice cues** with John (including airplane mode), and offline mode;
+   - test the live board, At a glance, **Voice cues** with Heart or Michael (including airplane mode), and offline mode;
    - check chair-motion detection (barometer needs a real device) and background timing with the screen locked;
    - check battery use and that iOS pauses stationary updates outside resorts.
 5. Increase **Build** (`CFBundleVersion`) for each upload. `MARKETING_VERSION` is 1.0.0.
@@ -192,7 +192,7 @@ npx cap open ios
 5. **App information:** privacy policy URL `https://vrtiq.com/privacy.html`; category Sports; age rating questionnaire; app icon is in the build (`store-assets/app-icon-1024.png` for reference).
 6. **App Privacy:** raw location and sensor data are processed on-device and not collected. Anonymous wait reports and the daily rotating app key, if reported, should match the policy (not linked to the user, not used for tracking, no advertising, no data sold).
 7. **Screenshots:** `store-assets/ios/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png` (1320×2868).
-8. **Version information:** subtitle `Skip the lift line`; description based on the landing copy (mention offline neural voice cues, live waits, forecasts, snow, Glance view, offline board); keywords `ski, lift, wait time, snow, snowboard, resort, line, forecast`; support URL `https://vrtiq.com/contact.html`; support email `ajmcallister27@gmail.com`.
+8. **Version information:** subtitle `Skip the lift line`; description based on the landing copy (mention offline neural voice cues, live waits, forecasts, snow, At a glance, offline board); keywords `ski, lift, wait time, snow, snowboard, resort, line, forecast`; support URL `https://vrtiq.com/contact.html`; support email `ajmcallister27@gmail.com`.
 9. **App Review notes:** explain background location: "vrtIQ uses background location only after permission to keep low-power lift-terminal checks while riding so wait times are timed without manual reports. Location uses coarse checks outside resorts and pauses when stationary. Raw location never leaves the phone. No login is needed." Mention that data may show "No open lifts" when lifts are closed.
 10. **Submit for review.** Answer any background-location or privacy questions with the clarification and updated build if needed.
 
@@ -209,7 +209,7 @@ npx cap open ios
 | Old service worker cleanup | `landing/sw.js`, `landing/registerSW.js` |
 | App build for Render | `backend/dist/` (generate with `npm run build:render`) |
 | Render API base | `https://vrtiq.onrender.com/api/v1` |
-| Offline neural voice | `public/piper/`, `src/lib/piper.js`, `src/lib/piperWorker.js` |
+| Offline neural voice | `public/voice/`, `src/lib/neuralVoice.js`, `src/lib/kokoroWorker.js`, `src/lib/kokoro.web.js`, `src/lib/cues.js` |
 | Low-power location patch | `patches/@capacitor-community+background-geolocation+1.3.2.patch` |
 | Android debug APK | `android/app/build/outputs/apk/debug/app-debug.apk` |
 | Android release AAB | `android/app/build/outputs/bundle/release/app-release.aab` |
@@ -221,7 +221,7 @@ npx cap open ios
 ## 7. Known limits and remaining checks
 
 - **Contact form email forwarding:** messages are saved for the super admin right away. Email forwarding to `ajmcallister27@gmail.com` turns on after you add `RESEND_API_KEY` in Render (see `TODO.md` section 1).
-- **Offline voice:** the `/app/` PWA and local builds were tested with real Piper synthesis, including a new cue while offline after the first load. On the web app the first load needs a connection; native builds bundle the voice. The first load is ~63 MB.
+- **Offline voice:** the `/app/` PWA and local builds were tested with real Kokoro synthesis (Heart and Michael), including a new cue while offline after the first load. On the web app the first load needs a connection; native builds bundle the voice. The first load is ~89 MB. Test on physical phones before release.
 - **Background timing:** native plugin options compile and unit tests cover the option choices and sample filtering, but the workspace has no Android emulator or iPhone. Real background and battery behavior must be tested on physical devices.
 - **Android:** debug APK and unsigned release AAB are built from this repo; rebuild after the plugin patch. They were not installed or run on an emulator/device in this Linux workspace.
 - **iPhone:** project syncs and checks pass, but Xcode cannot run on Linux. Build, TestFlight, and review require a Mac and Apple account.

@@ -139,7 +139,7 @@ export default function LiftEditorForm({
           <h3 className="font-display text-base font-bold text-ink">Edit {lift.name}</h3>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">Change lift details, status, and the three map zones.</p>
         </div>
-        <button type="button" onClick={onCancel} aria-label="Close lift editor" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-muted transition hover:text-ink">
+        <button type="button" onClick={onCancel} aria-label="Close lift editor" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -263,7 +263,7 @@ export default function LiftEditorForm({
               <label
                 key={item}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                  checked ? 'border-skyborder bg-skyfill text-skytext' : 'border-line bg-white text-muted hover:text-ink'
+                  checked ? 'border-skyborder bg-skyfill text-skytext' : 'border-line bg-surface text-muted hover:text-ink'
                 }`}
               >
                 <input
@@ -298,7 +298,7 @@ export default function LiftEditorForm({
                 aria-pressed={active}
                 onClick={() => setActiveZone(zone.key)}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${
-                  active ? 'bg-ink text-white' : 'border border-line bg-white text-muted hover:text-ink'
+                  active ? 'bg-ink text-onink' : 'border border-line bg-surface text-muted hover:text-ink'
                 }`}
               >
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: zone.color }} />
@@ -322,7 +322,7 @@ export default function LiftEditorForm({
       </div>
 
       {shownError && (
-        <div role="alert" data-testid="admin-lift-edit-error" className="rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
+        <div role="alert" data-testid="admin-lift-edit-error" className="rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
           {shownError}
         </div>
       )}
@@ -344,7 +344,7 @@ export default function LiftEditorForm({
             data-testid="admin-lift-delete"
             onClick={() => setConfirmDelete(true)}
             disabled={saving || deleting}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-peaktext transition hover:bg-peakfill disabled:opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-peaktext transition hover:bg-peakfill disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             Delete lift
@@ -353,7 +353,7 @@ export default function LiftEditorForm({
       </div>
 
       {confirmDelete && (
-        <div data-testid="admin-lift-delete-confirm" className="rounded-2xl border border-red-200 bg-peakfill/60 px-3.5 py-3">
+        <div data-testid="admin-lift-delete-confirm" className="rounded-2xl border border-line bg-peakfill/60 px-3.5 py-3">
           <p className="text-sm font-semibold text-ink">Delete {lift.name}?</p>
           <p className="mt-0.5 text-xs text-muted">This cannot be undone. Wait reports and predictions for this lift are removed too.</p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -362,7 +362,7 @@ export default function LiftEditorForm({
               data-testid="admin-confirm-delete-lift"
               onClick={onDelete}
               disabled={deleting}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-peaktext px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-peaktext px-4 py-2 text-sm font-semibold text-onink transition hover:opacity-90 disabled:opacity-50"
             >
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
               {deleting ? 'Deleting…' : 'Yes, delete lift'}

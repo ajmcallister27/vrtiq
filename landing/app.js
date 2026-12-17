@@ -2,7 +2,7 @@
   'use strict';
 
   // Old bookmarks from when the app lived at the site root go to /app/.
-  var appPaths = ['/admin', '/glance', '/login'];
+  var appPaths = ['/admin', '/glance', '/login', '/lifts', '/privacy'];
   var pathname = window.location.pathname;
   if (appPaths.some(function (path) { return pathname === path || pathname.indexOf(path + '/') === 0; })) {
     window.location.replace('/app' + pathname + window.location.search + window.location.hash);

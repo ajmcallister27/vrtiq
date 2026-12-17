@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (!('serviceWorker' in navigator)) return;
-  var APP_CACHE = 'vrtiq-piper-assets-v1';
+  var APP_CACHE = 'vrtiq-voice-assets-v1';
   function isRootScope(scope) {
     try {
       return new URL(scope, window.location.href).pathname.indexOf('/app/') !== 0;

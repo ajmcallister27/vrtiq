@@ -42,7 +42,7 @@ export default function SnowInsightChart({ insight }) {
           aria-pressed={selected === 'all'}
           onClick={() => setSelected('all')}
           className={`rounded-full px-3 py-2 text-xs font-semibold transition ${
-            selected === 'all' ? 'bg-ink text-white' : 'border border-line bg-white text-muted hover:text-ink'
+            selected === 'all' ? 'bg-ink text-onink' : 'border border-line bg-surface text-muted hover:text-ink'
           }`}
         >
           All conditions
@@ -55,7 +55,7 @@ export default function SnowInsightChart({ insight }) {
             aria-pressed={selected === condition.key}
             onClick={() => setSelected(condition.key)}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${
-              selected === condition.key ? 'bg-ink text-white' : 'border border-line bg-white text-muted hover:text-ink'
+              selected === condition.key ? 'bg-ink text-onink' : 'border border-line bg-surface text-muted hover:text-ink'
             }`}
           >
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: condition.color }} />

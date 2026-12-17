@@ -96,7 +96,7 @@ export default function ResortEditorForm({
     <form onSubmit={handleSubmit} data-testid="admin-resort-editor" className="card mt-4 p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Save className="h-4 w-4" /></span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-onink"><Save className="h-4 w-4" /></span>
           <div>
             <h2 className="font-display text-base font-bold text-ink">Edit {resort.name}</h2>
             <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
@@ -104,7 +104,7 @@ export default function ResortEditorForm({
             </p>
           </div>
         </div>
-        <button type="button" onClick={onCancel} aria-label="Close mountain editor" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-muted transition hover:text-ink">
+        <button type="button" onClick={onCancel} aria-label="Close mountain editor" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -208,7 +208,7 @@ export default function ResortEditorForm({
       </div>
 
       {shownError && (
-        <div role="alert" data-testid="admin-resort-edit-error" className="mt-3 rounded-xl border border-red-200 bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
+        <div role="alert" data-testid="admin-resort-edit-error" className="mt-3 rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
           {shownError}
         </div>
       )}
@@ -230,7 +230,7 @@ export default function ResortEditorForm({
             data-testid="admin-resort-delete"
             onClick={() => setConfirmDelete(true)}
             disabled={saving || deleting}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-peaktext transition hover:bg-peakfill disabled:opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-peaktext transition hover:bg-peakfill disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             Delete mountain
@@ -239,7 +239,7 @@ export default function ResortEditorForm({
       </div>
 
       {canDelete && confirmDelete && (
-        <div data-testid="admin-resort-delete-confirm" className="mt-3 rounded-2xl border border-red-200 bg-peakfill/60 px-3.5 py-3">
+        <div data-testid="admin-resort-delete-confirm" className="mt-3 rounded-2xl border border-line bg-peakfill/60 px-3.5 py-3">
           <p className="text-sm font-semibold text-ink">
             Delete {resort.name}{lifts.length > 0 ? ` and its ${lifts.length} lift${lifts.length === 1 ? '' : 's'}` : ''}?
           </p>
@@ -250,7 +250,7 @@ export default function ResortEditorForm({
               data-testid="admin-confirm-delete-resort"
               onClick={onDelete}
               disabled={deleting}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-peaktext px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-peaktext px-4 py-2 text-sm font-semibold text-onink transition hover:opacity-90 disabled:opacity-50"
             >
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
               {deleting ? 'Deleting…' : 'Yes, delete mountain'}

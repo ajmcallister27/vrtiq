@@ -6,16 +6,49 @@ async function signIn(page, email, password) {
   await page.getByTestId('login-submit').click();
 }
 
-test('public board: onboarding, snow data on predictions, goals, glance, offline cache, footer admin link, and clean copy', async ({ page, context }) => {
+test('at a glance home and public board: onboarding, snow data on predictions, goals, pins, offline cache, footer admin link, and clean copy', async ({ page, context }) => {
   const presenceResponse = page.waitForResponse((response) => response.url().includes('/api/v1/app/presence') && response.request().method() === 'POST');
   await page.goto('/');
   expect((await presenceResponse).status()).toBe(200);
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_visitor_key'))).toBeTruthy();
+
+  // The app opens straight to At a glance. First visit asks for location and
+  // explains the all-the-time background option.
   await expect(page.getByTestId('privacy-modal')).toBeVisible();
+  await expect(page.getByTestId('background-location-prompt')).toContainText('Allow location all the time');
+  await expect(page.getByTestId('background-location-prompt')).toContainText('only share location while the app is open');
   await expect(page.getByTestId('onboarding-enable')).toBeVisible();
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('privacy-modal')).toHaveCount(0);
-  await expect(page.getByTestId('fallback-mode-chip')).toBeVisible();
+  await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+  await expect(page.getByTestId('glance-recommendation-lift')).toBeVisible();
+  await expect(page.getByTestId('home-resort-select')).toHaveValue('alpental');
+  await expect(page.getByTestId('home-voice-toggle')).toContainText('Start voice cues');
+  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
+  await expect(page.getByTestId('home-enable-location')).toBeVisible();
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  const header = page.locator('header');
+  await expect(header.getByRole('link', { name: 'At a glance' })).toBeVisible();
+  await expect(header.getByRole('link', { name: 'Lift times' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^glance$/i })).toHaveCount(0);
+
+  // Footer has the contact form, link list, privacy policy, and admin link, with no Glance link.
+  const footer = page.locator('footer');
+  await expect(footer.getByTestId('app-contact-form')).toBeVisible();
+  for (const label of ['At a glance', 'Lift times', 'Privacy Policy', 'Contact']) {
+    await expect(footer.getByRole('link', { name: label, exact: true })).toBeVisible();
+  }
+  await expect(footer.getByTestId('footer-admin-link')).toBeVisible();
+  await expect(footer.getByRole('link', { name: /glance view/i })).toHaveCount(0);
+  await expect(footer.getByRole('link', { name: 'Lift times' })).toHaveAttribute('href', '/lifts');
+  await expect(footer.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
+  await expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '#contact');
+  await expect(header.getByRole('link', { name: /admin/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /b2b|simulator/i })).toHaveCount(0);
+
+  // Open the full board.
+  await header.getByRole('link', { name: 'Lift times' }).click();
+  await expect(page).toHaveURL(/\/lifts/);
 
   // Both launch mountains load with lift cards, comparison, and snow reports.
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
@@ -53,11 +86,6 @@ test('public board: onboarding, snow data on predictions, goals, glance, offline
     expect(bodyText).not.toContain(banned);
   }
 
-  // Admin link sits only in the footer; no B2B or simulator links exist.
-  await expect(page.getByTestId('footer-admin-link')).toBeVisible();
-  await expect(page.locator('header').getByRole('link', { name: /admin/i })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /b2b|simulator/i })).toHaveCount(0);
-
   // The ski/snowboard switch is gone. Flat-exit notes show for every rider.
   await expect(page.getByTestId('mode-toggle')).toHaveCount(0);
   expect(await page.getByTestId('lift-card-armstrong-express').getAttribute('data-snowboard-highlight')).toBeNull();
@@ -73,24 +101,32 @@ test('public board: onboarding, snow data on predictions, goals, glance, offline
   await expect(page.getByTestId('goal-balanced')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
 
-  // Pin a lift and check the glance view.
+  // Pin a lift on the board and see it at a glance on the home page.
   const pin = page.getByTestId('pin-armstrong-express');
   await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
   const pinned = await page.evaluate(() => JSON.parse(localStorage.getItem('vrtiq_pinned_lifts') || '[]'));
   expect(pinned).toContain('armstrong-express');
-  await page.goto('/glance');
+  await header.getByRole('link', { name: 'At a glance' }).click();
   await expect(page.getByTestId('glance-recommendation')).toBeVisible();
   await expect(page.getByTestId('glance-lift-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('glance-lift-armstrong-express')).toContainText('Armstrong Express');
-  await page.getByRole('link', { name: 'Board' }).click();
+  await header.getByRole('link', { name: 'Lift times' }).click();
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
 
-  // Location settings can be reopened and closed.
+  // Location settings can be reopened and closed on the board.
   await page.getByTestId('location-settings').click();
   await expect(page.getByTestId('privacy-modal')).toBeVisible();
+  await expect(page.getByTestId('background-location-prompt')).toBeVisible();
   await page.getByRole('button', { name: 'Close location settings' }).click();
   await expect(page.getByTestId('privacy-modal')).toHaveCount(0);
+
+  // Old /glance bookmarks open the new At a glance home.
+  await page.goto('/glance');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+  await header.getByRole('link', { name: 'Lift times' }).click();
+  await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
 
   // Board snapshot is cached in IndexedDB for dead zones.
   await expect.poll(async () => page.evaluate(async () => {
@@ -124,11 +160,18 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto('/');
   await page.getByTestId('onboarding-fallback').click();
-  await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
-  await expect(page.getByTestId('snow-summary-alpental')).toBeVisible();
-  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+  await expect(page.getByTestId('glance-recommendation-lift')).toBeVisible();
+  await expect(page.getByTestId('home-voice-card')).toBeVisible();
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  await expect(page.getByTestId('topbar-install-button')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+
+  // Without a browser install event, the Install help explains the manual steps.
+  await page.getByTestId('install-button').click();
+  await expect(page.getByTestId('install-help')).toBeVisible();
+  await expect(page.getByTestId('install-help')).toContainText(/Install app|Add to Home Screen/);
 
   const manifestResponse = await page.request.get('/manifest.webmanifest');
   expect(manifestResponse.status()).toBe(200);
@@ -138,6 +181,7 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   expect(manifest.start_url).toBe('/');
   expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
   expect(manifest.icons.some((icon) => icon.sizes === '512x512')).toBe(true);
+  expect(manifest.shortcuts.map((item) => item.name)).toEqual(expect.arrayContaining(['At a Glance', 'Lift Times']));
 
   const swReady = await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) return false;
@@ -146,6 +190,135 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   });
   expect(swReady).toBe(true);
   await context.close();
+});
+
+test('home: at a glance controls, install prompt, theme switch, notifications, voice settings, and footer contact and privacy', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__notifications = [];
+    window.__installPrompted = false;
+    class MockNotification {
+      static permission = 'default';
+      static requestPermission() {
+        MockNotification.permission = 'granted';
+        return Promise.resolve('granted');
+      }
+      constructor(title, options) {
+        window.__notifications.push({ title, options });
+      }
+    }
+    Object.defineProperty(window, 'Notification', { value: MockNotification, configurable: true, writable: true });
+    if (typeof ServiceWorkerRegistration !== 'undefined') {
+      Object.defineProperty(ServiceWorkerRegistration.prototype, 'showNotification', {
+        value: function showNotification(title, options) {
+          window.__notifications.push({ title, options });
+          return Promise.resolve();
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
+    class MockAudio {
+      constructor(src) { this.src = src; }
+      play() { return Promise.resolve(); }
+      pause() {}
+    }
+    Object.defineProperty(window, 'Audio', { value: MockAudio, configurable: true, writable: true });
+  });
+  await page.route('**/voice/model/**', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByTestId('privacy-modal')).toBeVisible();
+  await expect(page.getByTestId('background-location-prompt')).toContainText('Allow location all the time');
+  await page.getByTestId('onboarding-fallback').click();
+  await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+
+  // Light and dark mode switch and persist across reloads.
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+  await expect(page.getByTestId('theme-toggle')).toHaveAttribute('aria-label', 'Switch to dark mode');
+  await page.getByTestId('theme-toggle').click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_theme'))).toBe('dark');
+  await page.reload();
+  await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+  await page.getByTestId('theme-toggle').click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_theme'))).toBe('light');
+
+  // Install prompt appears on the home page and calls the browser prompt when offered.
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  await page.getByTestId('install-button').click();
+  await expect(page.getByTestId('install-help')).toBeVisible();
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt');
+    event.prompt = () => {
+      window.__installPrompted = true;
+      return Promise.resolve();
+    };
+    event.userChoice = Promise.resolve({ outcome: 'accepted' });
+    window.dispatchEvent(event);
+  });
+  await expect(page.getByTestId('install-button')).toContainText('Install vrtIQ');
+  await page.getByTestId('install-button').click();
+  await expect(page.getByTestId('install-status')).toContainText('Installing');
+  expect(await page.evaluate(() => window.__installPrompted)).toBe(true);
+
+  // Voice cues start from the home card with the new Kokoro voices.
+  await expect(page.getByTestId('home-voice-toggle')).toContainText('Start voice cues');
+  await expect(page.getByTestId('home-voice-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('home-voice-settings').click();
+  const homeVoiceSelect = page.getByTestId('voice-select');
+  await expect(homeVoiceSelect).toBeVisible();
+  await expect(homeVoiceSelect).toHaveValue('kokoro:af_heart');
+  await expect(homeVoiceSelect.locator('option')).toHaveCount(2);
+  await expect(homeVoiceSelect.locator('option[value="kokoro:af_heart"]')).toContainText('Heart');
+  await expect(homeVoiceSelect.locator('option[value="kokoro:am_michael"]')).toContainText('Michael');
+  await homeVoiceSelect.selectOption('kokoro:am_michael');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('kokoro');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('am_michael');
+  await homeVoiceSelect.selectOption('kokoro:af_heart');
+  await page.getByTestId('voice-panel-close').click();
+  await page.getByTestId('home-voice-toggle').click();
+  await expect(page.getByTestId('home-voice-toggle')).toContainText('Voice cues on');
+  await expect(page.getByTestId('home-voice-toggle')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_audio_enabled'))).toBe('1');
+
+  // Notifications turn on from the home card and stay local.
+  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
+  await page.getByTestId('home-notifications-toggle').click();
+  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Notifications on');
+  await expect(page.getByTestId('home-notifications-status')).toContainText('Next-lift notifications are on');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('1');
+  await expect.poll(() => page.evaluate(() => (window.__notifications || []).length)).toBeGreaterThan(0);
+  await page.getByTestId('home-notifications-toggle').click();
+  await expect(page.getByTestId('home-notifications-toggle')).toContainText('Turn on notifications');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('0');
+
+  // Browser location settings explain the background limit honestly.
+  await expect(page.getByTestId('home-background-enable')).toHaveCount(0);
+  await page.getByTestId('home-enable-location').click();
+  await expect(page.getByTestId('privacy-modal')).toBeVisible();
+  await expect(page.getByTestId('background-location-prompt')).toContainText('Allow location all the time');
+  await expect(page.getByTestId('background-location-prompt')).toContainText('only share location while the app is open');
+  await page.getByRole('button', { name: 'Close location settings' }).click();
+  await expect(page.getByTestId('privacy-modal')).toHaveCount(0);
+
+  // Footer contact form sends a message and shows a status message.
+  const footer = page.locator('footer');
+  await footer.getByTestId('contact-name').fill('Home Rider');
+  await footer.getByTestId('contact-email').fill('home-rider@example.com');
+  await footer.getByTestId('contact-message').fill('Testing the app contact form.');
+  await footer.getByTestId('contact-submit').click();
+  await expect(footer.getByTestId('contact-status')).toContainText(/Thanks|received|sent/i);
+
+  // Footer privacy policy opens inside the app.
+  await footer.getByRole('link', { name: 'Privacy Policy' }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByTestId('app-privacy-page')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
+  await expect(page.getByTestId('app-privacy-page')).toContainText('Allow all the time');
+  await expect(page.getByTestId('app-privacy-page')).toContainText('Heart and Michael');
+  await expect(page.getByTestId('app-privacy-page')).toContainText('Contact form');
+  await expect(page.getByTestId('app-privacy-page')).toContainText('Super admins can create other admin accounts');
 });
 
 test('admin: footer link, login required, no public demo credentials, snow graph, lift status, and removed routes', async ({ page }) => {
@@ -368,7 +541,7 @@ test('admin: add a mountain and a lift with automation', async ({ page }) => {
   await expect(page.locator('[data-testid^="admin-lift-"]').filter({ hasText: 'E2E Magic Carpet' })).toContainText('2 of 2 runs open');
 
   // The public board shows the new mountain and its open lift.
-  await page.goto('/?resorts=e2e-peak');
+  await page.goto('/lifts?resorts=e2e-peak');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('resort-section-e2e-peak')).toBeVisible();
   await expect(page.getByTestId('resort-section-e2e-peak')).toContainText('E2E Peak');
@@ -420,6 +593,107 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await context.close();
 });
 
+test('admin: create admins with different access levels and edit next-lift connections', async ({ page }) => {
+  await page.goto('/admin');
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
+  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+
+  // Super admin sees the admin accounts section with access-level choices.
+  await expect(page.getByTestId('admin-users-section')).toBeVisible();
+  await expect(page.getByTestId('admin-user-level').locator('option')).toHaveText([
+    'Super admin', 'Resort manager', 'Lift operator', 'Viewer',
+  ]);
+  await expect(page.getByTestId('admin-user-list')).toContainText('admin@vrtiq.app');
+  await expect(page.getByTestId('admin-user-list')).toContainText('operator@summitwest.com');
+
+  // Create a viewer account for Alpental.
+  await page.getByTestId('admin-user-email').fill('e2e-viewer@alpental.com');
+  await page.getByTestId('admin-user-password').fill('e2e-viewer-pass-2026');
+  await page.getByTestId('admin-user-level').selectOption('viewer');
+  await page.getByTestId('admin-user-resort').selectOption('alpental');
+  await page.getByTestId('admin-user-submit').click();
+  await expect(page.getByTestId('admin-user-list')).toContainText('e2e-viewer@alpental.com');
+  const token = await page.evaluate(() => localStorage.getItem('vrtiq_token'));
+  const usersResponse = await page.request.get('/api/v1/admin/users', { headers: { Authorization: `Bearer ${token}` } });
+  const users = (await usersResponse.json()).users;
+  const viewer = users.find((account) => account.email === 'e2e-viewer@alpental.com');
+  expect(viewer.access_level).toBe('viewer');
+  expect(viewer.assigned_resort_id).toBe('alpental');
+
+  // The new viewer can sign in but cannot change lift status.
+  const viewerLogin = await page.request.post('/api/v1/auth/login', { data: { email: 'e2e-viewer@alpental.com', password: 'e2e-viewer-pass-2026' } });
+  expect(viewerLogin.status()).toBe(200);
+  const viewerToken = (await viewerLogin.json()).token;
+  expect((await page.request.post('/api/v1/admin/lifts/armstrong-express/status', {
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    data: { status: 'closed' },
+  })).status()).toBe(403);
+
+  // Promote the account to Lift operator, reset its password, and verify both.
+  await page.getByTestId(`admin-user-level-${viewer.id}`).selectOption('operator');
+  await page.getByTestId(`admin-user-password-${viewer.id}`).fill('e2e-operator-pass-2026');
+  await page.getByTestId(`admin-user-save-${viewer.id}`).click();
+  const viewerRow = page.getByTestId(`admin-user-row-${viewer.id}`);
+  await expect(viewerRow).toContainText('Lift operator');
+  await expect(page.getByTestId('admin-notice')).toContainText('Saved access for e2e-viewer@alpental.com');
+  expect((await page.request.post('/api/v1/auth/login', { data: { email: 'e2e-viewer@alpental.com', password: 'e2e-viewer-pass-2026' } })).status()).toBe(401);
+  const newLogin = await page.request.post('/api/v1/auth/login', { data: { email: 'e2e-viewer@alpental.com', password: 'e2e-operator-pass-2026' } });
+  expect(newLogin.status()).toBe(200);
+  const operatorToken = (await newLogin.json()).token;
+  expect((await page.request.post('/api/v1/admin/lifts/armstrong-express/status', {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    data: { status: 'open' },
+  })).status()).toBe(200);
+
+  // Remove the test account.
+  await page.getByTestId(`admin-user-delete-${viewer.id}`).click();
+  await expect(viewerRow).toHaveCount(0);
+  await expect(page.getByTestId('admin-notice')).toContainText('Removed e2e-viewer@alpental.com');
+
+  // Next-lift connections and per-lift mode are editable from admin.
+  await expect(page.getByTestId('admin-connections-section')).toBeVisible();
+  const seedConnection = page.getByTestId('connection-row-wildside-triple-60');
+  await expect(seedConnection).toContainText('Wildside');
+  await expect(seedConnection).toContainText('Triple 60');
+  await expect(seedConnection).toContainText('Open');
+  await page.getByTestId('connection-toggle-wildside-triple-60').click();
+  await expect(seedConnection).toContainText('Closed');
+  await expect(page.getByTestId('admin-notice')).toContainText('Wildside → Triple 60 is now closed.');
+  await page.getByTestId('connection-toggle-wildside-triple-60').click();
+  await expect(seedConnection).toContainText('Open');
+
+  await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
+  const modeSelect = page.getByTestId('next-lift-mode-wildside');
+  await expect(modeSelect).toHaveValue('auto');
+  await modeSelect.selectOption('custom');
+  await expect(page.getByTestId('admin-notice')).toContainText('Next-lift choices for Wildside set to custom connections only.');
+  const customRecommendation = await page.request.post('/api/v1/routing/recommend', {
+    data: { from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true },
+  });
+  expect(customRecommendation.status()).toBe(200);
+  const customBody = await customRecommendation.json();
+  expect(customBody.accessible_lifts.map((lift) => lift.lift_id)).toEqual(['triple-60']);
+  await modeSelect.selectOption('auto');
+  await expect(page.getByTestId('admin-notice')).toContainText('Next-lift choices for Wildside set to same mountain + open connections.');
+
+  // Add and remove a connection through the admin form.
+  await page.getByTestId('connection-from').selectOption('wildside');
+  await page.getByTestId('connection-to').selectOption('central-express');
+  await page.getByTestId('connection-status-select').selectOption('open');
+  await page.getByTestId('connection-label').fill('E2E crossover');
+  await page.getByTestId('connection-add-submit').click();
+  await expect(page.getByTestId('connection-list')).toContainText('Central Express');
+  await expect(page.getByTestId('connection-list')).toContainText('E2E crossover');
+  const connectionsResponse = await page.request.get('/api/v1/admin/connections', { headers: { Authorization: `Bearer ${token}` } });
+  const connections = (await connectionsResponse.json()).connections;
+  const added = connections.find((connection) => connection.from_lift_id === 'wildside' && connection.to_lift_id === 'central-express');
+  expect(added).toBeTruthy();
+  await page.getByTestId(`connection-delete-${added.id}`).click();
+  await expect(page.getByTestId(`connection-row-${added.id}`)).toHaveCount(0);
+  await expect(page.getByTestId('admin-notice')).toContainText('Removed Wildside → Central Express.');
+});
+
 test('voice settings: offline neural voice, device fallback, saved choice, and voice cue tests', async ({ page }) => {
   await page.addInitScript(() => {
     const voices = [
@@ -459,22 +733,25 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
     Object.defineProperty(window, 'Audio', { value: MockAudio, configurable: true, writable: true });
   });
 
-  await page.goto('/');
+  await page.goto('/lifts');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues off');
+  await page.getByTestId('audio-toggle').click();
   await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues on');
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-panel')).toBeVisible();
   const voiceSelect = page.getByTestId('voice-select');
   await expect(voiceSelect).toBeVisible();
-  // The bundled offline neural voice is first and default; English device voices follow.
-  await expect(voiceSelect.locator('option')).toHaveCount(4);
-  await expect(voiceSelect).toHaveValue('piper:en_US-john-medium');
+  // The built-in Kokoro voices are first and default; English device voices follow.
+  await expect(voiceSelect.locator('option')).toHaveCount(5);
+  await expect(voiceSelect).toHaveValue('kokoro:af_heart');
+  await expect(voiceSelect.locator('option[value="kokoro:am_michael"]')).toContainText('Michael');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('neural voice');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('offline');
-  await expect(page.getByTestId('voice-cue-preview')).toContainText('next for a');
+  await expect(page.getByTestId('voice-cue-preview')).toContainText('Next up is');
 
-  // Test the next-lift cue with the real offline neural voice (Piper in a worker).
+  // Test the next-lift cue with the real offline neural voice (Kokoro in a worker).
   await page.getByTestId('voice-test-next').click();
   await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue', { timeout: 45_000 });
   const played = await page.evaluate(() => window.__playedAudio);
@@ -490,7 +767,7 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await page.getByTestId('voice-test-no-lift').click();
   await expect(page.getByTestId('voice-test-status')).toContainText('Playing the no-open-lift cue');
   let spoken = await page.evaluate(() => window.__spoken);
-  expect(spoken[spoken.length - 1].text).toContain('No open lift meets your goal right now.');
+  expect(spoken[spoken.length - 1].text).toContain('No open lift you can reach from here fits your goal right now.');
   expect(spoken[spoken.length - 1].voice).toBe('samantha');
   await page.getByTestId('voice-stop').click();
   await expect(page.getByTestId('voice-test-status')).toContainText('Voice stopped');
@@ -503,14 +780,20 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-select')).toHaveValue('espeak-en');
 
-  // Switching back to the neural voice saves that choice too.
-  await page.getByTestId('voice-select').selectOption('piper:en_US-john-medium');
-  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('piper');
-  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('en_US-john-medium');
+  // Switching back to the Kokoro neural voices saves the chosen voice too.
+  await page.getByTestId('voice-select').selectOption('kokoro:af_heart');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('kokoro');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('af_heart');
   await page.reload();
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
   await page.getByTestId('voice-settings-toggle').click();
-  await expect(page.getByTestId('voice-select')).toHaveValue('piper:en_US-john-medium');
+  await expect(page.getByTestId('voice-select')).toHaveValue('kokoro:af_heart');
+  await page.getByTestId('voice-select').selectOption('kokoro:am_michael');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('am_michael');
+  await page.reload();
+  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await page.getByTestId('voice-settings-toggle').click();
+  await expect(page.getByTestId('voice-select')).toHaveValue('kokoro:am_michael');
   await page.getByTestId('voice-panel-close').click();
   await expect(page.getByTestId('voice-panel')).toHaveCount(0);
 });

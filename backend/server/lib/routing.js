@@ -1,6 +1,7 @@
 import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, nowIso, uuid } from './util.js';
 import { getLiftStateRow, recalculateLiftWaitState } from './forecast.js';
+import { resolveNextLiftChoices } from './connections.js';
 
 export const ROUTING_GOALS = ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'];
 export const ACTIVE_ROUTE_WINDOW_MINUTES = 10;
@@ -183,16 +184,36 @@ export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 
   };
 }
 
-export async function recommendRoutes(db, { resortId, goal = 'balanced', count = 1, now = new Date(), rng = Math.random, persist = true } = {}) {
+export async function recommendRoutes(db, { resortId = null, fromLiftId = null, goal = 'balanced', count = 1, now = new Date(), rng = Math.random, persist = true } = {}) {
   if (!ROUTING_GOALS.includes(goal)) {
     throw Object.assign(new Error(`Unknown routing goal '${goal}'`), { statusCode: 400 });
   }
-  const resort = await get(db, 'SELECT * FROM resorts WHERE id = ?', resortId);
+
+  let sourceResortId = resortId ? String(resortId) : null;
+  let fromLift = null;
+  let liftRows = [];
+  if (fromLiftId) {
+    // Next-lift choices are limited to lifts reachable from the lift just ridden.
+    const choices = await resolveNextLiftChoices(db, String(fromLiftId));
+    if (!choices) throw Object.assign(new Error('Starting lift not found'), { statusCode: 404 });
+    fromLift = choices.fromLift;
+    sourceResortId = fromLift.resort_id;
+    if (choices.liftIds.length > 0) {
+      const placeholders = choices.liftIds.map(() => '?').join(',');
+      liftRows = await all(db, `SELECT * FROM lifts WHERE id IN (${placeholders}) ORDER BY name ASC`, ...choices.liftIds);
+    }
+  } else {
+    if (!sourceResortId) throw Object.assign(new Error('resort_id is required'), { statusCode: 400 });
+    liftRows = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', sourceResortId);
+  }
+
+  const resort = await get(db, 'SELECT * FROM resorts WHERE id = ?', sourceResortId);
   if (!resort) {
     throw Object.assign(new Error('Resort not found'), { statusCode: 404 });
   }
+  const resortRows = await all(db, 'SELECT id, name FROM resorts');
+  const resortNameById = new Map(resortRows.map((row) => [row.id, row.name]));
 
-  const liftRows = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resortId);
   const candidates = [];
   for (const lift of liftRows) {
     let state = await getLiftStateRow(db, lift.id);
@@ -201,6 +222,7 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
       lift_id: lift.id,
       id: lift.id,
       resort_id: lift.resort_id,
+      resort_name: resortNameById.get(lift.resort_id) || lift.resort_id,
       name: lift.name,
       status: lift.status,
       vertical_feet: lift.vertical_feet,
@@ -215,12 +237,16 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
   }
 
   const cutoffIso = new Date(new Date(now).getTime() - ACTIVE_ROUTE_WINDOW_MINUTES * 60_000).toISOString();
-  const activeRows = await all(
-    db,
-    'SELECT lift_id, SUM(rider_count) AS active FROM routing_recommendations WHERE resort_id = ? AND recommended_at_utc >= ? GROUP BY lift_id',
-    resortId,
-    cutoffIso
-  );
+  let activeRows = [];
+  if (candidates.length > 0) {
+    const placeholders = candidates.map(() => '?').join(',');
+    activeRows = await all(
+      db,
+      `SELECT lift_id, SUM(rider_count) AS active FROM routing_recommendations WHERE lift_id IN (${placeholders}) AND recommended_at_utc >= ? GROUP BY lift_id`,
+      ...candidates.map((candidate) => candidate.lift_id),
+      cutoffIso
+    );
+  }
   const activeCounts = Object.fromEntries(activeRows.map((row) => [row.lift_id, Number(row.active) || 0]));
   const activeBefore = { ...activeCounts };
 
@@ -232,14 +258,16 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     rng,
   });
 
+  const liftById = new Map(candidates.map((candidate) => [candidate.lift_id, candidate]));
   const recommendedAt = nowIso(now);
   if (persist) {
     for (const assignment of result.assignments) {
+      const target = liftById.get(assignment.lift_id);
       await run(
         db,
         'INSERT INTO routing_recommendations (id, resort_id, lift_id, recommended_at_utc, goal, rider_count) VALUES (?, ?, ?, ?, ?, ?)',
         uuid(),
-        resortId,
+        target?.resort_id || sourceResortId,
         assignment.lift_id,
         recommendedAt,
         goal,
@@ -248,7 +276,6 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     }
   }
 
-  const liftById = new Map(candidates.map((candidate) => [candidate.lift_id, candidate]));
   const totalAssigned = result.assignments.reduce((sum, item) => sum + item.riders, 0);
   const distribution = result.assignments.map((assignment) => {
     const candidate = liftById.get(assignment.lift_id);
@@ -257,6 +284,8 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     return {
       lift_id: assignment.lift_id,
       lift_name: candidate?.name || assignment.lift_id,
+      resort_id: candidate?.resort_id || sourceResortId,
+      resort_name: candidate?.resort_name || resort.name,
       riders: assignment.riders,
       share_pct: totalAssigned > 0 ? Number(((assignment.riders / totalAssigned) * 100).toFixed(1)) : 0,
       predicted_arrival_wait_minutes: candidate?.predicted_arrival_wait_minutes ?? 0,
@@ -274,6 +303,8 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     primary = {
       lift_id: p.lift_id,
       lift_name: p.name,
+      resort_id: p.resort_id,
+      resort_name: p.resort_name,
       predicted_arrival_wait_minutes: p.predicted_arrival_wait_minutes,
       displayed_wait_minutes: p.displayed_wait_minutes,
       ride_time_minutes: p.ride_time_minutes,
@@ -289,18 +320,40 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
 
   let message = `Recommended ${primary?.lift_name || 'no lift'}: ${primary?.predicted_arrival_wait_minutes ?? 0} min projected wait.`;
   if (!primary) {
-    message = goal === 'shortest_lines'
-      ? 'No open lift has a projected wait under 5 minutes right now. Try Balanced.'
-      : goal === 'blue_runs'
-        ? 'No open blue-terrain lift is available right now.'
-        : 'No open lifts are available right now.';
+    if (fromLift) {
+      message = goal === 'shortest_lines'
+        ? `No open lift you can reach from ${fromLift.name} has a projected wait under 5 minutes right now. Try Balanced.`
+        : goal === 'blue_runs'
+          ? `No open blue-terrain lift you can reach from ${fromLift.name} is available right now.`
+          : `No open lift you can reach from ${fromLift.name} is available right now.`;
+    } else {
+      message = goal === 'shortest_lines'
+        ? 'No open lift has a projected wait under 5 minutes right now. Try Balanced.'
+        : goal === 'blue_runs'
+          ? 'No open blue-terrain lift is available right now.'
+          : 'No open lifts are available right now.';
+    }
   } else if (result.riderCount > 1) {
     message = `Split ${totalAssigned} riders across ${distribution.length} lift${distribution.length === 1 ? '' : 's'} using live capacity and effective wait.`;
   }
 
   return {
-    resort_id: resortId,
+    resort_id: sourceResortId,
     resort_name: resort.name,
+    from_lift: fromLift ? {
+      lift_id: fromLift.id,
+      lift_name: fromLift.name,
+      resort_id: fromLift.resort_id,
+      resort_name: resortNamesFor(fromLift.resort_id, resortNameById, resort.name),
+      next_lift_mode: fromLift.next_lift_mode || 'auto',
+    } : null,
+    accessible_lifts: candidates.map((c) => ({
+      lift_id: c.lift_id,
+      lift_name: c.name,
+      resort_id: c.resort_id,
+      resort_name: c.resort_name,
+      status: c.status,
+    })),
     goal,
     count: result.riderCount,
     persisted: Boolean(persist),
@@ -312,6 +365,8 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     qualifying_lifts: result.qualifying.map((c) => ({
       lift_id: c.lift_id,
       lift_name: c.name,
+      resort_id: c.resort_id,
+      resort_name: c.resort_name,
       goal_score: c.goal_score,
       effective_wait_minutes: c.effective_wait_minutes,
       predicted_arrival_wait_minutes: c.predicted_arrival_wait_minutes,
@@ -319,4 +374,8 @@ export async function recommendRoutes(db, { resortId, goal = 'balanced', count =
     })),
     message,
   };
+}
+
+function resortNamesFor(resortId, map, fallback) {
+  return map.get(resortId) || fallback;
 }

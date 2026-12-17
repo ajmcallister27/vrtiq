@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  BellRing, CloudSnow, Glasses, Loader2, LocateFixed, MapPin, RefreshCw,
+  Activity, BellRing, CloudSnow, Loader2, LocateFixed, MapPin, RefreshCw,
   Search, Settings2, Volume2, VolumeX, X, Route, BatteryWarning, WifiOff, Radio,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -12,6 +12,7 @@ import { isOfflineNow } from '@/lib/deviceState';
 import { getOnboardingMode, setOnboardingMode, getRoutingGoal, setRoutingGoal } from '@/lib/onboarding';
 import { computePinnedAlerts, getPinnedLiftIds, setAlertLevels, togglePinnedLift } from '@/lib/pins';
 import { GOAL_LABELS, forecastDayLabel, formatClockTime, formatRelativeTime, formatShortDate, resortAverageWaitText, waitBadgeClass } from '@/lib/format';
+import { cacheLatestBoard } from '@/lib/offlineStore';
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
@@ -70,7 +71,7 @@ function SnowReport({ resort }) {
       {forecast.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3" data-testid={`snow-forecast-${resort.id}`}>
           {forecast.slice(0, 3).map((day) => (
-            <span key={day.date} className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink">
+            <span key={day.date} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink">
               <span className="text-muted">{forecastDayLabel(day.date)}</span>
               {Number(day.snowfall_inches || 0)} in snow
               {day.high_f !== null && day.high_f !== undefined && (
@@ -175,6 +176,7 @@ export default function LiftBoard() {
       setFromCache(false);
       setCachedAt(null);
       await cacheBoard(selectedResorts, data);
+      cacheLatestBoard(data).catch(() => {});
     } catch (error) {
       const cached = await getCachedBoard(selectedResorts);
       if (cached) {
@@ -243,14 +245,23 @@ export default function LiftBoard() {
     }
   }, []);
 
-  // Routing for the first selected mountain.
+  // Routing for the first selected mountain, or from the lift the rider is on.
   const primaryResort = useMemo(() => {
     if (!board?.resorts) return null;
     return board.resorts.find((resort) => resort.id === selectedResorts[0]) || board.resorts[0] || null;
   }, [board, selectedResorts]);
+  const ridingLiftId = tracking.snapshot?.state === 'RIDING_LIFT' ? tracking.snapshot.lift_id : null;
+  const ridingLiftName = useMemo(() => {
+    if (!ridingLiftId) return null;
+    for (const resort of board?.resorts || []) {
+      const found = (resort.lifts || []).find((lift) => lift.id === ridingLiftId);
+      if (found) return found.name;
+    }
+    return null;
+  }, [board, ridingLiftId]);
 
   useEffect(() => {
-    if (!primaryResort?.id) {
+    if (!primaryResort?.id && !ridingLiftId) {
       setRecommendation(null);
       return undefined;
     }
@@ -263,7 +274,10 @@ export default function LiftBoard() {
     let cancelled = false;
     setRecommendationLoading(true);
     setRecommendationError(null);
-    api.routing.recommend({ resort_id: primaryResort.id, goal, count: 1 })
+    const payload = ridingLiftId
+      ? { from_lift_id: ridingLiftId, goal, count: 1 }
+      : { resort_id: primaryResort.id, goal, count: 1 };
+    api.routing.recommend(payload)
       .then((result) => { if (!cancelled) setRecommendation(result); })
       .catch((error) => {
         if (!cancelled) {
@@ -273,7 +287,7 @@ export default function LiftBoard() {
       })
       .finally(() => { if (!cancelled) setRecommendationLoading(false); });
     return () => { cancelled = true; };
-  }, [goal, primaryResort?.id, isOffline]);
+  }, [goal, primaryResort?.id, ridingLiftId, isOffline]);
 
   const handleGoal = (nextGoal) => {
     setRoutingGoal(nextGoal);
@@ -338,9 +352,9 @@ export default function LiftBoard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/glance" className="btn-secondary !min-h-[40px] !px-3.5 !py-2">
-              <Glasses className="h-4 w-4" />
-              Glance view
+            <Link to="/" className="btn-secondary !min-h-[40px] !px-3.5 !py-2" data-testid="lifts-home-link">
+              <Activity className="h-4 w-4" />
+              At a glance
             </Link>
             <button
               type="button"
@@ -359,7 +373,7 @@ export default function LiftBoard() {
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {onboarding === 'location' && (
             <span data-testid="tracking-status" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
-              tracking.status === 'active' ? 'border-emerald-200 bg-walkon text-walkontext' : tracking.status === 'error' ? 'border-red-200 bg-peakfill text-peaktext' : 'border-line bg-white text-muted'
+              tracking.status === 'active' ? 'border-line bg-walkon text-walkontext' : tracking.status === 'error' ? 'border-line bg-peakfill text-peaktext' : 'border-line bg-surface text-muted'
             }`}>
               <Radio className="h-3.5 w-3.5" />
               {tracking.status === 'active' ? `Location on · ${tracking.statusLabel}` : tracking.status === 'starting' ? 'Starting location…' : tracking.status === 'error' ? 'Location unavailable' : 'Location idle'}
@@ -376,20 +390,20 @@ export default function LiftBoard() {
               type="button"
               data-testid="location-settings"
               onClick={() => setShowPrivacy(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:text-ink"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted transition hover:text-ink"
             >
               <Settings2 className="h-3.5 w-3.5" />
               Location settings
             </button>
           )}
           {batterySaver && (
-            <span data-testid="battery-saver-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-modfill px-3 py-1.5 text-xs font-semibold text-modtext">
+            <span data-testid="battery-saver-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-modfill px-3 py-1.5 text-xs font-semibold text-modtext">
               <BatteryWarning className="h-3.5 w-3.5" />
               Battery saver on · {batteryLevel}% · slower refresh, sync paused
             </span>
           )}
           {(isOffline || fromCache) && (
-            <span data-testid="offline-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ink px-3 py-1.5 text-xs font-semibold text-white">
+            <span data-testid="offline-indicator" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ink px-3 py-1.5 text-xs font-semibold text-onink">
               <WifiOff className="h-3.5 w-3.5" />
               {isOffline ? 'Offline · showing saved data' : `Saved data · updated ${cachedAt ? formatClockTime(cachedAt) : 'earlier'}`}
             </span>
@@ -412,7 +426,7 @@ export default function LiftBoard() {
                 key={alert.lift_id}
                 data-testid={`pinned-alert-${alert.lift_id}`}
                 className={`flex items-start gap-3 rounded-2xl border px-4 py-3 ${
-                  alert.level === 'walk_on' ? 'border-emerald-200 bg-walkon text-walkontext' : 'border-red-200 bg-peakfill text-peaktext'
+                  alert.level === 'walk_on' ? 'border-line bg-walkon text-walkontext' : 'border-line bg-peakfill text-peaktext'
                 }`}
               >
                 <BellRing className="mt-0.5 h-4 w-4 shrink-0" />
@@ -463,7 +477,7 @@ export default function LiftBoard() {
                           data-testid={`remove-resort-${id}`}
                           aria-label={`Remove ${meta.name} from board`}
                           onClick={() => removeResort(id)}
-                          className="rounded-full p-1 transition hover:bg-white/70"
+                          className="rounded-full p-1 transition hover:bg-surface/70"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -491,7 +505,7 @@ export default function LiftBoard() {
                       type="button"
                       data-testid={`resort-option-${resort.id}`}
                       onClick={() => addResort(resort.id)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-sm font-medium text-ink transition hover:border-skyborder hover:bg-skyfill/50"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-2 text-sm font-medium text-ink transition hover:border-skyborder hover:bg-skyfill/50"
                     >
                       <MapPin className="h-3.5 w-3.5 text-muted" />
                       {resort.name}
@@ -516,7 +530,7 @@ export default function LiftBoard() {
                         aria-pressed={goal === item}
                         onClick={() => handleGoal(item)}
                         className={`rounded-full px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                          goal === item ? 'bg-ink text-white shadow-sm' : 'border border-line bg-white text-muted hover:text-ink'
+                          goal === item ? 'bg-ink text-onink shadow-sm' : 'border border-line bg-surface text-muted hover:text-ink'
                         }`}
                       >
                         {GOAL_LABELS[item]}
@@ -531,7 +545,7 @@ export default function LiftBoard() {
                     aria-pressed={audioEnabled}
                     onClick={() => setAudioEnabled(!audioEnabled)}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
-                      audioAllowed ? 'border-line bg-white text-ink hover:bg-canvas' : 'border-amber-200 bg-modfill text-modtext'
+                      audioAllowed ? 'border-line bg-surface text-ink hover:bg-canvas' : 'border-line bg-modfill text-modtext'
                     }`}
                   >
                     {audioEnabled && !batterySaver ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -545,7 +559,7 @@ export default function LiftBoard() {
                     title="Voice settings"
                     onClick={() => setShowVoicePanel((open) => !open)}
                     className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                      showVoicePanel ? 'border-ink bg-ink text-white' : 'border-line bg-white text-muted hover:text-ink'
+                      showVoicePanel ? 'border-ink bg-ink text-onink' : 'border-line bg-surface text-muted hover:text-ink'
                     }`}
                   >
                     <Settings2 className="h-4 w-4" />
@@ -556,6 +570,7 @@ export default function LiftBoard() {
               {showVoicePanel && (
                 <VoicePanel
                   primary={recommendation?.primary || null}
+                  fromLiftName={ridingLiftName}
                   onClose={() => setShowVoicePanel(false)}
                 />
               )}
@@ -567,7 +582,7 @@ export default function LiftBoard() {
                   <span className="text-sm font-medium leading-relaxed text-muted">{recommendationError}</span>
                 ) : recommendation?.primary ? (
                   <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink text-white">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink text-onink">
                       <Route className="h-4 w-4" />
                     </div>
                     <div>
@@ -576,7 +591,7 @@ export default function LiftBoard() {
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <span data-testid="recommendation-lift-name" className="font-display text-lg font-bold text-ink">{recommendation.primary.lift_name}</span>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
+                        <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
                           about {recommendation.primary.predicted_arrival_wait_minutes} min at the bottom
                         </span>
                       </div>

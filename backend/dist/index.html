@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>vrtIQ — Live Lift Wait Times</title>
     <meta name="description" content="vrtIQ shows live lift wait times, forecasts, and snow conditions for ski resorts. Free, with no account needed." />
-    <meta name="theme-color" content="#0F172A" />
-    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F8FAFC" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="application-name" content="vrtIQ" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -18,8 +18,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-fuuPaYTK.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-8qb6jCMD.css">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('vrtiq_theme');
+          var dark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', dark);
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) { /* ignore */ }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-Bs33WfE2.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-KInzUyFd.css">
   <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
   <body>
     <div id="root"></div>

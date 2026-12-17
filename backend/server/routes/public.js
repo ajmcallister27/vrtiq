@@ -66,17 +66,25 @@ export function createPublicRouter(db) {
       pass_tier: row.pass_tier,
       perimeter_polygon: parseJsonColumn(row.perimeter_polygon, null),
     }));
-    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
+    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, next_lift_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
       id: row.id,
       resort_id: row.resort_id,
       name: row.name,
       status: row.status,
       lift_type: row.lift_type,
+      next_lift_mode: row.next_lift_mode || 'auto',
       queue_entry_geofence: parseJsonColumn(row.queue_entry_geofence, null),
       chair_load_geofence: parseJsonColumn(row.chair_load_geofence, null),
       top_unload_geofence: parseJsonColumn(row.top_unload_geofence, null),
     }));
-    res.json({ resorts, lifts, generated_at: nowIso() });
+    const connections = (await all(db, 'SELECT id, from_lift_id, to_lift_id, status, label FROM lift_connections ORDER BY from_lift_id, to_lift_id')).map((row) => ({
+      id: row.id,
+      from_lift_id: row.from_lift_id,
+      to_lift_id: row.to_lift_id,
+      status: row.status,
+      label: row.label || null,
+    }));
+    res.json({ resorts, lifts, connections, generated_at: nowIso() });
   });
 
   // Anonymous app presence heartbeat: powers app-use counts and the live
@@ -114,12 +122,13 @@ export function createPublicRouter(db) {
   router.post('/routing/recommend', async (req, res, next) => {
     try {
       const resortId = String(req.body?.resort_id || '').trim();
-      if (!resortId) return res.status(400).json({ error: 'resort_id is required.' });
+      const fromLiftId = String(req.body?.from_lift_id || '').trim();
+      if (!resortId && !fromLiftId) return res.status(400).json({ error: 'resort_id or from_lift_id is required.' });
       const goal = String(req.body?.goal || 'balanced');
       const requestedCount = req.body?.count ?? req.body?.rider_count ?? 1;
       const count = clamp(Math.floor(Number(requestedCount) || 1), 1, 500);
       const preview = req.body?.preview === true;
-      const result = await recommendRoutes(db, { resortId, goal, count, persist: !preview });
+      const result = await recommendRoutes(db, { resortId: resortId || null, fromLiftId: fromLiftId || null, goal, count, persist: !preview });
       res.json(result);
     } catch (error) {
       next(error);

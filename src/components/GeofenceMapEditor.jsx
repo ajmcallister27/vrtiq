@@ -243,7 +243,7 @@ export default function GeofenceMapEditor({
     <div data-testid={testId}>
       <div
         ref={containerRef}
-        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-line bg-slate-200 ${heightClass}`}
+        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-line bg-canvas ${heightClass}`}
         onPointerDown={handlePanStart}
         onPointerMove={handlePanMove}
         onPointerUp={handlePanEnd}
@@ -264,7 +264,7 @@ export default function GeofenceMapEditor({
           ))}
         </div>
         {tileError && (
-          <div className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-lg bg-white/90 px-2 py-1 text-[10px] font-medium text-muted shadow-sm">
+          <div className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-lg bg-surface/90 px-2 py-1 text-[10px] font-medium text-muted shadow-sm">
             Map images did not load. You can still move the points.
           </div>
         )}
@@ -275,7 +275,7 @@ export default function GeofenceMapEditor({
             {legend.map((item) => (
               <span
                 key={item.label}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-white/95 px-2 py-1 text-[10px] font-semibold text-ink shadow-sm"
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface/95 px-2 py-1 text-[10px] font-semibold text-ink shadow-sm"
               >
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
                 {item.label}
@@ -286,7 +286,7 @@ export default function GeofenceMapEditor({
 
         {/* Zoom and fit controls */}
         <div
-          className="absolute right-2 top-2 z-10 flex flex-col overflow-hidden rounded-xl border border-line bg-white/95 shadow-sm"
+          className="absolute right-2 top-2 z-10 flex flex-col overflow-hidden rounded-xl border border-line bg-surface/95 shadow-sm"
           onPointerDown={(event) => event.stopPropagation()}
         >
           <button
@@ -406,7 +406,7 @@ export default function GeofenceMapEditor({
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
           rel="noreferrer"
-          className="absolute bottom-1 right-2 z-10 text-[10px] font-medium text-slate-600/90 underline decoration-slate-400/60"
+          className="absolute bottom-1 right-2 z-10 text-[10px] font-medium text-muted underline decoration-line"
           onPointerDown={(event) => event.stopPropagation()}
         >
           © OpenStreetMap
@@ -424,7 +424,7 @@ export default function GeofenceMapEditor({
           data-testid={`${testId}-remove-point`}
           onClick={removeSelectedVertex}
           disabled={!canRemove}
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Trash2 className="h-3.5 w-3.5" />
           Remove point

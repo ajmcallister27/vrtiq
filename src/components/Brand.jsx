@@ -24,7 +24,7 @@ export function BrandMark({ size = 36, className = '' }) {
 
 export function BrandWordmark({ compact = false, dark = false }) {
   return (
-    <span className={`font-display font-bold tracking-tight ${dark ? 'text-white' : 'text-ink'} ${compact ? 'text-xl' : 'text-2xl'}`}>
+    <span className={`font-display font-bold tracking-tight text-ink ${compact ? 'text-xl' : 'text-2xl'}`}>
       vrt<span className="uppercase">IQ</span>
     </span>
   );
@@ -37,7 +37,7 @@ export default function Brand({ compact = false, dark = false, to = '/' }) {
       <span className="leading-none">
         <BrandWordmark compact={compact} dark={dark} />
         {!compact && (
-          <span className={`block mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] ${dark ? 'text-slate-400' : 'text-muted'}`}>
+          <span className={`block mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted`}>
             Lift wait intelligence
           </span>
         )}

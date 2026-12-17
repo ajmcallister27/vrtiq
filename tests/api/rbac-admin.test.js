@@ -124,8 +124,9 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
   it('serves the snow insight graph for super admins and refreshes snow from the weather API', async () => {
     const resorts = await request(app).get('/api/v1/admin/resorts').set(auth(superToken));
     expect(resorts.status).toBe(200);
-    expect(resorts.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-west']);
-    expect(resorts.body.resorts.every((r) => r.lift_count === 5 && typeof r.snow.base_depth_inches === 'number')).toBe(true);
+    expect(resorts.body.resorts.map((r) => r.id).sort()).toEqual(['alpental', 'snoqualmie-central', 'snoqualmie-west']);
+    expect(resorts.body.resorts.every((r) => r.lift_count > 0 && typeof r.snow.base_depth_inches === 'number')).toBe(true);
+    expect(resorts.body.resorts.find((r) => r.id === 'snoqualmie-central')).toMatchObject({ lift_count: 3 });
 
     const before = await request(app).get('/api/v1/admin/insights/snow').query({ resort_id: 'alpental' }).set(auth(superToken));
     expect(before.status).toBe(200);
