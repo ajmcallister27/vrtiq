@@ -81,6 +81,34 @@ describe('next-lift reachability helpers', () => {
     const short = pickBestOfflineLift({ zones: ZONES, board: BOARD, resortId: 'snoqualmie-west', goal: 'shortest_lines' });
     expect(short.primary).toBeNull();
   });
+
+  it('routes through an accessible bridge lift when the shortest line is not directly accessible', () => {
+    const zones = {
+      lifts: [
+        { id: 'start', name: 'Start', resort_id: 'r1', next_lift_mode: 'custom' },
+        { id: 'bridge', name: 'Bridge', resort_id: 'r1', next_lift_mode: 'auto' },
+        { id: 'goal', name: 'Goal', resort_id: 'r1', next_lift_mode: 'custom' },
+      ],
+      connections: [{ from_lift_id: 'start', to_lift_id: 'bridge', status: 'open' }],
+    };
+    const board = {
+      resorts: [{
+        id: 'r1', name: 'One Resort',
+        lifts: [
+          { id: 'start', name: 'Start', status: 'closed', state: { predicted_arrival_wait_minutes: 20 }, terrain_difficulty: ['blue'] },
+          { id: 'bridge', name: 'Bridge', status: 'open', state: { predicted_arrival_wait_minutes: 9 }, terrain_difficulty: ['blue'] },
+          { id: 'goal', name: 'Goal', status: 'open', state: { predicted_arrival_wait_minutes: 1 }, terrain_difficulty: ['blue'] },
+        ],
+      }],
+    };
+    const best = pickBestOfflineLift({ zones, board, fromLiftId: 'start', goal: 'shortest_lines' });
+    expect(best.primary).toMatchObject({
+      lift_id: 'goal', lift_name: 'Goal', via_lift_id: 'bridge', via_lift_name: 'Bridge', final_goal: true,
+    });
+    expect(best.primary.route.map((item) => item.lift_id)).toEqual(['bridge', 'goal']);
+    expect(best.message).toContain('Your final goal is Goal');
+    expect(best.accessible_lifts.map((item) => item.lift_id)).toEqual(['bridge']);
+  });
 });
 
 describe('voice cue and notification phrasing', () => {
@@ -100,5 +128,20 @@ describe('voice cue and notification phrasing', () => {
     expect(notificationTitle(primary)).toBe('Next lift: Triple 60');
     expect(buildNotificationBody(primary, { fromLiftName: 'Wildside' })).toBe('From Wildside. Summit at Snoqualmie-Central · About 7 min at the bottom.');
     expect(notificationTitle(null)).toContain('No reachable lift');
+  });
+
+  it('tells the rider to take the bridge lift first and names the final goal', () => {
+    const primary = {
+      lift_id: 'goal', lift_name: 'Dodge Ridge', resort_name: 'Summit at Snoqualmie-West',
+      from_resort_name: 'Summit at Snoqualmie-West', predicted_arrival_wait_minutes: 1,
+      via_lift_id: 'julies', via_lift_name: "Julie's", final_goal: true,
+      route: [
+        { lift_id: 'julies', lift_name: "Julie's", role: 'first_lift' },
+        { lift_id: 'goal', lift_name: 'Dodge Ridge', role: 'final_goal' },
+      ],
+    };
+    expect(buildNextLiftCue({ fromLiftName: 'Wildside', primary })).toBe("That was Wildside. Take Julie's next, then Dodge Ridge. Your final goal is Dodge Ridge. About 1 minute at the bottom.");
+    expect(notificationTitle(primary)).toBe('Final goal: Dodge Ridge');
+    expect(buildNotificationBody(primary, { fromLiftName: 'Wildside' })).toBe("From Wildside. Take Julie's next. Your final goal is Dodge Ridge. About 1 min at the bottom.");
   });
 });

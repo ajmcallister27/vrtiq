@@ -17,6 +17,9 @@ export function buildNextLiftCue({ primary, fromLiftName = null, resortName = nu
   const resort = resortName && primary.resort_name && resortName !== primary.resort_name
     ? ` over at ${primary.resort_name}`
     : '';
+  if (primary.via_lift_name) {
+    return `${from}Take ${primary.via_lift_name} next, then ${primary.lift_name}${resort}. Your final goal is ${primary.lift_name}. About ${minutes} at the bottom.`;
+  }
   return `${from}Next up is ${primary.lift_name}${resort}. About ${minutes} at the bottom.`;
 }
 
@@ -34,10 +37,18 @@ export function buildNotificationBody(primary, { fromLiftName = null, fromResort
   const minutes = Math.max(0, Math.round(Number(primary.predicted_arrival_wait_minutes) || 0));
   const from = fromLiftName ? `From ${fromLiftName}. ` : '';
   const sourceResort = primary.from_resort_name || fromResortName;
-  const resort = primary.resort_name && primary.resort_name !== sourceResort ? `${primary.resort_name} · ` : '';
+  const otherResort = primary.resort_name && primary.resort_name !== sourceResort;
+  if (primary.via_lift_name) {
+    const goalResort = otherResort ? ` at ${primary.resort_name}` : '';
+    return `${from}Take ${primary.via_lift_name} next. Your final goal is ${primary.lift_name}${goalResort}. About ${minutes} min at the bottom.`;
+  }
+  const resort = otherResort ? `${primary.resort_name} · ` : '';
   return `${from}${resort}About ${minutes} min at the bottom.`;
 }
 
 export function notificationTitle(primary) {
-  return primary?.lift_name ? `Next lift: ${primary.lift_name}` : 'No reachable lift right now';
+  if (primary?.lift_name) {
+    return primary.via_lift_name ? `Final goal: ${primary.lift_name}` : `Next lift: ${primary.lift_name}`;
+  }
+  return 'No reachable lift right now';
 }

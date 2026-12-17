@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Loader2, Save, Trash2, X } from 'lucide-react';
 import GeofenceMapEditor from './GeofenceMapEditor';
+import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from './LiftConnectionPicker';
 import { LIFT_TYPE_LABELS, STATUS_LABELS, TERRAIN_LABELS } from '@/lib/format';
 import { hasMinimumVertices } from '@/lib/mapGeometry';
 
@@ -16,6 +17,9 @@ const ZONE_TABS = [
 export default function LiftEditorForm({
   lift,
   perimeter,
+  resortLifts = [],
+  allLifts = [],
+  resorts = [],
   saving = false,
   deleting = false,
   error = null,
@@ -24,6 +28,26 @@ export default function LiftEditorForm({
   onDelete,
 }) {
   const initialDeclaredStatus = lift.declared_status || lift.status || 'closed';
+  const sameResortLifts = useMemo(
+    () => resortLifts.filter((item) => item.id !== lift.id),
+    [resortLifts, lift.id]
+  );
+  const [accessibleIds, setAccessibleIds] = useState(() => {
+    const effective = Array.isArray(lift.accessible_lift_ids)
+      ? lift.accessible_lift_ids
+      : (lift.next_lift_mode || 'auto') !== 'custom'
+        ? sameResortLifts.map((item) => item.id)
+        : [];
+    return sameResortLifts.filter((item) => effective.includes(item.id)).map((item) => item.id);
+  });
+  const [externalConnections, setExternalConnections] = useState(() => (
+    (Array.isArray(lift.cross_resort_connections) ? lift.cross_resort_connections : []).map((connection) => ({
+      lift_id: connection.to_lift_id,
+      lift_name: connection.to_lift_name,
+      resort_id: connection.to_resort_id,
+      resort_name: connection.to_resort_name,
+    }))
+  ));
   const [form, setForm] = useState(() => ({
     name: lift.name || '',
     lift_type: lift.lift_type || 'fixed_grip',
@@ -64,6 +88,10 @@ export default function LiftEditorForm({
         ? previous.terrain_difficulty.filter((value) => value !== item)
         : [...previous.terrain_difficulty, item],
     }));
+  };
+
+  const toggleAccessible = (id) => {
+    setAccessibleIds((previous) => (previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id]));
   };
 
   const layers = useMemo(() => [
@@ -120,6 +148,10 @@ export default function LiftEditorForm({
       uphill_capacity_per_hour: capacity,
       terrain_difficulty: form.terrain_difficulty,
       traverse_warning: form.traverse_warning.trim() || null,
+      accessible_lift_ids: [
+        ...accessibleIds.filter((id) => sameResortLifts.some((item) => item.id === id)),
+        ...externalConnections.map((item) => item.lift_id),
+      ],
       queue_entry_geofence: zones.queue_entry_geofence,
       chair_load_geofence: zones.chair_load_geofence,
       top_unload_geofence: zones.top_unload_geofence,
@@ -137,7 +169,7 @@ export default function LiftEditorForm({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-display text-base font-bold text-ink">Edit {lift.name}</h3>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted">Change lift details, status, and the three map zones.</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted">Change lift details, status, accessible lifts, and the three map zones.</p>
         </div>
         <button type="button" onClick={onCancel} aria-label="Close lift editor" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink">
           <X className="h-4 w-4" />
@@ -279,6 +311,26 @@ export default function LiftEditorForm({
           })}
         </div>
       </fieldset>
+
+      <AccessibleLiftsChecklist
+        lifts={sameResortLifts}
+        selectedIds={accessibleIds}
+        onToggle={toggleAccessible}
+        onSelectAll={() => setAccessibleIds(sameResortLifts.map((item) => item.id))}
+        onClear={() => setAccessibleIds([])}
+        disabled={saving || deleting}
+        testIdPrefix="admin-lift-access"
+      />
+
+      <CrossResortConnectionPicker
+        resorts={resorts}
+        allLifts={allLifts}
+        currentResortId={lift.resort_id}
+        currentLiftId={lift.id}
+        selected={externalConnections}
+        onChange={setExternalConnections}
+        disabled={saving || deleting}
+      />
 
       <div className="rounded-2xl border border-line bg-canvas/60 p-3.5">
         <div className="mb-2">

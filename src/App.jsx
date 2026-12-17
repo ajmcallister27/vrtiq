@@ -97,7 +97,8 @@ function AppFrame() {
     // Open each new page at the top so At a glance starts with the best lift.
     window.scrollTo(0, 0);
   }, [location.pathname]);
-  const bareChrome = location.pathname === '/login' || location.pathname === '/admin';
+  const isAdminPath = location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname.startsWith('/admin/');
+  const bareChrome = location.pathname === '/login' || isAdminPath;
   const publicPage = !bareChrome;
   usePresenceHeartbeat(publicPage);
   return (
@@ -110,7 +111,7 @@ function AppFrame() {
           <Route path="/glance" element={<Navigate to="/" replace />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/privacy" element={<Privacy />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/*" element={<Admin />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

@@ -245,6 +245,7 @@ export async function autoCreateLift(db, resortId, body = {}, { now = new Date()
     queue_entry_geofence: zones.queue_entry_geofence,
     chair_load_geofence: zones.chair_load_geofence,
     top_unload_geofence: zones.top_unload_geofence,
+    ...(body.accessible_lift_ids !== undefined ? { accessible_lift_ids: body.accessible_lift_ids } : {}),
   };
   // Insert first, then build curves and recalculate once so the first
   // prediction snapshot uses the real starter curve, not a zero baseline.

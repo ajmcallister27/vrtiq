@@ -243,6 +243,11 @@ export default function Home() {
               <div className="mt-3 text-xl font-semibold text-muted sm:text-3xl">
                 {best.resort_name || recommendation?.resort_name || currentResort?.name}
               </div>
+              {best.via_lift_name && (
+                <div data-testid="glance-recommendation-route" className="mt-2 text-base font-semibold text-ink sm:text-lg">
+                  Take {best.via_lift_name} first · Final goal: {best.lift_name}
+                </div>
+              )}
               {best.reason && (
                 <div className="mt-2 text-base font-medium text-muted sm:text-lg">{best.reason}</div>
               )}

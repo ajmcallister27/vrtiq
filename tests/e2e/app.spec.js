@@ -397,9 +397,32 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await signIn(page, 'admin@vrtiq.app', 'wrong-password');
   await expect(page.getByTestId('login-error')).toBeVisible();
 
-  // Correct admin login shows app analytics, snow graph, and lift controls.
+  // Correct admin login opens Mountains & lifts. Other admin sections have their own pages.
   await page.getByTestId('login-password').fill('vrtiq-demo-2026');
   await page.getByTestId('login-submit').click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
+  await expect(page.getByTestId('admin-nav')).toBeVisible();
+  await expect(page.getByTestId('admin-snow-summary')).toBeVisible();
+  await expect(page.getByTestId('admin-lifts')).toBeVisible();
+
+  // Contact messages live on their own admin page.
+  await page.getByTestId('admin-nav-contact').click();
+  await expect(page).toHaveURL(/\/admin\/contact$/);
+  await expect(page.getByTestId('admin-page-contact')).toBeVisible();
+  await expect(page.getByTestId('admin-contact-messages')).toBeVisible();
+  await expect(page.getByTestId('admin-contact-list')).toBeVisible();
+  await expect(page.getByTestId('admin-contact-list')).toContainText('Home Rider');
+
+  // Admin accounts live on their own admin page.
+  await page.getByTestId('admin-nav-accounts').click();
+  await expect(page).toHaveURL(/\/admin\/accounts$/);
+  await expect(page.getByTestId('admin-users-section')).toBeVisible();
+
+  // Analytics lives on its own admin page.
+  await page.getByTestId('admin-nav-analytics').click();
+  await expect(page).toHaveURL(/\/admin\/analytics$/);
+  await expect(page.getByTestId('admin-page-analytics')).toBeVisible();
   await expect(page.getByTestId('admin-analytics')).toBeVisible();
   await expect(page.getByTestId('analytics-active-users')).toBeVisible();
   await expect(page.getByTestId('analytics-users-today')).toBeVisible();
@@ -443,8 +466,8 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await expect(page.getByTestId('admin-analytics')).toBeVisible();
   await expect(page.getByTestId('analytics-users-today')).toContainText(/People today[1-9]/);
   await expect(page.getByTestId('admin-usage-chart').locator('.recharts-bar-rectangle path').first()).toBeVisible();
-  await expect(page.getByTestId('admin-lift-armstrong-express')).toContainText('Moving');
-  await expect(page.getByTestId('admin-lift-armstrong-express')).not.toContainText('Status from phone motion');
+  await expect(page.getByTestId('analytics-lift-armstrong-express')).toContainText('Moving');
+  await expect(page.getByTestId('analytics-lift-armstrong-express')).not.toContainText('Status from phone motion');
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-activity-count-armstrong-express')).toContainText('1 app user');
@@ -477,6 +500,9 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await expect(page.getByTestId('lift-activity-chair-2')).toBeVisible();
   await expect(page.getByTestId('lift-activity-recent-chair-2')).toBeVisible();
 
+  // Snow and lift data live on the Mountains & lifts page.
+  await page.getByTestId('admin-nav-lifts').click();
+  await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByTestId('admin-snow-insights')).toBeVisible();
   await expect(page.getByTestId('snow-insight-chart')).toBeVisible();
   await expect(page.getByTestId('snow-insight-chart').locator('svg').first()).toBeVisible();
@@ -499,8 +525,6 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   // shows an honest empty state instead of estimates.
   await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
   await expect(page.getByTestId('admin-lift-dodge-ridge')).toBeVisible();
-  await expect(page.getByTestId('analytics-lift-dodge-ridge')).toBeVisible();
-  await expect(page.getByTestId('lift-activity-dodge-ridge')).toHaveCount(0);
   await expect(page.getByTestId('snow-insight-empty')).toBeVisible();
   await expect(page.getByTestId('admin-today-outlook')).toContainText('No rider wait reports yet');
 
@@ -554,8 +578,17 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
   await expect(page.getByTestId('admin-resort-select')).toHaveCount(0);
   await expect(page.getByTestId('admin-lift-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('admin-lift-dodge-ridge')).toHaveCount(0);
+  // Super-admin-only sections are hidden and redirect to Mountains & lifts.
+  await expect(page.getByTestId('admin-nav-contact')).toHaveCount(0);
+  await expect(page.getByTestId('admin-nav-accounts')).toHaveCount(0);
+  await page.goto('/admin/accounts');
+  await expect(page).toHaveURL(/\/admin$/);
+  // Analytics is on its own page with the same assigned mountain only.
+  await page.getByTestId('admin-nav-analytics').click();
+  await expect(page).toHaveURL(/\/admin\/analytics$/);
   await expect(page.getByTestId('analytics-lift-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('analytics-lift-dodge-ridge')).toHaveCount(0);
+  await page.getByTestId('admin-nav-lifts').click();
   // Operators can edit their mountain and lifts, but cannot delete the mountain.
   await expect(page.getByTestId('admin-edit-lift-armstrong-express')).toBeVisible();
   await page.getByTestId('admin-edit-resort-toggle').click();
@@ -570,7 +603,8 @@ test('admin: add a mountain and a lift with automation', async ({ page }) => {
   await page.goto('/admin');
   await expect(page.getByTestId('login-form')).toBeVisible();
   await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
-  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
+  await expect(page.getByTestId('admin-lifts')).toBeVisible();
 
   // Add a mountain with coordinates (no location lookup needed).
   await page.getByTestId('admin-add-resort-toggle').click();
@@ -593,6 +627,11 @@ test('admin: add a mountain and a lift with automation', async ({ page }) => {
   // Add a lift from a name only. Type, capacity, map zones, and curves are automatic.
   await page.getByTestId('admin-add-lift-toggle').click();
   await expect(page.getByTestId('admin-add-lift-form')).toBeVisible();
+  // The create form lists lifts at this resort as checkboxes and starts with all checked.
+  const addAccessBoxes = page.locator('[data-testid^="admin-add-lift-access-"]');
+  await expect(addAccessBoxes).toHaveCount(1);
+  await expect(addAccessBoxes.first()).toBeChecked();
+  await expect(page.getByTestId('admin-add-lift-form').getByTestId('cross-resort-picker')).toBeVisible();
   await page.getByTestId('admin-add-lift-name').fill('E2E Magic Carpet');
   await page.getByTestId('admin-add-lift-status').selectOption('open');
   await page.getByTestId('admin-add-lift-submit').click();
@@ -600,6 +639,12 @@ test('admin: add a mountain and a lift with automation', async ({ page }) => {
   await expect(page.getByTestId('admin-lifts')).toContainText('E2E Magic Carpet');
   await expect(page.getByTestId('admin-lifts')).toContainText('1 of 2 lifts open');
   await expect(page.locator('[data-testid^="admin-lift-"]').filter({ hasText: 'E2E Magic Carpet' })).toContainText('2 of 2 runs open');
+  const token = await page.evaluate(() => localStorage.getItem('vrtiq_token'));
+  const peakDetail = await (await page.request.get('/api/v1/admin/resorts/e2e-peak', { headers: { Authorization: `Bearer ${token}` } })).json();
+  const addedCarpet = peakDetail.lifts.find((lift) => lift.name === 'E2E Magic Carpet');
+  const starterLift = peakDetail.lifts.find((lift) => lift.name === 'E2E Peak Express');
+  expect(addedCarpet.next_lift_mode).toBe('custom');
+  expect(addedCarpet.accessible_lift_ids).toEqual([starterLift.id]);
 
   // The public board shows the new mountain and its open lift.
   await page.goto('/lifts?resorts=e2e-peak');
@@ -633,6 +678,8 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   expect(rider.status()).toBe(200);
   await page.goto('/admin');
   await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
+  await page.getByTestId('admin-nav-analytics').click();
+  await expect(page).toHaveURL(/\/admin\/analytics$/);
   await expect(page.getByTestId('admin-analytics')).toBeVisible();
   await expect(page.getByTestId('admin-usage-chart').locator('svg').first()).toBeVisible();
   await expect(page.getByTestId('admin-outliers')).toBeVisible();
@@ -640,6 +687,8 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-activity-people-armstrong-express')).toContainText('Riding now');
   // Both add forms and the map editor fit on a phone screen without sideways scrolling.
+  await page.getByTestId('admin-nav-lifts').click();
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
   await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
   await page.getByTestId('admin-add-resort-toggle').click();
   await expect(page.getByTestId('admin-add-resort-form')).toBeVisible();
@@ -659,9 +708,11 @@ test('admin: create admins with different access levels and edit next-lift conne
   await page.goto('/admin');
   await expect(page.getByTestId('login-form')).toBeVisible();
   await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
-  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
 
-  // Super admin sees the admin accounts section with access-level choices.
+  // Admin accounts are on their own page with access-level choices.
+  await page.getByTestId('admin-nav-accounts').click();
+  await expect(page).toHaveURL(/\/admin\/accounts$/);
   await expect(page.getByTestId('admin-users-section')).toBeVisible();
   await expect(page.getByTestId('admin-user-level').locator('option')).toHaveText([
     'Super admin', 'Resort manager', 'Lift operator', 'Viewer',
@@ -713,47 +764,71 @@ test('admin: create admins with different access levels and edit next-lift conne
   await expect(viewerRow).toHaveCount(0);
   await expect(page.getByTestId('admin-notice')).toContainText('Removed e2e-viewer@alpental.com');
 
-  // Next-lift connections and per-lift mode are editable from admin.
-  await expect(page.getByTestId('admin-connections-section')).toBeVisible();
-  const seedConnection = page.getByTestId('connection-row-wildside-triple-60');
-  await expect(seedConnection).toContainText('Wildside');
-  await expect(seedConnection).toContainText('Triple 60');
-  await expect(seedConnection).toContainText('Open');
-  await page.getByTestId('connection-toggle-wildside-triple-60').click();
-  await expect(seedConnection).toContainText('Closed');
-  await expect(page.getByTestId('admin-notice')).toContainText('Wildside → Triple 60 is now closed.');
-  await page.getByTestId('connection-toggle-wildside-triple-60').click();
-  await expect(seedConnection).toContainText('Open');
-
+  // Accessible lifts and cross-resort connections are edited on each lift.
+  await page.getByTestId('admin-nav-lifts').click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
   await page.getByTestId('admin-resort-select').selectOption('snoqualmie-west');
-  const modeSelect = page.getByTestId('next-lift-mode-wildside');
-  await expect(modeSelect).toHaveValue('auto');
-  await modeSelect.selectOption('custom');
-  await expect(page.getByTestId('admin-notice')).toContainText('Next-lift choices for Wildside set to custom connections only.');
-  const customRecommendation = await page.request.post('/api/v1/routing/recommend', {
+  await expect(page.getByTestId('admin-lift-wildside')).toBeVisible();
+  await page.getByTestId('admin-edit-lift-wildside').click();
+  await expect(page.getByTestId('admin-lift-editor')).toBeVisible();
+  const accessibleFieldset = page.getByTestId('accessible-lifts-fieldset');
+  await expect(accessibleFieldset).toContainText("Julie's");
+  await expect(page.getByTestId('admin-lift-access-julies')).toBeChecked();
+  await expect(page.getByTestId('admin-lift-access-dodge-ridge')).toBeChecked();
+  // Other-resort lifts never appear as same-resort checkboxes.
+  await expect(page.getByTestId('admin-lift-access-triple-60')).toHaveCount(0);
+  await expect(page.getByTestId('admin-lift-access-central-express')).toHaveCount(0);
+  // Only the lift's actual cross-resort connection is listed at first.
+  const crossPicker = page.getByTestId('cross-resort-picker');
+  await expect(crossPicker).toContainText('Triple 60');
+  await expect(crossPicker).not.toContainText('Central Express');
+  // Uncheck a same-resort lift, then search by resort and lift for a new connection.
+  await page.getByTestId('admin-lift-access-julies').uncheck();
+  await page.getByTestId('admin-cross-resort-search').fill('Snoqualmie-Central');
+  await expect(crossPicker).not.toContainText('Silver Fir');
+  await page.getByTestId('admin-cross-resort-option-snoqualmie-central').click();
+  await page.getByTestId('admin-cross-lift-search').fill('Central Express');
+  await page.getByTestId('admin-cross-lift-option-central-express').click();
+  await expect(page.getByTestId('admin-lift-external-central-express')).toBeVisible();
+  const liftSavePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/lifts/wildside') && response.request().method() === 'PUT');
+  await page.getByTestId('admin-lift-save').click();
+  const liftSave = await liftSavePromise;
+  expect(liftSave.status()).toBe(200);
+  const savedWildside = await liftSave.json();
+  expect(savedWildside.next_lift_mode).toBe('custom');
+  expect(savedWildside.accessible_lift_ids).not.toContain('julies');
+  expect(savedWildside.accessible_lift_ids).toEqual(expect.arrayContaining(['triple-60', 'central-express', 'dodge-ridge', 'pacific-crest']));
+  expect(savedWildside.cross_resort_connections.map((connection) => connection.to_lift_id).sort()).toEqual(['central-express', 'triple-60']);
+  await expect(page.getByTestId('admin-lift-editor')).toHaveCount(0);
+  const firstRouting = await page.request.post('/api/v1/routing/recommend', {
     data: { from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true },
   });
-  expect(customRecommendation.status()).toBe(200);
-  const customBody = await customRecommendation.json();
-  expect(customBody.accessible_lifts.map((lift) => lift.lift_id)).toEqual(['triple-60']);
-  await modeSelect.selectOption('auto');
-  await expect(page.getByTestId('admin-notice')).toContainText('Next-lift choices for Wildside set to same mountain + open connections.');
+  expect(firstRouting.status()).toBe(200);
+  const firstRoutingIds = (await firstRouting.json()).accessible_lifts.map((lift) => lift.lift_id);
+  expect(firstRoutingIds).toEqual(expect.arrayContaining(['triple-60', 'central-express']));
+  expect(firstRoutingIds).not.toContain('julies');
 
-  // Add and remove a connection through the admin form.
-  await page.getByTestId('connection-from').selectOption('wildside');
-  await page.getByTestId('connection-to').selectOption('central-express');
-  await page.getByTestId('connection-status-select').selectOption('open');
-  await page.getByTestId('connection-label').fill('E2E crossover');
-  await page.getByTestId('connection-add-submit').click();
-  await expect(page.getByTestId('connection-list')).toContainText('Central Express');
-  await expect(page.getByTestId('connection-list')).toContainText('E2E crossover');
-  const connectionsResponse = await page.request.get('/api/v1/admin/connections', { headers: { Authorization: `Bearer ${token}` } });
-  const connections = (await connectionsResponse.json()).connections;
-  const added = connections.find((connection) => connection.from_lift_id === 'wildside' && connection.to_lift_id === 'central-express');
-  expect(added).toBeTruthy();
-  await page.getByTestId(`connection-delete-${added.id}`).click();
-  await expect(page.getByTestId(`connection-row-${added.id}`)).toHaveCount(0);
-  await expect(page.getByTestId('admin-notice')).toContainText('Removed Wildside → Central Express.');
+  // Restore Julie's and remove the added connection.
+  await page.getByTestId('admin-edit-lift-wildside').click();
+  await expect(page.getByTestId('admin-lift-editor')).toBeVisible();
+  await page.getByTestId('admin-lift-access-julies').check();
+  await page.getByTestId('admin-lift-external-remove-central-express').click();
+  const restorePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/lifts/wildside') && response.request().method() === 'PUT');
+  await page.getByTestId('admin-lift-save').click();
+  const restored = await restorePromise;
+  expect(restored.status()).toBe(200);
+  const restoredWildside = await restored.json();
+  expect(restoredWildside.accessible_lift_ids).toEqual(expect.arrayContaining(['julies', 'triple-60', 'dodge-ridge', 'pacific-crest']));
+  expect(restoredWildside.accessible_lift_ids).not.toContain('central-express');
+  expect(restoredWildside.cross_resort_connections.map((connection) => connection.to_lift_id)).toEqual(['triple-60']);
+  const restoredRouting = await page.request.post('/api/v1/routing/recommend', {
+    data: { from_lift_id: 'wildside', goal: 'balanced', count: 1, preview: true },
+  });
+  expect(restoredRouting.status()).toBe(200);
+  const restoredIds = (await restoredRouting.json()).accessible_lifts.map((lift) => lift.lift_id);
+  expect(restoredIds).toEqual(expect.arrayContaining(['julies', 'triple-60']));
+  expect(restoredIds).not.toContain('central-express');
 });
 
 test('voice settings: offline neural voice, device fallback, saved choice, and voice cue tests', async ({ page }) => {
@@ -828,23 +903,28 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await expect(page.getByTestId('voice-quality-hint')).toContainText('offline');
   await expect(page.getByTestId('voice-cue-preview')).toContainText('Next up is');
 
-  // The current next-lift cue was made in advance, so the test plays at once.
-  await page.getByTestId('voice-test-next').click();
-  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue', { timeout: 8_000 });
+  // There is one play option. It plays the cue currently shown on the board.
+  const previewCue = (await page.getByTestId('voice-cue-preview').innerText()).replace(/[“”]/g, '');
+  await expect(page.getByTestId('voice-test-play')).toHaveCount(1);
+  await expect(page.getByTestId('voice-test-play')).toContainText('Test voice');
+  await expect(page.getByTestId('voice-test-next')).toHaveCount(0);
+  await expect(page.getByTestId('voice-test-no-lift')).toHaveCount(0);
+  await page.getByTestId('voice-test-play').click();
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the cue', { timeout: 8_000 });
   const playedAfterTest = await page.evaluate(() => window.__playedAudio.filter((src) => src.startsWith('blob:')));
   expect(playedAfterTest).toHaveLength(blobCount + 1);
   expect(playedAfterTest[playedAfterTest.length - 1]).toMatch(/^blob:/);
   expect(await page.evaluate(() => window.__spoken)).toHaveLength(0);
   await page.getByTestId('voice-stop').click();
 
-  // Pick a device voice, test the no-open-lift cue, and check that choice is saved.
+  // Pick a device voice and test the same cue with it.
   await voiceSelect.selectOption('samantha');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('browser');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_uri'))).toBe('samantha');
-  await page.getByTestId('voice-test-no-lift').click();
-  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the no-open-lift cue');
+  await page.getByTestId('voice-test-play').click();
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the cue');
   let spoken = await page.evaluate(() => window.__spoken);
-  expect(spoken[spoken.length - 1].text).toContain('No open lift you can reach from here fits your goal right now.');
+  expect(spoken[spoken.length - 1].text).toBe(previewCue);
   expect(spoken[spoken.length - 1].voice).toBe('samantha');
   await page.getByTestId('voice-stop').click();
   await expect(page.getByTestId('voice-test-status')).toContainText('Voice stopped');
@@ -880,7 +960,8 @@ test('admin: edit and delete resorts and lifts, including geofences on the map',
   await page.goto('/admin');
   await expect(page.getByTestId('login-form')).toBeVisible();
   await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
-  await expect(page.getByTestId('admin-analytics')).toBeVisible();
+  await expect(page.getByTestId('admin-page-mountains')).toBeVisible();
+  await expect(page.getByTestId('admin-lifts')).toBeVisible();
 
   // Add a disposable mountain (with coordinates, so no place lookup is needed).
   await page.getByTestId('admin-add-resort-toggle').click();

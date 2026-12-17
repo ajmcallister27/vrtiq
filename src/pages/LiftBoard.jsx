@@ -832,14 +832,24 @@ export default function LiftBoard() {
                     </div>
                     <div>
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                        Recommended at {recommendation.resort_name}
+                        {recommendation.primary.via_lift_name ? `Final goal at ${recommendation.resort_name}` : `Recommended at ${recommendation.resort_name}`}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <span data-testid="recommendation-lift-name" className="font-display text-lg font-bold text-ink">{recommendation.primary.lift_name}</span>
+                        {recommendation.primary.via_lift_name && (
+                          <span data-testid="recommendation-final-goal" className="rounded-full bg-skyfill px-2.5 py-1 text-xs font-bold text-skytext">
+                            Final goal
+                          </span>
+                        )}
                         <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-bold tabular-nums text-ink ring-1 ring-line">
                           about {recommendation.primary.predicted_arrival_wait_minutes} min at the bottom
                         </span>
                       </div>
+                      {recommendation.primary.via_lift_name && (
+                        <p data-testid="recommendation-route" className="mt-1.5 text-sm font-semibold leading-relaxed text-ink">
+                          Take {recommendation.primary.via_lift_name} first, then go to {recommendation.primary.lift_name}. Your final goal is {recommendation.primary.lift_name}.
+                        </p>
+                      )}
                       <p className="mt-1 text-xs text-muted">{recommendation.primary.reason} · {GOAL_LABELS[goal]}</p>
                     </div>
                   </div>

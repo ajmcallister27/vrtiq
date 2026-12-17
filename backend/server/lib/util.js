@@ -22,6 +22,10 @@ export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+export function httpError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
 export function toFiniteNumber(value, fallback = null) {
   if (value === null || value === undefined || value === '') return fallback;
   const parsed = Number(value);

@@ -13,7 +13,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   - Optional: verify `vrtiq.com` in Resend → **Domains**, then set `CONTACT_EMAIL_FROM` to `vrtIQ <contact@vrtiq.com>` so the email comes from your domain. Until then, Resend's `onboarding@resend.dev` sender works for the account owner's email.
 - [ ] Open <https://vrtiq.com/contact.html>, send a test message, then check:
   - [ ] The message shows in the email inbox for `ajmcallister27@gmail.com`.
-  - [ ] The message shows in the admin dashboard at <https://vrtiq.com/app/admin> (or <https://vrtiq.onrender.com/admin>) under **Contact messages**. Sign in with the super admin account. Click **Mark read** after reading.
+  - [ ] The message shows in the admin dashboard at <https://vrtiq.com/app/admin/contact> (or <https://vrtiq.onrender.com/admin/contact>) on **Contact messages**. Sign in with the super admin account. Click **Mark read** after reading.
   - [ ] If the dashboard label says **Email forward failed**, open the message error text and check that `RESEND_API_KEY` is correct in Render.
 
 ## 2. Check `/app` and the offline voice after deploy
@@ -21,7 +21,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 - [ ] Push to `master` and wait for the GitHub Pages workflow **Deploy landing page and app to Pages** to finish. It builds the app at `/app/` and publishes it with the landing page.
 - [ ] Open <https://vrtiq.com> and check the **Open the app** buttons go to `https://vrtiq.com/app/` and the browser frame shows `vrtiq.com/app`.
 - [ ] Open <https://vrtiq.com/app/>, then open `/app/manifest.webmanifest` and confirm `scope` and `start_url` are `/app/`. Old links like <https://vrtiq.com/admin> should redirect to `/app/admin`.
-- [ ] In the app, open **Voice cues** and confirm **John — Neural voice · offline & unlimited** is selected by default. Tap **Test next lift**; the first test downloads the 63 MB voice once, then plays. No API key or account is needed.
+- [ ] In the app, open **Voice cues** and confirm **Heart — Neural voice · offline & unlimited** is selected by default. Tap **Test voice**; it plays the cue shown in the preview. No API key or account is needed.
 - [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with John. Device voices remain as a manual backup.
 - [ ] Keep the offline voice working: do not remove `public/piper/` from the build, and keep the `/app/` worker and its `vrtiq-piper-assets-v1` cache when editing the landing page cleanup scripts.
 

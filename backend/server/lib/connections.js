@@ -1,6 +1,5 @@
-import { all, get, run } from './db.js';
-import { httpError } from './admin.js';
-import { nowIso, uuid } from './util.js';
+import { all, get, run, transaction } from './db.js';
+import { httpError, nowIso, uuid } from './util.js';
 
 export const CONNECTION_STATUSES = ['open', 'closed'];
 
@@ -115,6 +114,60 @@ export async function deleteConnection(db, id) {
  * - custom: only destinations of open connections from this lift.
  * Destination lifts are returned even if closed; routing filters to open lifts.
  */
+export function normalizeLiftIdList(value, label = 'accessible_lift_ids') {
+  if (value === undefined || value === null) return [];
+  let list = value;
+  if (typeof list === 'string') {
+    const trimmed = list.trim();
+    if (!trimmed) return [];
+    try { list = JSON.parse(trimmed); } catch { list = trimmed.split(',').map((item) => item.trim()).filter(Boolean); }
+  }
+  if (!Array.isArray(list)) throw httpError(400, `${label} must be an array of lift IDs.`);
+  return [...new Set(list.map((item) => String(item || '').trim()).filter(Boolean))];
+}
+
+/**
+ * Replace the explicit next-lift choices for one lift.
+ * Checked destinations become open connections; removed ones are deleted.
+ * The lift switches to custom mode so only these checked lifts are accessible.
+ */
+export async function replaceLiftConnections(db, fromLiftId, toLiftIds, { now = new Date() } = {}) {
+  const ids = normalizeLiftIdList(toLiftIds);
+  const timestamp = nowIso(now);
+  await transaction(db, async (txDb) => {
+    const fromLift = await get(txDb, 'SELECT id, resort_id FROM lifts WHERE id = ?', fromLiftId);
+    if (!fromLift) throw httpError(404, 'Lift not found.');
+    if (ids.includes(fromLift.id)) throw httpError(400, 'A lift cannot connect to itself.');
+    for (const toId of ids) {
+      const toLift = await get(txDb, 'SELECT id FROM lifts WHERE id = ?', toId);
+      if (!toLift) throw httpError(400, `Lift '${toId}' does not exist.`);
+    }
+    const existing = await all(txDb, 'SELECT id, to_lift_id, status, label, notes FROM lift_connections WHERE from_lift_id = ?', fromLift.id);
+    const existingByTo = new Map(existing.map((row) => [row.to_lift_id, row]));
+    const wanted = new Set(ids);
+    for (const row of existing) {
+      if (!wanted.has(row.to_lift_id)) {
+        await run(txDb, 'DELETE FROM lift_connections WHERE id = ?', row.id);
+      }
+    }
+    for (const toId of ids) {
+      const current = existingByTo.get(toId);
+      if (current) {
+        if (current.status !== 'open') {
+          await run(txDb, 'UPDATE lift_connections SET status = ?, updated_at = ? WHERE id = ?', 'open', timestamp, current.id);
+        }
+      } else {
+        await run(
+          txDb,
+          'INSERT INTO lift_connections (id, from_lift_id, to_lift_id, status, label, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          uuid(), fromLift.id, toId, 'open', null, null, timestamp, timestamp
+        );
+      }
+    }
+    await run(txDb, "UPDATE lifts SET next_lift_mode = 'custom', updated_at = ? WHERE id = ?", timestamp, fromLift.id);
+  });
+}
+
 export async function resolveNextLiftChoices(db, fromLiftId) {
   const fromLift = await get(db, 'SELECT * FROM lifts WHERE id = ?', fromLiftId);
   if (!fromLift) return null;

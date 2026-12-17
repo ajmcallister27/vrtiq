@@ -5,7 +5,10 @@ import { getLatestSnow, hydrateResortRow, serializeSnow, serializeWaitState } fr
 import { serializeLiftOperating, updateLiftOperatingState } from './liftStatus.js';
 import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
-import { clamp, getLocalParts, nowIso, slugify, uuid, normalizeStatus } from './util.js';
+import { clamp, getLocalParts, httpError, nowIso, slugify, uuid, normalizeStatus } from './util.js';
+import { listConnections, normalizeLiftIdList, replaceLiftConnections } from './connections.js';
+
+export { httpError } from './util.js';
 
 export const PASS_TIERS = ['independent', 'mid_tier', 'mega_pass'];
 export const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface'];
@@ -31,10 +34,6 @@ export const ACCESS_LEVEL_DESCRIPTIONS = {
   operator: 'Change lift status for the assigned mountain and view its admin data.',
   viewer: 'View admin data for the assigned mountain only.',
 };
-
-export function httpError(statusCode, message) {
-  return Object.assign(new Error(message), { statusCode });
-}
 
 /** Super admins always have full access. Other accounts use their access_level. */
 export function effectiveAccessLevel(user) {
@@ -442,6 +441,9 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
     timestamp,
     timestamp
   );
+  if (input.accessible_lift_ids !== undefined) {
+    await replaceLiftConnections(db, id, normalizeLiftIdList(input.accessible_lift_ids), { now });
+  }
   if (!skipRecalc) await recalculateResortWaitStates(db, resortId, { now });
   return get(db, 'SELECT * FROM lifts WHERE id = ?', id);
 }
@@ -507,6 +509,9 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
     timestamp,
     liftId
   );
+  if (input.accessible_lift_ids !== undefined) {
+    await replaceLiftConnections(db, liftId, normalizeLiftIdList(input.accessible_lift_ids), { now });
+  }
   const operating = (statusInputProvided || recalc) ? await updateLiftOperatingState(db, liftId, { now }) : null;
   if (recalc || operating?.changed) await recalculateResortWaitStates(db, existing.resort_id, { now });
   return get(db, 'SELECT * FROM lifts WHERE id = ?', liftId);
@@ -558,13 +563,35 @@ export async function getAdminResortDetail(db, resortId) {
   delete resort.rfid_api_key_hash;
   resort.has_rfid_key = Boolean(row.rfid_api_key_hash);
   const liftRows = await all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resortId);
+  const allLiftIds = await all(db, 'SELECT id, resort_id FROM lifts');
+  const connections = await listConnections(db);
   const lifts = [];
   for (const raw of liftRows) {
     const lift = hydrateLiftRow(raw);
     if (!(await getLiftStateRow(db, lift.id))) await recalculateLiftWaitState(db, lift.id);
+    const openConnections = connections.filter((connection) => connection.from_lift_id === lift.id && connection.status === 'open');
+    const accessibleIds = new Set(openConnections.map((connection) => connection.to_lift_id));
+    if ((lift.next_lift_mode || 'auto') !== 'custom') {
+      for (const other of allLiftIds) {
+        if (other.resort_id === lift.resort_id && other.id !== lift.id) accessibleIds.add(other.id);
+      }
+    }
+    accessibleIds.delete(lift.id);
     lifts.push({
       ...lift,
       ...serializeLiftOperating(lift),
+      accessible_lift_ids: [...accessibleIds],
+      cross_resort_connections: openConnections
+        .filter((connection) => connection.to_resort_id !== lift.resort_id)
+        .map((connection) => ({
+          id: connection.id,
+          to_lift_id: connection.to_lift_id,
+          to_lift_name: connection.to_lift_name,
+          to_resort_id: connection.to_resort_id,
+          to_resort_name: connection.to_resort_name,
+          label: connection.label,
+          notes: connection.notes,
+        })),
       curves: await all(db, 'SELECT * FROM historical_wait_curves WHERE lift_id = ? ORDER BY day_type, hour_local', lift.id),
       state: serializeWaitState(await getLiftStateRow(db, lift.id)),
     });

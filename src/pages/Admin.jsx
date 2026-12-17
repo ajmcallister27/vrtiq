@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, ChevronDown, CloudSnow, Link2, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
+  Activity, AlertTriangle, ArrowLeft, BarChart3, ChevronDown, CloudSnow, Loader2, LogOut, Mail, MailOpen, Mountain, Pencil, Plus, RefreshCw,
   Save, ShieldCheck, Snowflake, ThermometerSnowflake, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -12,6 +12,7 @@ import UsageTrendChart from '@/components/UsageTrendChart';
 import LiftActivityPanel from '@/components/LiftActivityPanel';
 import ResortEditorForm from '@/components/ResortEditorForm';
 import LiftEditorForm from '@/components/LiftEditorForm';
+import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from '@/components/LiftConnectionPicker';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
 
@@ -492,336 +493,38 @@ function AdminUsersSection({ onNotice }) {
   );
 }
 
-function AdminConnectionRow({ connection, canManage, onUpdated, onDeleted, onNotice }) {
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState(connection.status);
-  const [label, setLabel] = useState(connection.label || '');
-  const [notes, setNotes] = useState(connection.notes || '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-
-  const toggleStatus = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const nextStatus = connection.status === 'open' ? 'closed' : 'open';
-      const data = await api.admin.updateConnection(connection.id, { status: nextStatus });
-      onUpdated?.(data.connection);
-      onNotice?.(`${data.connection.from_lift_name} → ${data.connection.to_lift_name} is now ${nextStatus}.`);
-    } catch (toggleError) {
-      setError(toggleError?.message || 'Could not update the connection.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveEdit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const data = await api.admin.updateConnection(connection.id, { status, label, notes });
-      onUpdated?.(data.connection);
-      setOpen(false);
-      onNotice?.(`Saved ${data.connection.from_lift_name} → ${data.connection.to_lift_name}.`);
-    } catch (saveError) {
-      setError(saveError?.message || 'Could not save the connection.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.admin.deleteConnection(connection.id);
-      onDeleted?.(connection.id);
-      onNotice?.(`Removed ${connection.from_lift_name} → ${connection.to_lift_name}.`);
-    } catch (removeError) {
-      setError(removeError?.message || 'Could not remove the connection.');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <li data-testid={`connection-row-${connection.id}`} className="rounded-2xl border border-line bg-canvas/40 p-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-display text-sm font-bold text-ink">{connection.from_lift_name} <ArrowRight className="inline h-3.5 w-3.5 text-muted" /> {connection.to_lift_name}</span>
-            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${connection.status === 'open' ? 'bg-walkon text-walkontext' : 'bg-peakfill text-peaktext'}`}>
-              {connection.status === 'open' ? 'Open' : 'Closed'}
-            </span>
-          </div>
-          <p className="mt-1 text-[11px] font-medium text-muted">
-            {connection.from_resort_name} → {connection.to_resort_name}{connection.label ? ` · ${connection.label}` : ''}
-          </p>
-          {connection.notes && <p className="mt-1 text-xs leading-relaxed text-muted">{connection.notes}</p>}
-        </div>
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid={`connection-toggle-${connection.id}`}
-              onClick={toggleStatus}
-              disabled={busy}
-              className={`!min-h-[36px] !px-3.5 !py-1.5 !text-xs ${connection.status === 'open' ? 'btn-secondary' : 'btn-primary'}`}
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              {connection.status === 'open' ? 'Close connection' : 'Open connection'}
-            </button>
-            <button
-              type="button"
-              data-testid={`connection-edit-${connection.id}`}
-              aria-expanded={open}
-              onClick={() => { setOpen((value) => !value); setStatus(connection.status); setLabel(connection.label || ''); setNotes(connection.notes || ''); }}
-              className="btn-secondary !min-h-[36px] !px-3.5 !py-1.5 !text-xs"
-            >
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </button>
-            <button
-              type="button"
-              data-testid={`connection-delete-${connection.id}`}
-              onClick={remove}
-              disabled={busy}
-              aria-label={`Remove ${connection.from_lift_name} to ${connection.to_lift_name}`}
-              className="inline-flex min-h-[36px] items-center justify-center rounded-full border border-line bg-surface px-3 py-1.5 text-peaktext transition hover:bg-peakfill disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
-      {error && <p role="alert" className="mt-2 text-xs font-semibold text-peaktext">{error}</p>}
-      {open && canManage && (
-        <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-[160px_1fr_1fr_auto] sm:items-end">
-          <label className="text-[11px] font-bold text-muted">
-            Status
-            <select data-testid={`connection-edit-status-${connection.id}`} value={status} onChange={(event) => setStatus(event.target.value)} className="field mt-1 !h-10 !text-xs">
-              <option value="open">Open</option>
-              <option value="closed">Closed</option>
-            </select>
-          </label>
-          <label className="text-[11px] font-bold text-muted">
-            Label
-            <input data-testid={`connection-edit-label-${connection.id}`} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. Wildside crossover" className="field mt-1 !h-10 !text-xs" />
-          </label>
-          <label className="text-[11px] font-bold text-muted">
-            Notes for staff
-            <input data-testid={`connection-edit-notes-${connection.id}`} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="When riders can use it" className="field mt-1 !h-10 !text-xs" />
-          </label>
-          <button type="button" data-testid={`connection-save-${connection.id}`} onClick={saveEdit} disabled={busy} className="btn-primary !min-h-[40px] !px-3.5 !py-2 !text-xs">
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            Save
-          </button>
-        </div>
-      )}
-    </li>
-  );
-}
-
-function AdminConnectionsSection({ selectedResortId, canManage, isSuperAdmin, assignedResortId, onNotice }) {
-  const [connections, setConnections] = useState([]);
-  const [lifts, setLifts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [busyLiftId, setBusyLiftId] = useState(null);
-  const [form, setForm] = useState({ from_lift_id: '', to_lift_id: '', status: 'open', label: '', notes: '' });
-  const [adding, setAdding] = useState(false);
-  const [formError, setFormError] = useState(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.admin.connections();
-      const allLifts = Array.isArray(data.lifts) ? data.lifts : [];
-      const connectionList = Array.isArray(data.connections) ? data.connections : [];
-      setConnections(connectionList);
-      setLifts(allLifts);
-      const fromOptions = isSuperAdmin ? allLifts : allLifts.filter((lift) => lift.resort_id === assignedResortId);
-      setForm((previous) => ({
-        ...previous,
-        from_lift_id: previous.from_lift_id || fromOptions[0]?.id || '',
-        to_lift_id: previous.to_lift_id || allLifts.find((lift) => lift.id !== fromOptions[0]?.id)?.id || '',
-      }));
-    } catch (loadError) {
-      setError(loadError?.message || 'Could not load next-lift connections.');
-    } finally {
-      setLoading(false);
-    }
-  }, [assignedResortId, isSuperAdmin]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const fromOptions = isSuperAdmin ? lifts : lifts.filter((lift) => lift.resort_id === assignedResortId);
-  const modeLifts = lifts.filter((lift) => lift.resort_id === selectedResortId);
-
-  const handleModeChange = async (lift, nextMode) => {
-    setBusyLiftId(lift.id);
-    setError(null);
-    try {
-      await api.admin.updateLift(lift.id, { next_lift_mode: nextMode });
-      setLifts((previous) => previous.map((item) => (item.id === lift.id ? { ...item, next_lift_mode: nextMode } : item)));
-      onNotice?.(`Next-lift choices for ${lift.name} set to ${nextMode === 'custom' ? 'custom connections only' : 'same mountain + open connections'}.`);
-    } catch (modeError) {
-      setError(modeError?.message || 'Could not save the next-lift mode.');
-    } finally {
-      setBusyLiftId(null);
-    }
-  };
-
-  const handleAdd = async (event) => {
-    event.preventDefault();
-    setFormError(null);
-    if (!form.from_lift_id || !form.to_lift_id) return setFormError('Choose both a starting lift and a next lift.');
-    if (form.from_lift_id === form.to_lift_id) return setFormError('A lift cannot connect to itself.');
-    setAdding(true);
-    try {
-      const data = await api.admin.createConnection({
-        from_lift_id: form.from_lift_id,
-        to_lift_id: form.to_lift_id,
-        status: form.status,
-        label: form.label.trim(),
-        notes: form.notes.trim(),
-      });
-      setConnections((previous) => [...previous, data.connection]);
-      setForm((previous) => ({ ...previous, label: '', notes: '' }));
-      onNotice?.(`Added connection ${data.connection.from_lift_name} → ${data.connection.to_lift_name}.`);
-    } catch (addError) {
-      setFormError(addError?.message || 'Could not add the connection.');
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  return (
-    <section className="card mt-4 p-4 sm:p-5" data-testid="admin-connections-section">
-      <div className="flex items-start gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-onink"><Link2 className="h-4 w-4" /></span>
-        <div>
-          <h2 className="font-display text-base font-bold text-ink">Next-lift choices and connections</h2>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
-            Voice cues and notifications only suggest lifts a rider can reach after getting off a lift. With <strong>Auto</strong>, riders can pick any lift at the same mountain plus the destinations of open connections. With <strong>Custom</strong>, they can only pick destinations of open connections. Example: keep the West-to-Central connection open so a rider on Wildside can go to Triple 60, and close it when the crossover is closed.
-          </p>
-        </div>
-      </div>
-
-      {error && <p role="alert" className="mt-3 rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">{error}</p>}
-
-      <div className="mt-4">
-        <h3 className="font-display text-sm font-bold text-ink">Next-lift choices for lifts at this mountain</h3>
-        {modeLifts.length === 0 ? (
-          <p className="mt-2 rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-3 text-xs font-medium text-muted">
-            Choose a mountain with lifts to set next-lift choices.
-          </p>
-        ) : (
-          <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
-            {modeLifts.map((lift) => (
-              <div key={lift.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/40 px-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-ink">{lift.name}</div>
-                  <div className="text-[11px] font-medium text-muted">{lift.status} · {lift.next_lift_mode === 'custom' ? 'Connections only' : 'Same mountain + connections'}</div>
-                </div>
-                <select
-                  data-testid={`next-lift-mode-${lift.id}`}
-                  value={lift.next_lift_mode || 'auto'}
-                  disabled={!canManage || busyLiftId === lift.id}
-                  onChange={(event) => handleModeChange(lift, event.target.value)}
-                  className="field !h-10 !w-auto max-w-[240px] !text-xs disabled:opacity-60"
-                  aria-label={`Next-lift choices after ${lift.name}`}
-                >
-                  <option value="auto">Auto · same mountain + connections</option>
-                  <option value="custom">Custom · open connections only</option>
-                </select>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-5 border-t border-line pt-4">
-        <h3 className="font-display text-sm font-bold text-ink">Connections</h3>
-        <p className="mt-0.5 text-xs font-medium text-muted">
-          {isSuperAdmin ? 'All connections across every mountain.' : 'Connections that start at your assigned mountain.'}
-          {' '}Only open connections add reachable lifts.
-        </p>
-        {canManage && (
-          <form onSubmit={handleAdd} data-testid="connection-form" className="mt-3 rounded-2xl border border-line bg-canvas/60 p-3.5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <label className="text-[11px] font-bold text-muted">
-                After riding
-                <select data-testid="connection-from" value={form.from_lift_id} onChange={(event) => setForm((previous) => ({ ...previous, from_lift_id: event.target.value }))} className="field mt-1 !h-10 !text-xs">
-                  {fromOptions.length === 0 && <option value="">No lifts</option>}
-                  {fromOptions.map((lift) => (
-                    <option key={lift.id} value={lift.id}>{lift.resort_name} · {lift.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-[11px] font-bold text-muted">
-                Riders can go to
-                <select data-testid="connection-to" value={form.to_lift_id} onChange={(event) => setForm((previous) => ({ ...previous, to_lift_id: event.target.value }))} className="field mt-1 !h-10 !text-xs">
-                  {lifts.length === 0 && <option value="">No lifts</option>}
-                  {lifts.map((lift) => (
-                    <option key={lift.id} value={lift.id}>{lift.resort_name} · {lift.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-[11px] font-bold text-muted">
-                Status
-                <select data-testid="connection-status-select" value={form.status} onChange={(event) => setForm((previous) => ({ ...previous, status: event.target.value }))} className="field mt-1 !h-10 !text-xs">
-                  <option value="open">Open</option>
-                  <option value="closed">Closed</option>
-                </select>
-              </label>
-              <label className="text-[11px] font-bold text-muted">
-                Label
-                <input data-testid="connection-label" value={form.label} onChange={(event) => setForm((previous) => ({ ...previous, label: event.target.value }))} placeholder="e.g. Wildside crossover" className="field mt-1 !h-10 !text-xs" />
-              </label>
-              <label className="text-[11px] font-bold text-muted">
-                Notes for staff
-                <input data-testid="connection-notes" value={form.notes} onChange={(event) => setForm((previous) => ({ ...previous, notes: event.target.value }))} placeholder="When riders can use it" className="field mt-1 !h-10 !text-xs" />
-              </label>
-            </div>
-            {formError && <p role="alert" data-testid="connection-form-error" className="mt-2 rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-semibold text-peaktext">{formError}</p>}
-            <div className="mt-3">
-              <button type="submit" data-testid="connection-add-submit" disabled={adding || lifts.length === 0} className="btn-primary !min-h-[40px] !px-4 !py-2">
-                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                {adding ? 'Adding…' : 'Add connection'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {loading && connections.length === 0 ? (
-          <div className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading connections…
-          </div>
-        ) : connections.length === 0 ? (
-          <p data-testid="connections-empty" className="mt-3 rounded-xl border border-dashed border-line bg-canvas/50 px-3.5 py-4 text-xs font-medium text-muted">
-            No connections yet. If no connection is open, riders only see lifts at the mountain they are on.
-          </p>
-        ) : (
-          <ul className="mt-3 space-y-2" data-testid="connection-list">
-            {connections.map((connection) => (
-              <AdminConnectionRow
-                key={connection.id}
-                connection={connection}
-                canManage={canManage}
-                onUpdated={(updated) => setConnections((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))}
-                onDeleted={(id) => setConnections((previous) => previous.filter((item) => item.id !== id))}
-                onNotice={onNotice}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
-  );
-}
+const ADMIN_PAGE_META = {
+  mountains: {
+    title: 'Mountains & lifts',
+    subtitle: 'Manage mountains, snow, lift status, and which lifts are accessible after each lift.',
+  },
+  analytics: {
+    title: 'Analytics',
+    subtitle: 'See app use, prediction accuracy, live riders, and flagged outliers.',
+  },
+  contact: {
+    title: 'Contact messages',
+    subtitle: 'Read messages sent from the contact form.',
+  },
+  accounts: {
+    title: 'Admin accounts',
+    subtitle: 'Create admin accounts and choose what each one can do.',
+  },
+};
 
 function AdminHomeContent() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const cleanPath = location.pathname.replace(/\/+$/, '') || '/admin';
+  const activePage = cleanPath.endsWith('/analytics')
+    ? 'analytics'
+    : cleanPath.endsWith('/contact')
+      ? 'contact'
+      : cleanPath.endsWith('/accounts')
+        ? 'accounts'
+        : cleanPath === '/admin'
+          ? 'mountains'
+          : 'notFound';
   const [resorts, setResorts] = useState([]);
   const [selectedResortId, setSelectedResortId] = useState('');
   const [insight, setInsight] = useState(null);
@@ -842,6 +545,10 @@ function AdminHomeContent() {
   const [resortFormError, setResortFormError] = useState(null);
   const [addLiftOpen, setAddLiftOpen] = useState(false);
   const [liftForm, setLiftForm] = useState({ name: '', lift_type: '', status: 'closed' });
+  const [addAccessibleIds, setAddAccessibleIds] = useState([]);
+  const [addExternalConnections, setAddExternalConnections] = useState([]);
+  const [allLifts, setAllLifts] = useState([]);
+  const [allResortOptions, setAllResortOptions] = useState([]);
   const [savingLift, setSavingLift] = useState(false);
   const [liftFormError, setLiftFormError] = useState(null);
   const [editingResort, setEditingResort] = useState(false);
@@ -865,7 +572,6 @@ function AdminHomeContent() {
   const canDeleteResorts = Boolean(caps.delete_resorts) || isSuperAdmin;
   const canEditResort = Boolean(caps.edit_resort) || isSuperAdmin;
   const canEditLifts = Boolean(caps.edit_lifts) || isSuperAdmin;
-  const canManageConnections = Boolean(caps.manage_connections) || isSuperAdmin;
   const canRefreshSnow = Boolean(caps.refresh_snow) || isSuperAdmin;
   const canSetStatus = Boolean(caps.set_lift_status) || isSuperAdmin;
 
@@ -886,13 +592,19 @@ function AdminHomeContent() {
       const targetId = resortId && resortList.some((resort) => resort.id === resortId)
         ? resortId
         : resortList[0].id;
-      const [insightResult, analyticsResult, detailResult] = await Promise.allSettled([
+      const [insightResult, analyticsResult, detailResult, connectionsResult] = await Promise.allSettled([
         api.admin.snowInsight(targetId),
         api.admin.analytics(targetId),
         api.admin.resort(targetId),
+        api.admin.connections(),
       ]);
       if (insightResult.status === 'rejected') throw insightResult.reason;
       if (detailResult.status === 'rejected') throw detailResult.reason;
+      if (connectionsResult.status === 'fulfilled') {
+        const connectionData = connectionsResult.value || {};
+        setAllLifts(Array.isArray(connectionData.lifts) ? connectionData.lifts : []);
+        setAllResortOptions(Array.isArray(connectionData.resorts) ? connectionData.resorts : []);
+      }
       setSelectedResortId(insightResult.value.insight.resort.id);
       setInsight(insightResult.value.insight);
       setAnalytics(analyticsResult.status === 'fulfilled' ? analyticsResult.value : null);
@@ -924,11 +636,20 @@ function AdminHomeContent() {
   }, [isSuperAdmin]);
 
   useEffect(() => {
-    if (!isSuperAdmin) return undefined;
+    if (!isSuperAdmin || activePage !== 'contact') return undefined;
     loadContacts();
     const timer = setInterval(() => { loadContacts({ silent: true }); }, 30_000);
     return () => clearInterval(timer);
-  }, [isSuperAdmin, loadContacts]);
+  }, [isSuperAdmin, activePage, loadContacts]);
+
+  useEffect(() => {
+    setNotice(null);
+    setError(null);
+    setEditingLiftId(null);
+    setLiftEditError(null);
+    setEditingResort(false);
+    setResortEditError(null);
+  }, [activePage]);
 
   const handleToggleContactRead = async (message) => {
     setUpdatingContactId(message.id);
@@ -968,12 +689,13 @@ function AdminHomeContent() {
   // refresh while an edit form is open so unsaved fields keep their focus.
   useEffect(() => {
     if (!insight || !selectedResortId || editingResort || editingLiftId) return undefined;
+    if (activePage !== 'mountains' && activePage !== 'analytics') return undefined;
     const timer = setInterval(() => {
       load(selectedResortId, { silent: true });
       if (expandedLiftId) loadLiftActivity(expandedLiftId);
     }, 20_000);
     return () => clearInterval(timer);
-  }, [insight, selectedResortId, expandedLiftId, editingResort, editingLiftId, load, loadLiftActivity]);
+  }, [activePage, insight, selectedResortId, expandedLiftId, editingResort, editingLiftId, load, loadLiftActivity]);
 
   const openLiftFromOutlier = (liftId) => {
     if (expandedLiftId !== liftId) {
@@ -998,6 +720,10 @@ function AdminHomeContent() {
     setLiftEditError(null);
     setLiftActivity({});
     setActivityError(null);
+    setAddLiftOpen(false);
+    setAddAccessibleIds([]);
+    setAddExternalConnections([]);
+    setLiftFormError(null);
     load(nextId);
   };
 
@@ -1071,8 +797,14 @@ function AdminHomeContent() {
     try {
       const payload = { name, status: liftForm.status };
       if (liftForm.lift_type) payload.lift_type = liftForm.lift_type;
+      payload.accessible_lift_ids = [
+        ...addAccessibleIds.filter((id) => lifts.some((item) => item.id === id)),
+        ...addExternalConnections.map((item) => item.lift_id),
+      ];
       const lift = await api.admin.quickAddLift(selectedResortId, payload);
       setLiftForm({ name: '', lift_type: '', status: 'closed' });
+      setAddAccessibleIds([]);
+      setAddExternalConnections([]);
       setAddLiftOpen(false);
       setNotice(`Added ${lift.name} with map zones and starter wait curves.`);
       await load(selectedResortId, { silent: true });
@@ -1183,8 +915,22 @@ function AdminHomeContent() {
   const outlierItems = Array.isArray(outlierInfo.items) ? outlierInfo.items : [];
   const outlierCount = Number(outlierInfo.count) || 0;
 
+  if (activePage === 'notFound' || ((activePage === 'contact' || activePage === 'accounts') && !isSuperAdmin)) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  const pageMeta = ADMIN_PAGE_META[activePage];
+  const navItems = [
+    { key: 'mountains', to: '/admin', end: true, label: 'Mountains & lifts', icon: Mountain, testId: 'admin-nav-lifts' },
+    { key: 'analytics', to: '/admin/analytics', label: 'Analytics', icon: Activity, testId: 'admin-nav-analytics' },
+    ...(isSuperAdmin ? [
+      { key: 'contact', to: '/admin/contact', label: 'Contact messages', icon: Mail, testId: 'admin-nav-contact' },
+      { key: 'accounts', to: '/admin/accounts', label: 'Admin accounts', icon: Users, testId: 'admin-nav-accounts' },
+    ] : []),
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-5 lg:px-6">
+    <div data-testid={`admin-page-${activePage}`} className="mx-auto max-w-6xl px-4 py-5 lg:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
           <ArrowLeft className="h-4 w-4" />
@@ -1207,32 +953,52 @@ function AdminHomeContent() {
         </div>
       </div>
 
+      <nav data-testid="admin-nav" aria-label="Admin sections" className="mt-4 flex flex-wrap gap-2 border-b border-line pb-3">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.key}
+              to={item.to}
+              end={item.end}
+              data-testid={item.testId}
+              className={({ isActive }) => `inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${isActive ? 'bg-ink text-onink' : 'border border-line bg-surface text-muted hover:text-ink'}`}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+            </NavLink>
+          );
+        })}
+      </nav>
+
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Admin</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted">
-            See app use, prediction accuracy, flagged outliers, snow effects, and lift status.
-          </p>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">{pageMeta.title}</h1>
+          <p className="mt-1 max-w-2xl text-sm text-muted">{pageMeta.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {resorts.length > 1 ? (
-            <label className="flex items-center gap-2 text-xs font-bold text-ink">
-              Mountain
-              <select
-                data-testid="admin-resort-select"
-                value={selectedResortId}
-                onChange={handleResortChange}
-                className="field !h-11 !w-auto pr-8"
-              >
-                {resorts.map((resort) => (
-                  <option key={resort.id} value={resort.id}>{resort.name}</option>
-                ))}
-              </select>
-            </label>
-          ) : insight ? (
-            <span className="chip" data-testid="admin-resort-name">{insight.resort.name}</span>
-          ) : null}
-          {canEditResort && insight && (
+          {(activePage === 'mountains' || activePage === 'analytics') && (
+            <>
+              {resorts.length > 1 ? (
+                <label className="flex items-center gap-2 text-xs font-bold text-ink">
+                  Mountain
+                  <select
+                    data-testid="admin-resort-select"
+                    value={selectedResortId}
+                    onChange={handleResortChange}
+                    className="field !h-11 !w-auto pr-8"
+                  >
+                    {resorts.map((resort) => (
+                      <option key={resort.id} value={resort.id}>{resort.name}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : insight ? (
+                <span className="chip" data-testid="admin-resort-name">{insight.resort.name}</span>
+              ) : null}
+            </>
+          )}
+          {activePage === 'mountains' && canEditResort && insight && (
             <button
               type="button"
               data-testid="admin-edit-resort-toggle"
@@ -1249,7 +1015,7 @@ function AdminHomeContent() {
               Edit mountain
             </button>
           )}
-          {canAddResorts && (
+          {activePage === 'mountains' && canAddResorts && (
             <button
               type="button"
               data-testid="admin-add-resort-toggle"
@@ -1264,7 +1030,7 @@ function AdminHomeContent() {
         </div>
       </div>
 
-      {addResortOpen && canAddResorts && (
+      {activePage === 'mountains' && addResortOpen && canAddResorts && (
         <form onSubmit={handleAddResort} data-testid="admin-add-resort-form" className="card mt-4 p-4 sm:p-5">
           <div className="flex items-start gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-onink"><Mountain className="h-4 w-4" /></span>
@@ -1325,7 +1091,7 @@ function AdminHomeContent() {
         </form>
       )}
 
-      {editingResort && insight && detail && (
+      {activePage === 'mountains' && editingResort && insight && detail && (
         <ResortEditorForm
           key={detail.resort.id}
           resort={detail.resort}
@@ -1359,39 +1125,38 @@ function AdminHomeContent() {
         </div>
       )}
 
-      {isSuperAdmin && (
-        <AdminUsersSection onNotice={setNotice} />
+      {activePage === 'accounts' && isSuperAdmin && (
+        <div data-testid="admin-accounts-page" className="mt-5">
+          <AdminUsersSection onNotice={setNotice} />
+        </div>
       )}
 
-      {isSuperAdmin && (
-        <ContactMessagesSection
-          messages={contactMessages}
-          unreadCount={contactUnreadCount}
-          total={contactTotal}
-          forwarding={contactForwarding}
-          loading={contactsLoading}
-          error={contactsError}
-          updatingId={updatingContactId}
-          onRefresh={() => loadContacts()}
-          onToggleRead={handleToggleContactRead}
-        />
+      {activePage === 'contact' && isSuperAdmin && (
+        <div data-testid="admin-contact-page" className="mt-5">
+          <ContactMessagesSection
+            messages={contactMessages}
+            unreadCount={contactUnreadCount}
+            total={contactTotal}
+            forwarding={contactForwarding}
+            loading={contactsLoading}
+            error={contactsError}
+            updatingId={updatingContactId}
+            onRefresh={() => loadContacts()}
+            onToggleRead={handleToggleContactRead}
+          />
+        </div>
       )}
 
-      <AdminConnectionsSection
-        selectedResortId={selectedResortId}
-        canManage={canManageConnections}
-        isSuperAdmin={isSuperAdmin}
-        assignedResortId={user.assigned_resort_id || null}
-        onNotice={setNotice}
-      />
-
-      {loading && !insight ? (
+      {(activePage === 'mountains' || activePage === 'analytics') && (
+        loading && !insight ? (
         <div className="card mt-5 flex items-center justify-center gap-2 py-16 text-sm text-muted">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading admin data…
         </div>
       ) : insight ? (
         <div className="mt-5 space-y-4">
+          {activePage === 'analytics' && (
+            <>
           {/* App use and prediction accuracy */}
           {analytics && (
             <section className="card p-4 sm:p-5" data-testid="admin-analytics">
@@ -1597,6 +1362,11 @@ function AdminHomeContent() {
             </section>
           )}
 
+            </>
+          )}
+
+          {activePage === 'mountains' && (
+            <>
           {/* Snow summary */}
           <section className="card p-4 sm:p-5" data-testid="admin-snow-summary">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1713,7 +1483,18 @@ function AdminHomeContent() {
                   type="button"
                   data-testid="admin-add-lift-toggle"
                   aria-expanded={addLiftOpen}
-                  onClick={() => { setAddLiftOpen((open) => !open); setLiftFormError(null); }}
+                  onClick={() => {
+                    setAddLiftOpen((open) => {
+                      const next = !open;
+                      if (next) {
+                        setLiftForm({ name: '', lift_type: '', status: 'closed' });
+                        setAddAccessibleIds(lifts.map((item) => item.id));
+                        setAddExternalConnections([]);
+                        setLiftFormError(null);
+                      }
+                      return next;
+                    });
+                  }}
                   className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
                 >
                   <Plus className={`h-4 w-4 ${addLiftOpen ? 'rotate-45' : ''} transition`} />
@@ -1722,10 +1503,10 @@ function AdminHomeContent() {
               )}
             </div>
 
-            {addLiftOpen && canEditLifts && (
+            {activePage === 'mountains' && addLiftOpen && canEditLifts && (
               <form onSubmit={handleAddLift} data-testid="admin-add-lift-form" className="mb-3 rounded-2xl border border-line bg-canvas/60 p-3.5">
                 <p className="text-xs leading-relaxed text-muted">
-                  Type a lift name. We pick the lift type, capacity, ride time, and map zones, and build starter wait curves. You can change any setting later.
+                  Type a lift name. We pick the lift type, capacity, ride time, and map zones, and build starter wait curves. Check which lifts are accessible after riding this lift, and add any other-resort connections. You can change any setting later.
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="text-xs font-bold text-ink">
@@ -1766,6 +1547,25 @@ function AdminHomeContent() {
                     </select>
                   </label>
                 </div>
+                <div className="mt-3 space-y-3">
+                  <AccessibleLiftsChecklist
+                    lifts={lifts}
+                    selectedIds={addAccessibleIds}
+                    onToggle={(id) => setAddAccessibleIds((previous) => (previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id]))}
+                    onSelectAll={() => setAddAccessibleIds(lifts.map((item) => item.id))}
+                    onClear={() => setAddAccessibleIds([])}
+                    disabled={savingLift}
+                    testIdPrefix="admin-add-lift-access"
+                  />
+                  <CrossResortConnectionPicker
+                    resorts={allResortOptions.length > 0 ? allResortOptions : resorts}
+                    allLifts={allLifts}
+                    currentResortId={selectedResortId}
+                    selected={addExternalConnections}
+                    onChange={setAddExternalConnections}
+                    disabled={savingLift}
+                  />
+                </div>
                 {liftFormError && (
                   <div role="alert" data-testid="admin-add-lift-error" className="mt-3 rounded-xl border border-line bg-peakfill px-3 py-2 text-xs font-medium text-peaktext">
                     {liftFormError}
@@ -1795,6 +1595,9 @@ function AdminHomeContent() {
                       <LiftEditorForm
                         lift={lift}
                         perimeter={detail?.resort?.perimeter_polygon}
+                        resortLifts={lifts}
+                        allLifts={allLifts}
+                        resorts={allResortOptions.length > 0 ? allResortOptions : resorts}
                         saving={savingLiftEdit}
                         deleting={deletingLiftId === lift.id}
                         error={liftEditError}
@@ -1871,6 +1674,8 @@ function AdminHomeContent() {
               })}
             </div>
           </section>
+            </>
+          )}
         </div>
       ) : !error ? (
         <div data-testid="admin-empty" className="card mt-5 p-8 text-center">
@@ -1881,7 +1686,8 @@ function AdminHomeContent() {
               : 'No mountain is assigned to this account yet. Ask a super admin to assign one.'}
           </p>
         </div>
-      ) : null}
+      ) : null
+      )}
     </div>
   );
 }

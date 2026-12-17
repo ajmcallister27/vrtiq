@@ -74,7 +74,31 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
   const reachable = all.filter(({ lift }) => allowedIds.has(lift.id));
   const open = reachable.filter(({ lift }) => lift.status === 'open');
   const qualifying = goalCandidates(open, goal);
-  const best = sortForGoal(qualifying, goal)[0] || null;
+  let best = sortForGoal(qualifying, goal)[0] || null;
+  let bridge = null;
+
+  // If the best lift at this resort by the current goal is not accessible
+  // directly, use one open accessible lift that can reach it. Ride the bridge
+  // first; the final goal stays the best lift.
+  if (fromLift && sourceResortId) {
+    const sourceItems = all.filter(({ resort }) => resort.id === sourceResortId);
+    const combined = new Map();
+    for (const item of [...sourceItems, ...reachable]) combined.set(item.lift.id, item);
+    const resortTop = sortForGoal(goalCandidates([...combined.values()].filter(({ lift }) => lift.status === 'open'), goal), goal)[0] || null;
+    if (resortTop && !allowedIds.has(resortTop.lift.id)) {
+      const bridges = [...open]
+        .filter(({ lift }) => lift.id !== resortTop.lift.id)
+        .sort((a, b) => waitOf(a.lift) - waitOf(b.lift) || String(a.lift.id).localeCompare(String(b.lift.id)));
+      for (const candidate of bridges) {
+        if (resolveReachableLiftIds(zones, candidate.lift.id).includes(resortTop.lift.id)) {
+          bridge = candidate;
+          best = resortTop;
+          break;
+        }
+      }
+    }
+  }
+
   const primary = best ? {
     lift_id: best.lift.id,
     lift_name: best.lift.name,
@@ -83,7 +107,18 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
     predicted_arrival_wait_minutes: waitOf(best.lift),
     displayed_wait_minutes: Number(best.lift.state?.displayed_wait_minutes) || 0,
     vertical_feet: best.lift.vertical_feet,
-    reason: 'Offline pick from your saved board',
+    ...(bridge ? {
+      via_lift_id: bridge.lift.id,
+      via_lift_name: bridge.lift.name,
+      final_goal: true,
+      route: [
+        { lift_id: bridge.lift.id, lift_name: bridge.lift.name, role: 'first_lift' },
+        { lift_id: best.lift.id, lift_name: best.lift.name, role: 'final_goal' },
+      ],
+    } : {}),
+    reason: bridge
+      ? `Not directly accessible from ${fromLift.name}; ride ${bridge.lift.name} first. Offline pick from your saved board.`
+      : 'Offline pick from your saved board',
     offline: true,
   } : null;
   let message = primary ? `Recommended ${primary.lift_name}: ${primary.predicted_arrival_wait_minutes} min projected wait.` : 'No open lifts are available right now.';
@@ -99,6 +134,8 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
     } else if (goal === 'blue_runs') {
       message = 'No open blue-terrain lift is available right now.';
     }
+  } else if (bridge) {
+    message = `Take ${bridge.lift.name} first, then go to ${primary.lift_name}. Your final goal is ${primary.lift_name}: ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   return {
     resort_id: sourceResortId,
