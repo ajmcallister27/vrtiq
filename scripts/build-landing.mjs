@@ -31,7 +31,7 @@ cpSync(outDir, targetDir, { recursive: true });
 
 // GitHub Pages serves index.html for directory paths, so make a copy for each
 // client-side route. Unknown paths fall back to landing/app.js and go to /app/.
-for (const route of ['lifts', 'privacy', 'glance', 'admin', 'login']) {
+for (const route of ['lifts', 'privacy', 'contact', 'glance', 'admin', 'login']) {
   const dir = path.join(targetDir, route);
   mkdirSync(dir, { recursive: true });
   cpSync(path.join(targetDir, 'index.html'), path.join(dir, 'index.html'));

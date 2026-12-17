@@ -58,15 +58,15 @@ export default function Privacy() {
           </Section>
 
           <Section title="Voice cues and notifications">
-            <p>Voice cues and next-lift notifications are off until you turn them on. The built-in neural voices (Heart and Michael) run fully on your device with a bundled open-source Kokoro model and ONNX Runtime under <code>/app/voice/</code>. Cue text and audio stay on your phone; no cue text or audio is sent to our servers or a voice service. Next-lift notifications are created locally on your device by the app, not by a push server. If you choose a device voice instead, speech is made by your phone&rsquo;s built-in speech system.</p>
+            <p>Voice cues and next-lift notifications are off until you turn them on. The built-in neural voices (Heart and Michael) run fully on your device with a bundled open-source Kokoro model and ONNX Runtime under <code>/app/voice/</code>. Cue text and audio stay on your phone; no cue text or audio is sent to our servers or a voice service. Made cue clips are kept on your phone so repeated cues play at once. Next-lift notifications are created locally on your device by the app, not by a push server. If you choose a device voice instead, speech is made by your phone&rsquo;s built-in speech system.</p>
           </Section>
 
           <Section title="Saved on your device">
-            <p>Your phone keeps your app settings, selected mountains, pinned lifts, theme, voice choice, notification setting, a cached board snapshot for dead zones, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
+            <p>Your phone keeps your app settings, selected mountains, pinned lifts, theme, voice choice, notification setting, a cached board snapshot for dead zones, cached voice clips, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
           </Section>
 
           <Section title="Contact form">
-            <p>If you send a message with the contact form at the bottom of the app, we receive the name, email address, and message you type. We use them only to read and answer your message. The message is saved for the site operator and may be sent by email to the operator&rsquo;s inbox. Please do not include sensitive personal information in the form.</p>
+            <p>If you send a message with the contact form on the Contact page, we receive the name, email address, and message you type. We use them only to read and answer your message. The message is saved for the site operator and may be sent by email to the operator&rsquo;s inbox. Please do not include sensitive personal information in the form.</p>
           </Section>
 
           <Section title="Mountain staff and admin accounts">
@@ -94,7 +94,7 @@ export default function Privacy() {
           </Section>
 
           <Section title="Changes and contact">
-            <p>If this policy changes, we will update the date at the top of this page. Questions about privacy? Use the <a href="#contact" className="font-semibold text-skytext underline underline-offset-2">contact form</a> at the bottom of this page.</p>
+            <p>If this policy changes, we will update the date at the top of this page. Questions about privacy? Use the <Link to="/contact" className="font-semibold text-skytext underline underline-offset-2">contact form</Link>.</p>
           </Section>
         </div>
       </div>

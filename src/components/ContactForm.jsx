@@ -39,7 +39,7 @@ export default function ContactForm() {
           <Send className="h-4 w-4" />
         </span>
         <div>
-          <h2 className="font-display text-xl font-bold text-ink">Contact us</h2>
+          <h1 className="font-display text-2xl font-bold text-ink">Contact us</h1>
           <p className="mt-1 text-sm text-muted">
             Have a question, a bug to report, or a mountain to suggest? Send the vrtIQ team a message.
           </p>

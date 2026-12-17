@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Play, Square, Volume2, X } from 'lucide-react';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { isNaturalVoice } from '@/lib/voice';
@@ -20,11 +20,18 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
     speechAvailable,
     neuralSupported,
     neuralVoiceState,
+    prefetchNeuralCue,
+    isCueReady,
   } = useDeviceConditions();
   const [status, setStatus] = useState(null);
 
   const cue = buildNextLiftCue({ primary, fromLiftName });
   const noOpenCue = buildNoLiftCue({ fromLiftName });
+  const cueReady = selectedProvider !== 'kokoro' || (neuralVoiceState.status === 'ready' && isCueReady(cue));
+
+  useEffect(() => {
+    prefetchNeuralCue(cue);
+  }, [cue, prefetchNeuralCue]);
   const neuralOptions = voiceOptions.filter((option) => option.provider === 'kokoro');
   const browserOptions = voiceOptions.filter((option) => option.provider === 'browser');
   const natural = selectedProvider === 'browser' && isNaturalVoice(selectedVoice);
@@ -32,8 +39,9 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
 
   const play = async (text, label) => {
     stopSpeaking();
-    setStatus(selectedProvider === 'kokoro' && neuralVoiceState.status !== 'ready'
-      ? 'Preparing the offline voice. The first cue can take a few seconds.'
+    const readyNow = selectedProvider !== 'kokoro' || (neuralVoiceState.status === 'ready' && isCueReady(text));
+    setStatus(selectedProvider === 'kokoro' && !readyNow
+      ? 'Getting the voice ready. This can take a few seconds the first time.'
       : 'Preparing the voice…');
     const ok = await speak(text, { force: true });
     setStatus(ok
@@ -53,13 +61,19 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
     hint = 'No voices found. Test cues use the default device voice.';
   } else if (selectedProvider === 'kokoro' && selectedVoice) {
     if (neuralVoiceState.status === 'loading') {
-      hint = neuralVoiceState.percent !== null
-        ? `Loading ${selectedVoice.name} for offline use (${neuralVoiceState.percent}%). This happens once.`
-        : `Loading ${selectedVoice.name} for offline use. This happens once.`;
+      hint = neuralVoiceState.percent !== null && neuralVoiceState.percent < 100
+        ? `Loading ${selectedVoice.name}, the neural voice, for offline use (${neuralVoiceState.percent}%). This happens once.`
+        : `Preparing ${selectedVoice.name}, the neural voice, for offline use. This happens once.`;
     } else if (neuralVoiceState.status === 'error') {
-      hint = `${selectedVoice.name} could not start. The device voice will be used until it works.`;
+      hint = `${selectedVoice.name} could not start. Tap a test button or Start voice cues to try again. The device voice is used as a fallback.`;
+    } else if (neuralVoiceState.status === 'idle') {
+      hint = `${selectedVoice.name} is a neural voice made on your phone. It loads for offline use when you are online and the battery is above 20%.`;
+    } else if (neuralVoiceState.status === 'ready') {
+      hint = cueReady
+        ? `${selectedVoice.name} is loaded and ready. It is a neural voice made on your phone. It sounds natural, is free and unlimited, and works offline.`
+        : `${selectedVoice.name} is loaded. Preparing the next-lift cue so it plays at once.`;
     } else {
-      hint = `${selectedVoice.name} is a neural voice made on your phone. It sounds natural, is free and unlimited, and works offline after the first load.`;
+      hint = `${selectedVoice.name} is a neural voice made on your phone. It sounds natural, is free and unlimited, and works offline.`;
     }
   } else if (natural && selectedVoice) {
     hint = `${selectedVoice.name} is a device voice marked natural. It works offline too.`;
@@ -70,20 +84,14 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
   }
 
   return (
-    <div data-testid="voice-panel" className="mt-3 rounded-2xl border border-line bg-canvas/70 p-3.5 sm:p-4">
+    <div data-testid="voice-panel" className="mt-4 border-t border-line pt-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-onink"><Volume2 className="h-4 w-4" /></span>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-ink">Voice cues</div>
+            <div className="text-sm font-bold text-ink">Voice settings</div>
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
-              When you get off a lift, vrtIQ calls out the next lift you can reach, with its wait time.
-              {' '}
-              {neuralOptions.length > 0
-                ? 'Pick the offline neural voice or a device voice, then test the cues here.'
-                : 'Choose a voice here and test the cues.'}
-              {' '}
-              Tests play even when voice cues are off.
+              Pick the voice for lift cues and test it here. Tests play even when voice cues are off.
             </p>
           </div>
         </div>
@@ -92,7 +100,7 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
           data-testid="voice-panel-close"
           onClick={onClose}
           aria-label="Close voice settings"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink"
         >
           <X className="h-4 w-4" />
         </button>
@@ -161,7 +169,7 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
               type="button"
               data-testid="voice-test-no-lift"
               onClick={() => play(noOpenCue, 'no-open-lift cue')}
-              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+              className="btn-secondary !min-h-[44px] !px-3.5 !py-2"
             >
               <Play className="h-3.5 w-3.5" />
               Test no open lifts
@@ -170,7 +178,7 @@ export default function VoicePanel({ primary = null, fromLiftName = null, onClos
               type="button"
               data-testid="voice-stop"
               onClick={handleStop}
-              className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+              className="btn-secondary !min-h-[44px] !px-3.5 !py-2"
             >
               <Square className="h-3.5 w-3.5" />
               Stop

@@ -20,6 +20,7 @@ import {
 import {
   getBackgroundLocationState, isNativeBackgroundSupported, requestBackgroundLocationAccess,
 } from '@/lib/backgroundLocation';
+import { buildNextLiftCue, buildVoiceStartCue } from '@/lib/cues';
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
@@ -97,7 +98,8 @@ export default function LiftBoard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     isOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled,
-    pendingCount, stopSpeaking, neuralVoiceState, selectedVoice, selectedProvider, neuralSupported,
+    pendingCount, speak, stopSpeaking, unlockAudio, neuralVoiceState, selectedVoice, selectedProvider, neuralSupported,
+    prefetchNeuralCue, isCueReady,
   } = useDeviceConditions();
   const tracking = useTracking();
 
@@ -314,6 +316,18 @@ export default function LiftBoard() {
     return null;
   }, [board, ridingLiftId]);
 
+  const nextCueText = useMemo(
+    () => buildNextLiftCue({ primary: recommendation?.primary || null, fromLiftName: ridingLiftName }),
+    [recommendation?.primary, ridingLiftName]
+  );
+
+  // Make the visible next-lift cue in advance once the voice is loaded, so the
+  // Test button and live cues start at once.
+  useEffect(() => {
+    if (recommendationLoading || recommendationError || !recommendation) return;
+    prefetchNeuralCue(nextCueText);
+  }, [nextCueText, recommendation, recommendationLoading, recommendationError, prefetchNeuralCue]);
+
   useEffect(() => {
     if (!primaryResort?.id && !ridingLiftId) {
       setRecommendation(null);
@@ -388,7 +402,13 @@ export default function LiftBoard() {
   const handleVoiceToggle = () => {
     const next = !audioEnabled;
     setAudioEnabled(next);
-    if (!next) stopSpeaking();
+    if (next) {
+      // The tap unlocks audio for later cues and plays a short confirmation.
+      // The voice loads when the app opens, so this cue is ready at once.
+      if (!batterySaver) speak(buildVoiceStartCue(), { force: true }).catch(() => {});
+    } else {
+      stopSpeaking();
+    }
   };
 
   const handleNotificationsToggle = async () => {
@@ -432,6 +452,10 @@ export default function LiftBoard() {
   const modalOpen = onboarding === null || showPrivacy;
   const notificationsActive = notificationsOn && notificationPermission === 'granted';
   const voiceLoading = selectedProvider === 'kokoro' && neuralVoiceState.status === 'loading';
+  const voiceCuePending = selectedProvider === 'kokoro' && neuralSupported
+    && neuralVoiceState.status === 'ready'
+    && Boolean(recommendation) && !recommendationLoading && !recommendationError
+    && !isCueReady(nextCueText);
 
   return (
     <div className="pb-10">
@@ -532,8 +556,8 @@ export default function LiftBoard() {
           <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
             Voice, alerts, location &amp; install
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {/* Voice cues */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-start">
+            {/* Voice cues and voice settings live in one card. */}
             <div className="card p-4 sm:p-5" data-testid="controls-voice-card">
               <div className="flex items-start gap-3">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${audioEnabled && !batterySaver ? 'bg-skyfill text-skytext' : 'bg-canvas text-muted'}`}>
@@ -559,26 +583,41 @@ export default function LiftBoard() {
                 <button
                   type="button"
                   data-testid="voice-settings-toggle"
-                  aria-label="Choose voice and test voice cues"
                   aria-expanded={showVoicePanel}
-                  title="Voice settings"
-                  onClick={() => setShowVoicePanel((open) => !open)}
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border transition ${
-                    showVoicePanel ? 'border-ink bg-ink text-onink' : 'border-line bg-surface text-muted hover:text-ink'
-                  }`}
+                  onClick={() => {
+                    if (!showVoicePanel) unlockAudio();
+                    setShowVoicePanel((open) => !open);
+                  }}
+                  className="btn-secondary !min-h-[44px] !px-4 !py-2"
                 >
                   <Settings2 className="h-4 w-4" />
+                  {showVoicePanel ? 'Hide voice settings' : 'Voice settings'}
                 </button>
               </div>
               <p className="mt-2 text-[11px] font-medium text-muted" data-testid="controls-voice-status">
                 {batterySaver
                   ? 'Voice cues are paused by battery saver.'
                   : voiceLoading
-                    ? `Loading ${selectedVoice?.name || 'voice'} (${neuralVoiceState.percent ?? 0}%). The first cue takes a few seconds.`
+                    ? neuralVoiceState.percent !== null && neuralVoiceState.percent < 100
+                      ? `Loading ${selectedVoice?.name || 'voice'} neural voice (${neuralVoiceState.percent}%)…`
+                      : `Preparing ${selectedVoice?.name || 'voice'} neural voice…`
                     : selectedProvider === 'kokoro' && neuralSupported
-                      ? `${selectedVoice?.name || 'Heart'} neural voice · offline · free`
+                      ? neuralVoiceState.status === 'error'
+                        ? `${selectedVoice?.name || 'Heart'} could not load. Tap Start voice cues to try again.`
+                        : neuralVoiceState.status === 'ready'
+                          ? voiceCuePending
+                            ? `${selectedVoice?.name || 'Heart'} neural voice · preparing the next-lift cue…`
+                            : `${selectedVoice?.name || 'Heart'} neural voice · loaded and ready · offline`
+                          : `${selectedVoice?.name || 'Heart'} neural voice · offline · free`
                       : 'Using a device voice.'}
               </p>
+              {showVoicePanel && (
+                <VoicePanel
+                  primary={recommendation?.primary || null}
+                  fromLiftName={ridingLiftName}
+                  onClose={() => setShowVoicePanel(false)}
+                />
+              )}
             </div>
 
             {/* Next-lift notifications */}
@@ -678,15 +717,6 @@ export default function LiftBoard() {
             {/* Install */}
             <InstallPrompt />
           </div>
-          {showVoicePanel && (
-            <div className="mt-3">
-              <VoicePanel
-                primary={recommendation?.primary || null}
-                fromLiftName={ridingLiftName}
-                onClose={() => setShowVoicePanel(false)}
-              />
-            </div>
-          )}
         </section>
 
         {loading && !board ? (

@@ -1,5 +1,22 @@
 import { test, expect } from '@playwright/test';
 
+// The neural voice preloads on app open. Most tests do not exercise it and
+// should not download 116 MB of voice assets, so they run as a browser with
+// no Worker support. The voice settings test uses the real worker and model.
+function blockNeuralVoicePreload() {
+  Object.defineProperty(window, 'Worker', { value: undefined, configurable: true });
+}
+
+test.beforeEach(async ({ page }, testInfo) => {
+  if (testInfo.title.startsWith('voice settings')) return;
+  if (testInfo.title.includes('lift times controls')) {
+    // This test checks the neural voice options, but does not load the model.
+    await page.route('**/voice/**', (route) => route.abort());
+    return;
+  }
+  await page.addInitScript(blockNeuralVoicePreload);
+});
+
 async function signIn(page, email, password) {
   await page.getByTestId('login-email').fill(email);
   await page.getByTestId('login-password').fill(password);
@@ -37,9 +54,11 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(header.getByRole('link', { name: 'Lift times' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^glance$/i })).toHaveCount(0);
 
-  // Footer has the contact form, link list, privacy policy, and admin link, with no Glance link.
+  // Footer has a link list, privacy policy, and admin link, with no contact
+  // form and no Glance link. The contact form lives on its own page.
   const footer = page.locator('footer');
-  await expect(footer.getByTestId('app-contact-form')).toBeVisible();
+  await expect(footer.getByTestId('app-contact-form')).toHaveCount(0);
+  await expect(footer.locator('textarea')).toHaveCount(0);
   for (const label of ['At a glance', 'Lift times', 'Privacy Policy', 'Contact']) {
     await expect(footer.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
@@ -47,7 +66,7 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(footer.getByRole('link', { name: /glance view/i })).toHaveCount(0);
   await expect(footer.getByRole('link', { name: 'Lift times' })).toHaveAttribute('href', '/lifts');
   await expect(footer.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
-  await expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '#contact');
+  await expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact');
   await expect(header.getByRole('link', { name: /admin/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /b2b|simulator/i })).toHaveCount(0);
 
@@ -61,6 +80,7 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('controls-notifications-card')).toContainText('Turn on notifications');
   await expect(page.getByTestId('controls-location-card')).toContainText('Turn on location');
   await expect(page.getByTestId('install-prompt')).toBeVisible();
+  await expect(page.getByTestId('app-contact-form')).toHaveCount(0);
 
   // Both launch mountains load with lift cards, comparison, and snow reports.
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
@@ -170,6 +190,7 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
 
 test('mobile layout and PWA readiness', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addInitScript(blockNeuralVoicePreload);
   const page = await context.newPage();
   await page.goto('/');
   await page.getByTestId('onboarding-fallback').click();
@@ -336,15 +357,20 @@ test('at a glance and lift times controls: theme switch, install, notifications,
   await page.getByRole('button', { name: 'Close location settings' }).click();
   await expect(page.getByTestId('privacy-modal')).toHaveCount(0);
 
-  // Footer contact form sends a message and shows a status message.
+  // The contact form is not on Lift times. Its footer link opens a separate page.
   const footer = page.locator('footer');
-  await footer.getByTestId('contact-name').fill('Home Rider');
-  await footer.getByTestId('contact-email').fill('home-rider@example.com');
-  await footer.getByTestId('contact-message').fill('Testing the app contact form.');
-  await footer.getByTestId('contact-submit').click();
-  await expect(footer.getByTestId('contact-status')).toContainText(/Thanks|received|sent/i);
+  await expect(page.getByTestId('app-contact-form')).toHaveCount(0);
+  await footer.getByRole('link', { name: 'Contact', exact: true }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+  await expect(page.getByTestId('app-contact-page')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Contact us' })).toBeVisible();
+  await page.getByTestId('contact-name').fill('Home Rider');
+  await page.getByTestId('contact-email').fill('home-rider@example.com');
+  await page.getByTestId('contact-message').fill('Testing the app contact form.');
+  await page.getByTestId('contact-submit').click();
+  await expect(page.getByTestId('contact-status')).toContainText(/Thanks|received|sent/i);
 
-  // Footer privacy policy opens inside the app.
+  // Footer privacy policy opens inside the app, and links to the contact page.
   await footer.getByRole('link', { name: 'Privacy Policy' }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByTestId('app-privacy-page')).toBeVisible();
@@ -352,6 +378,7 @@ test('at a glance and lift times controls: theme switch, install, notifications,
   await expect(page.getByTestId('app-privacy-page')).toContainText('Allow all the time');
   await expect(page.getByTestId('app-privacy-page')).toContainText('Heart and Michael');
   await expect(page.getByTestId('app-privacy-page')).toContainText('Contact form');
+  await expect(page.getByTestId('app-privacy-page').getByRole('link', { name: 'contact form' })).toHaveAttribute('href', '/contact');
   await expect(page.getByTestId('app-privacy-page')).toContainText('Super admins can create other admin accounts');
 });
 
@@ -585,6 +612,7 @@ test('admin: add a mountain and a lift with automation', async ({ page }) => {
 
 test('admin analytics is mobile friendly', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addInitScript(blockNeuralVoicePreload);
   const page = await context.newPage();
   const now = Date.now();
   const rider = await page.request.post('/api/v1/app/presence', {
@@ -729,6 +757,7 @@ test('admin: create admins with different access levels and edit next-lift conne
 });
 
 test('voice settings: offline neural voice, device fallback, saved choice, and voice cue tests', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const voices = [
       { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak-en', default: true, localService: true },
@@ -770,27 +799,41 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await page.goto('/lifts');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  // The selected neural voice starts loading as soon as the app opens.
+  await expect(page.getByTestId('controls-voice-status')).toContainText(/Heart neural voice|Loading Heart|Preparing Heart/);
   await expect(page.getByTestId('audio-toggle')).toContainText('Start voice cues');
   await page.getByTestId('audio-toggle').click();
   await expect(page.getByTestId('audio-toggle')).toContainText('Voice cues on');
+  // Turning on voice cues plays the pre-made start cue by itself, using the
+  // neural voice, and unlocks one reusable audio element for later cues.
+  await expect.poll(
+    () => page.evaluate(() => window.__playedAudio.filter((src) => src.startsWith('blob:')).length),
+    { timeout: 45_000 }
+  ).toBeGreaterThanOrEqual(1);
+  const blobCount = await page.evaluate(() => window.__playedAudio.filter((src) => src.startsWith('blob:')).length);
+  expect(await page.evaluate(() => window.__spoken)).toHaveLength(0);
+  await expect(page.getByTestId('controls-voice-status')).toContainText('loaded and ready', { timeout: 30_000 });
+
+  // Voice settings open inside the same card as the voice control.
   await page.getByTestId('voice-settings-toggle').click();
-  await expect(page.getByTestId('voice-panel')).toBeVisible();
+  await expect(page.getByTestId('controls-voice-card').getByTestId('voice-panel')).toBeVisible();
   const voiceSelect = page.getByTestId('voice-select');
   await expect(voiceSelect).toBeVisible();
   // The built-in Kokoro voices are first and default; English device voices follow.
   await expect(voiceSelect.locator('option')).toHaveCount(5);
   await expect(voiceSelect).toHaveValue('kokoro:af_heart');
   await expect(voiceSelect.locator('option[value="kokoro:am_michael"]')).toContainText('Michael');
+  await expect(page.getByTestId('voice-quality-hint')).toContainText('loaded and ready');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('neural voice');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('offline');
   await expect(page.getByTestId('voice-cue-preview')).toContainText('Next up is');
 
-  // Test the next-lift cue with the real offline neural voice (Kokoro in a worker).
+  // The current next-lift cue was made in advance, so the test plays at once.
   await page.getByTestId('voice-test-next').click();
-  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue', { timeout: 45_000 });
-  const played = await page.evaluate(() => window.__playedAudio);
-  expect(played).toHaveLength(1);
-  expect(played[0]).toMatch(/^blob:/);
+  await expect(page.getByTestId('voice-test-status')).toContainText('Playing the next-lift cue', { timeout: 8_000 });
+  const playedAfterTest = await page.evaluate(() => window.__playedAudio.filter((src) => src.startsWith('blob:')));
+  expect(playedAfterTest).toHaveLength(blobCount + 1);
+  expect(playedAfterTest[playedAfterTest.length - 1]).toMatch(/^blob:/);
   expect(await page.evaluate(() => window.__spoken)).toHaveLength(0);
   await page.getByTestId('voice-stop').click();
 

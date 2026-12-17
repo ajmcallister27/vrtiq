@@ -14,6 +14,7 @@ import Footer from '@/components/Footer';
 import Home from '@/pages/Home';
 import LiftBoard from '@/pages/LiftBoard';
 import Privacy from '@/pages/Privacy';
+import Contact from '@/pages/Contact';
 import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
 import { LoginPage } from '@/components/AuthGate';
@@ -107,6 +108,7 @@ function AppFrame() {
           <Route path="/" element={<Home />} />
           <Route path="/lifts" element={<LiftBoard />} />
           <Route path="/glance" element={<Navigate to="/" replace />} />
+          <Route path="/contact" element={<Contact />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/login" element={<LoginPage />} />

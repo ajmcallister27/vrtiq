@@ -25,6 +25,7 @@ import {
 import {
   NEURAL_VOICES,
   NEURAL_VOICE,
+  cachedNeuralVoice,
   isNeuralVoiceKey,
   neuralVoiceById,
   neuralVoiceIdFromKey,
@@ -32,11 +33,46 @@ import {
   neuralVoiceOptionLabel,
   neuralSupported as detectNeuralSupport,
   onNeuralVoiceProgress,
+  prepareNeuralVoice,
   synthesizeNeuralVoice,
 } from './neuralVoice';
 
 const DeviceConditionsContext = createContext(null);
 const OBSERVATION_BATCH_LIMIT = 500;
+
+// A short silent WAV. Playing it inside a tap unlocks one reusable audio element
+// on iPhone and Android, so cues can play later, even after a long voice load.
+const SILENT_AUDIO_URI = (() => {
+  if (typeof window === 'undefined') return '';
+  try {
+    const sampleRate = 8000;
+    const samples = 400;
+    const buffer = new ArrayBuffer(44 + samples);
+    const view = new DataView(buffer);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, 'RIFF');
+    view.setUint32(4, 36 + samples, true);
+    write(8, 'WAVE');
+    write(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true);
+    write(36, 'data');
+    view.setUint32(40, samples, true);
+    new Uint8Array(buffer, 44).fill(128);
+    let binary = '';
+    for (let i = 0; i < buffer.byteLength; i += 1) binary += String.fromCharCode(view.getUint8(i));
+    return `data:audio/wav;base64,${window.btoa(binary)}`;
+  } catch {
+    return '';
+  }
+})();
 
 export function DeviceConditionsProvider({ children }) {
   const [simulatedOffline, setSimulatedOfflineState] = useState(readSimulatedOffline);
@@ -50,11 +86,19 @@ export function DeviceConditionsProvider({ children }) {
   const [voices, setVoices] = useState(() => loadSpeechVoices());
   const [voiceLoadDone, setVoiceLoadDone] = useState(() => voices.length > 0);
   const [voicePreference, setVoicePreferenceState] = useState(() => readVoicePreference());
-  const [neuralVoiceState, setNeuralVoiceState] = useState({ status: neuralSupported ? 'idle' : 'unavailable', percent: null });
+  const [neuralVoiceState, setNeuralVoiceState] = useState({
+    status: neuralSupported ? 'loading' : 'unavailable',
+    percent: null,
+    voiceId: null,
+  });
+  const [preparedCueKeys, setPreparedCueKeys] = useState(() => new Set());
   const [isPageVisible, setIsPageVisible] = useState(() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'));
+  const readyVoiceRef = useRef('');
   const flushingRef = useRef(null);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
+  const audioUnlockRef = useRef(null);
+  const unlockPendingRef = useRef(null);
   const speakSeqRef = useRef(0);
 
   const batteryLevel = simulatedBattery ?? actualBattery ?? 92;
@@ -203,10 +247,16 @@ export function DeviceConditionsProvider({ children }) {
   useEffect(() => {
     if (!neuralSupported) return undefined;
     return onNeuralVoiceProgress((progress) => {
+      if (progress.ready && progress.voiceId) readyVoiceRef.current = progress.voiceId;
       setNeuralVoiceState((previous) => {
-        const status = progress.ready || progress.percent === 100 ? 'ready' : 'loading';
-        if (previous.status === status && previous.percent === progress.percent) return previous;
-        return { status, percent: progress.ready ? 100 : progress.percent };
+        if (progress.voiceId && previous.voiceId && progress.voiceId !== previous.voiceId) return previous;
+        // Progress from later cue jobs must not hide that the voice is ready.
+        if (previous.status === 'ready') return previous;
+        const status = progress.ready ? 'ready' : 'loading';
+        const percent = progress.ready ? 100 : progress.percent;
+        const voiceId = progress.voiceId || previous.voiceId;
+        if (previous.status === status && previous.percent === percent && previous.voiceId === voiceId) return previous;
+        return { status, percent, voiceId };
       });
     });
   }, [neuralSupported]);
@@ -250,6 +300,48 @@ export function DeviceConditionsProvider({ children }) {
   }, [neuralSupported, pickerVoices]);
   const voicesLoading = speechAvailable && !voiceLoadDone && pickerVoices.length === 0;
 
+  // Start loading the selected neural voice as soon as the app opens. The
+  // start cue is made in advance too, so tapping "Start voice cues" is instant.
+  const preloadVoiceId = neuralSupported && selectedProvider === 'kokoro' ? selectedNeuralVoice.id : '';
+  useEffect(() => {
+    if (!preloadVoiceId) return undefined;
+    if (batterySaver) {
+      setNeuralVoiceState((previous) => (
+        previous.status === 'ready' && previous.voiceId === preloadVoiceId
+          ? previous
+          : { status: 'idle', percent: null, voiceId: preloadVoiceId }
+      ));
+      return undefined;
+    }
+    if (readyVoiceRef.current === preloadVoiceId) {
+      setNeuralVoiceState((previous) => (
+        previous.status === 'ready' && previous.voiceId === preloadVoiceId
+          ? previous
+          : { status: 'ready', percent: 100, voiceId: preloadVoiceId }
+      ));
+      return undefined;
+    }
+    let cancelled = false;
+    setNeuralVoiceState((previous) => {
+      if (previous.status === 'loading' && previous.voiceId === preloadVoiceId) return previous;
+      return { status: 'loading', percent: null, voiceId: preloadVoiceId };
+    });
+    // Try even when offline: the browser cache and service worker can serve
+    // the voice files already. When the connection returns, retry on error.
+    prepareNeuralVoice(preloadVoiceId).then((ready) => {
+      if (cancelled) return;
+      if (ready) readyVoiceRef.current = preloadVoiceId;
+      setNeuralVoiceState((previous) => (
+        ready
+          ? { status: 'ready', percent: 100, voiceId: preloadVoiceId }
+          : { status: 'error', percent: previous.voiceId === preloadVoiceId ? previous.percent : null, voiceId: preloadVoiceId }
+      ));
+    });
+    return () => { cancelled = true; };
+    // isOffline is a retry trigger when the connection comes back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preloadVoiceId, isOffline, batterySaver]);
+
   const setSelectedVoice = useCallback((key) => {
     if (isNeuralVoiceKey(key)) {
       if (!neuralSupported) return;
@@ -266,13 +358,98 @@ export function DeviceConditionsProvider({ children }) {
     setVoicePreferenceState(next);
   }, [neuralSupported, pickerVoices]);
 
+  const markCueReady = useCallback((key) => {
+    setPreparedCueKeys((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+  }, []);
+
+  // Make a cue in advance (for example the next-lift cue on the board), so a
+  // tap on Test or a real lift cue plays at once. Does nothing until the voice
+  // is loaded, and shares one worker job for the same text.
+  const prefetchNeuralCue = useCallback((text) => {
+    const clean = String(text || '').trim();
+    if (!clean || selectedProvider !== 'kokoro' || !neuralSupported || neuralVoiceState.status !== 'ready') {
+      return Promise.resolve(false);
+    }
+    const voiceId = selectedNeuralVoice.id;
+    const key = `${voiceId}:${clean}`;
+    if (cachedNeuralVoice(clean, { voiceId })) {
+      markCueReady(key);
+      return Promise.resolve(true);
+    }
+    return synthesizeNeuralVoice(clean, { voiceId })
+      .then(() => { markCueReady(key); return true; })
+      .catch(() => false);
+  }, [markCueReady, neuralSupported, neuralVoiceState.status, selectedNeuralVoice.id, selectedProvider]);
+
+  const isCueReady = useCallback((text) => {
+    const clean = String(text || '').trim();
+    return Boolean(clean) && preparedCueKeys.has(`${selectedNeuralVoice.id}:${clean}`);
+  }, [preparedCueKeys, selectedNeuralVoice.id]);
+
+  const ensureAudioElement = useCallback(() => {
+    if (audioRef.current) return audioRef.current;
+    if (typeof window === 'undefined' || typeof window.Audio !== 'function') return null;
+    try {
+      const audio = new window.Audio();
+      audio.preload = 'auto';
+      try { audio.setAttribute('playsinline', ''); } catch { /* ignore */ }
+      audioRef.current = audio;
+      return audio;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Call from a tap or click. One reusable element stays unlocked, so cues
+  // that finish after an async model step can still play on mobile browsers.
+  const unlockAudio = useCallback(() => {
+    const audio = ensureAudioElement();
+    if (!audio || !SILENT_AUDIO_URI) return false;
+    if (audioUnlockRef.current === audio) return true;
+    try {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.src = SILENT_AUDIO_URI;
+      if (typeof audio.load === 'function') audio.load();
+      try { audio.muted = false; audio.volume = 1; } catch { /* ignore */ }
+      const attempt = audio.play();
+      audioUnlockRef.current = audio;
+      unlockPendingRef.current = new Promise((resolve) => { setTimeout(resolve, 70); });
+      if (attempt && typeof attempt.catch === 'function') {
+        attempt.catch((error) => {
+          // Replacing the source right away can abort the silent clip. That
+          // still counts as a user tap. A real block clears the unlock flag.
+          if (error?.name !== 'AbortError' && audioUnlockRef.current === audio) audioUnlockRef.current = null;
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [ensureAudioElement]);
+
+  // The first tap or key press anywhere unlocks audio, so a later automatic
+  // cue does not need another gesture on mobile browsers.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const prime = () => unlockAudio();
+    window.addEventListener('pointerdown', prime, { capture: true, once: true });
+    window.addEventListener('touchstart', prime, { capture: true, once: true, passive: true });
+    window.addEventListener('keydown', prime, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', prime, true);
+      window.removeEventListener('touchstart', prime, true);
+      window.removeEventListener('keydown', prime, true);
+    };
+  }, [unlockAudio]);
+
   const stopSpeaking = useCallback(() => {
     speakSeqRef.current += 1;
     if (audioRef.current) {
       const current = audioRef.current;
-      audioRef.current = null;
       try {
         current.onended = null;
+        current.onerror = null;
         current.pause();
       } catch { /* ignore */ }
     }
@@ -311,8 +488,17 @@ export function DeviceConditionsProvider({ children }) {
 
   const playBlob = useCallback(async (blob, seq, fallbackText) => {
     if (seq !== speakSeqRef.current) return false;
-    if (typeof window === 'undefined' || typeof window.Audio !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    if (typeof window === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
       return browserSpeak(fallbackText);
+    }
+    const audio = ensureAudioElement();
+    if (!audio) return browserSpeak(fallbackText);
+    // Let the silent unlock clip start before swapping in the new cue.
+    if (unlockPendingRef.current) {
+      const pendingUnlock = unlockPendingRef.current;
+      unlockPendingRef.current = null;
+      await pendingUnlock;
+      if (seq !== speakSeqRef.current) return false;
     }
     const url = URL.createObjectURL(blob);
     if (seq !== speakSeqRef.current) {
@@ -320,16 +506,16 @@ export function DeviceConditionsProvider({ children }) {
       return false;
     }
     audioUrlRef.current = url;
-    const audio = new window.Audio(url);
-    audioRef.current = audio;
     const cleanup = () => {
-      if (audioRef.current === audio) audioRef.current = null;
       if (audioUrlRef.current === url) {
         audioUrlRef.current = null;
         try { if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url); } catch { /* ignore */ }
       }
     };
     audio.onended = cleanup;
+    audio.onerror = cleanup;
+    audio.src = url;
+    try { if (typeof audio.load === 'function') audio.load(); } catch { /* ignore */ }
     try {
       await audio.play();
     } catch {
@@ -342,28 +528,35 @@ export function DeviceConditionsProvider({ children }) {
       return false;
     }
     return true;
-  }, [browserSpeak]);
+  }, [browserSpeak, ensureAudioElement]);
 
   const speak = useCallback(async (text, { force = false } = {}) => {
     if (!text) return false;
     if (!force && (!audioEnabled || batterySaver)) return false;
     stopSpeaking();
+    unlockAudio();
     const seq = speakSeqRef.current;
     if (selectedProvider === 'kokoro' && neuralSupported) {
-      setNeuralVoiceState((previous) => (previous.status === 'ready' ? previous : { status: 'loading', percent: previous.percent }));
+      setNeuralVoiceState((previous) => (
+        previous.status === 'ready' && previous.voiceId === selectedNeuralVoice.id
+          ? previous
+          : { status: 'loading', percent: previous.voiceId === selectedNeuralVoice.id ? previous.percent : null, voiceId: selectedNeuralVoice.id }
+      ));
       try {
         const blob = await synthesizeNeuralVoice(text, { voiceId: selectedNeuralVoice.id });
         if (seq !== speakSeqRef.current) return false;
-        setNeuralVoiceState({ status: 'ready', percent: 100 });
+        readyVoiceRef.current = selectedNeuralVoice.id;
+        markCueReady(`${selectedNeuralVoice.id}:${String(text || '').trim()}`);
+        setNeuralVoiceState({ status: 'ready', percent: 100, voiceId: selectedNeuralVoice.id });
         return await playBlob(blob, seq, text);
       } catch {
         if (seq !== speakSeqRef.current) return false;
-        setNeuralVoiceState((previous) => ({ status: 'error', percent: previous.percent }));
+        setNeuralVoiceState((previous) => ({ status: 'error', percent: previous.percent, voiceId: selectedNeuralVoice.id }));
         return browserSpeak(text);
       }
     }
     return browserSpeak(text);
-  }, [audioEnabled, batterySaver, browserSpeak, neuralSupported, playBlob, selectedNeuralVoice.id, selectedProvider, stopSpeaking]);
+  }, [audioEnabled, batterySaver, browserSpeak, markCueReady, neuralSupported, playBlob, selectedNeuralVoice.id, selectedProvider, stopSpeaking, unlockAudio]);
 
   useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 
@@ -449,6 +642,7 @@ export function DeviceConditionsProvider({ children }) {
     submitObservation,
     speak,
     stopSpeaking,
+    unlockAudio,
     speechAvailable,
     neuralSupported,
     neuralVoiceState,
@@ -460,12 +654,14 @@ export function DeviceConditionsProvider({ children }) {
     selectedVoice,
     selectedVoiceKey,
     setSelectedVoice,
+    prefetchNeuralCue,
+    isCueReady,
   }), [
     simulatedOffline, setSimulatedOffline, browserOnline, isOffline, simulatedBattery, setSimulatedBattery,
     actualBattery, batteryLevel, batterySaver, audioEnabled, setAudioEnabled, audioAllowed, pendingCount,
-    refreshPending, flushPendingObservations, submitObservation, speak, stopSpeaking, speechAvailable,
+    refreshPending, flushPendingObservations, submitObservation, speak, stopSpeaking, unlockAudio, speechAvailable,
     neuralSupported, neuralVoiceState, voiceLoadDone, pickerVoices, voiceOptions, voicesLoading,
-    selectedProvider, selectedVoice, selectedVoiceKey, setSelectedVoice,
+    selectedProvider, selectedVoice, selectedVoiceKey, setSelectedVoice, prefetchNeuralCue, isCueReady,
   ]);
 
   return <DeviceConditionsContext.Provider value={value}>{children}</DeviceConditionsContext.Provider>;

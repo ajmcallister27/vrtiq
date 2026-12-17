@@ -10,6 +10,7 @@ import { getOnboardingMode, getRoutingGoal, setOnboardingMode } from '@/lib/onbo
 import { getPinnedLiftIds } from '@/lib/pins';
 import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
+import { buildNextLiftCue } from '@/lib/cues';
 import { WaitBadge, LiftStatusPill, LiftMotionBadge } from '@/components/Badges';
 import PrivacyModal from '@/components/PrivacyModal';
 
@@ -38,7 +39,7 @@ function readSelectedResorts() {
  * Every control lives on the Lift times page.
  */
 export default function Home() {
-  const { isOffline, batterySaver, batteryLevel, pendingCount } = useDeviceConditions();
+  const { isOffline, batterySaver, batteryLevel, pendingCount, prefetchNeuralCue } = useDeviceConditions();
   const tracking = useTracking();
   const [selectedResorts] = useState(readSelectedResorts);
   const [board, setBoard] = useState(null);
@@ -177,6 +178,13 @@ export default function Home() {
   }, [board, pinned]);
 
   const best = recommendation?.primary || null;
+  const nextCueText = useMemo(() => buildNextLiftCue({ primary: recommendation?.primary || null }), [recommendation]);
+
+  // Pre-make the next-lift cue for At a glance once the voice has loaded.
+  useEffect(() => {
+    if (recommendationLoading || !recommendation) return;
+    prefetchNeuralCue(nextCueText);
+  }, [nextCueText, recommendation, recommendationLoading, prefetchNeuralCue]);
 
   return (
     <div className="mx-auto max-w-5xl px-4 pt-5 pb-8 sm:px-6 sm:pt-7 lg:px-8">

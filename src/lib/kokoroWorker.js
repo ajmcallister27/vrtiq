@@ -11,6 +11,15 @@ const nativeFetch = typeof fetch === 'function' ? fetch.bind(globalThis) : null;
 let assetBaseGlobal = '';
 let ttsPromise = null;
 let configuredBase = null;
+// Run one model job at a time. The ONNX session is shared, and running two
+// cues at once can fail or return no audio.
+let jobQueue = Promise.resolve();
+
+function enqueueJob(job) {
+  const result = jobQueue.then(job, job);
+  jobQueue = result.then(() => {}, () => {});
+  return result;
+}
 
 function resolveLocalUrl(raw, assetBase) {
   let url;
@@ -31,8 +40,7 @@ function resolveLocalUrl(raw, assetBase) {
   }
   if (!relative) return String(raw);
   // Hugging Face voices live under model/voices; model files keep their path.
-  const cleaned = relative.startsWith('voices/') ? relative : relative;
-  return new URL(`model/${cleaned}`, assetBase).href;
+  return new URL(`model/${relative}`, assetBase).href;
 }
 
 if (nativeFetch) {
@@ -127,26 +135,36 @@ async function synthesize(text, voiceId, assetBase, id) {
   return toPcm16Wav(audio.audio, audio.sampling_rate || 24000);
 }
 
-self.onmessage = async (event) => {
+self.onmessage = (event) => {
   const { id, type, text, voiceId, assetBase } = event.data || {};
-  try {
-    if (type === 'synthesize') {
-      const wav = await synthesize(String(text || ''), String(voiceId || 'af_heart'), assetBase, id);
-      self.postMessage({ id, ok: true, wav }, [wav]);
-      return;
-    }
-    if (type === 'warm') {
-      await ensureModel(assetBase, id);
-      const voice = VALID_VOICES.has(voiceId) ? voiceId : 'af_heart';
+  if (type === 'synthesize') {
+    enqueueJob(async () => {
       try {
-        const response = await globalThis.fetch(`https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${voice}.bin`, { cache: 'force-cache' });
-        if (response.ok) await response.arrayBuffer();
-      } catch { /* the voice file is also fetched on the first cue */ }
-      self.postMessage({ id, ok: true });
-      return;
-    }
+        const wav = await synthesize(String(text || ''), String(voiceId || 'af_heart'), assetBase, id);
+        self.postMessage({ id, ok: true, wav }, [wav]);
+      } catch (error) {
+        self.postMessage({ id, ok: false, error: error?.message || String(error) });
+      }
+    });
+    return;
+  }
+  if (type === 'warm') {
+    enqueueJob(async () => {
+      try {
+        await ensureModel(assetBase, id);
+        const voice = VALID_VOICES.has(voiceId) ? voiceId : 'af_heart';
+        try {
+          const response = await globalThis.fetch(`https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${voice}.bin`, { cache: 'force-cache' });
+          if (response.ok) await response.arrayBuffer();
+        } catch { /* the voice file is also fetched on the first cue */ }
+        self.postMessage({ id, ok: true });
+      } catch (error) {
+        self.postMessage({ id, ok: false, error: error?.message || String(error) });
+      }
+    });
+    return;
+  }
+  if (type) {
     self.postMessage({ id, ok: false, error: 'Unknown voice request.' });
-  } catch (error) {
-    self.postMessage({ id, ok: false, error: error?.message || String(error) });
   }
 };

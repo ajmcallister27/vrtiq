@@ -196,6 +196,10 @@ test('landing page fits phones and recovers when live data fails', async ({ brow
 });
 
 test('/app/ serves the built app, keeps its worker and offline cache, and old paths redirect', async ({ page }) => {
+  // Do not download the neural voice preload in this routing test.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'Worker', { value: undefined, configurable: true });
+  });
   await page.route('https://vrtiq.onrender.com/api/v1/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/auth/me')) return route.fulfill({ status: 401, json: { error: 'Not signed in.' } });
