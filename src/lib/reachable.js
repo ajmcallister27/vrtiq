@@ -1,6 +1,8 @@
 // Pure helpers for next-lift reachability. Used by the offline fallback so a
 // rider is never sent to a lift they cannot reach from the lift they just rode.
 
+import { getQueueSideEntries, queueChoiceFields } from './queue.js';
+
 export function resolveReachableLiftIds(zones, fromLiftId) {
   const lifts = Array.isArray(zones?.lifts) ? zones.lifts : [];
   const connections = Array.isArray(zones?.connections) ? zones.connections : [];
@@ -32,6 +34,10 @@ function boardIndex(board) {
 }
 
 function waitOf(lift) {
+  const sideEntries = getQueueSideEntries(lift);
+  if (sideEntries.length >= 2) {
+    return Math.min(...sideEntries.map((entry) => entry.predicted_wait_minutes));
+  }
   const state = lift?.state || {};
   const predicted = Number(state.predicted_arrival_wait_minutes);
   if (Number.isFinite(predicted)) return predicted;
@@ -107,6 +113,7 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
     predicted_arrival_wait_minutes: waitOf(best.lift),
     displayed_wait_minutes: Number(best.lift.state?.displayed_wait_minutes) || 0,
     vertical_feet: best.lift.vertical_feet,
+    ...queueChoiceFields(best.lift),
     ...(bridge ? {
       via_lift_id: bridge.lift.id,
       via_lift_name: bridge.lift.name,
@@ -122,6 +129,9 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
     offline: true,
   } : null;
   let message = primary ? `Recommended ${primary.lift_name}: ${primary.predicted_arrival_wait_minutes} min projected wait.` : 'No open lifts are available right now.';
+  if (primary?.queue_side_label) {
+    message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
+  }
   if (!primary) {
     if (fromLift) {
       message = goal === 'shortest_lines'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assignRiders, computeEffectiveWait, mulberry32, rankCandidates,
+  assignRiders, computeEffectiveWait, expandQueueCandidates, mulberry32, rankCandidates,
 } from '../../backend/server/lib/routing.js';
 
 const lift = (id, overrides = {}) => ({
@@ -130,5 +130,61 @@ describe('anti-herding load balancer under 100-rider concurrency', () => {
     const a = assignRiders({ candidates: threeLifts, count: 100, goal: 'balanced', rng: mulberry32(1234) });
     const b = assignRiders({ candidates: threeLifts, count: 100, goal: 'balanced', rng: mulberry32(1234) });
     expect(a.assignments).toEqual(b.assignments);
+  });
+});
+
+describe('dual queue line routing candidates', () => {
+  const sideState = (side, wait) => ({
+    side, label: `${side === 'left' ? 'Left' : 'Right'} line`,
+    predicted_arrival_wait_minutes: wait, displayed_wait_minutes: wait,
+    data_mode: 'live', confidence_score: 0.9, samples: 3,
+  });
+  const dualLift = lift('dual-lift', {
+    queue_mode: 'dual',
+    uphill_capacity_per_hour: 2400,
+    predicted_arrival_wait_minutes: 3,
+    queue_sides: { left: sideState('left', 2), right: sideState('right', 10) },
+  });
+
+  it('splits a dual-line lift into two half-capacity side candidates', () => {
+    const expanded = expandQueueCandidates([dualLift, lift('single-lift')]);
+    expect(expanded).toHaveLength(3);
+    const left = expanded.find((c) => c.candidate_key === 'dual-lift::left');
+    const right = expanded.find((c) => c.candidate_key === 'dual-lift::right');
+    expect(left).toMatchObject({ queue_side: 'left', queue_side_label: 'Left line', predicted_arrival_wait_minutes: 2, uphill_capacity_per_hour: 1200, lift_uphill_capacity_per_hour: 2400 });
+    expect(right).toMatchObject({ queue_side: 'right', queue_side_label: 'Right line', predicted_arrival_wait_minutes: 10, uphill_capacity_per_hour: 1200 });
+    expect(expanded.find((c) => c.lift_id === 'single-lift')).toMatchObject({ queue_side: null, queue_mode: 'single' });
+  });
+
+  it('routes one rider to the faster side and spreads 100 riders over both lines', () => {
+    const one = assignRiders({
+      candidates: expandQueueCandidates([dualLift]), count: 1, goal: 'balanced', rng: mulberry32(7),
+    });
+    expect(one.primary).toMatchObject({ lift_id: 'dual-lift', queue_side: 'left' });
+    expect(one.assignments).toEqual([{ lift_id: 'dual-lift', riders: 1, queue_side: 'left' }]);
+
+    const hundred = assignRiders({
+      candidates: expandQueueCandidates([dualLift]), count: 100, goal: 'balanced', rng: mulberry32(2026),
+    });
+    const bySide = { left: 0, right: 0 };
+    let total = 0;
+    for (const assignment of hundred.assignments) {
+      expect(assignment.lift_id).toBe('dual-lift');
+      bySide[assignment.queue_side] += assignment.riders;
+      total += assignment.riders;
+    }
+    expect(total).toBe(100);
+    expect(bySide.left).toBeGreaterThan(bySide.right);
+    expect(bySide.right).toBeGreaterThan(0);
+  });
+
+  it('keeps legacy whole-lift active counts and ties working without side data', () => {
+    const legacyCandidates = expandQueueCandidates([lift('legacy', { queue_mode: 'dual' })]);
+    expect(legacyCandidates).toHaveLength(1);
+    expect(legacyCandidates[0]).toMatchObject({ lift_id: 'legacy', queue_side: null, queue_mode: 'single' });
+    const legacy = assignRiders({ candidates: legacyCandidates, activeCounts: { legacy: 20 }, count: 1, goal: 'balanced' });
+    expect(legacy.primary.queue_side).toBeNull();
+    expect(legacy.primary.active_routed_riders).toBe(20);
+    expect(legacy.primary.effective_wait_minutes).toBe(4.6);
   });
 });

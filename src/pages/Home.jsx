@@ -14,6 +14,7 @@ import { getPinnedLiftIds } from '@/lib/pins';
 import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
 import { buildNextLiftCue } from '@/lib/cues';
+import { getQueueSideEntries, pickFasterQueueSide } from '@/lib/queue';
 import { WaitBadge, LiftStatusPill, LiftMotionBadge } from '@/components/Badges';
 import PrivacyModal from '@/components/PrivacyModal';
 
@@ -255,6 +256,16 @@ export default function Home() {
                   Take {best.via_lift_name} first · Final goal: {best.lift_name}
                 </div>
               )}
+              {best.queue_side_label && (
+                <div data-testid="glance-queue-side" className="mt-3 inline-flex rounded-full bg-skyfill px-4 py-2 text-lg font-bold text-skytext sm:text-xl">
+                  Use the {best.queue_side_label.toLowerCase()}
+                </div>
+              )}
+              {!best.queue_side && best.queue_lines?.mode === 'dual' && (
+                <div data-testid="glance-queue-even" className="mt-3 inline-flex rounded-full border border-line bg-canvas px-4 py-2 text-base font-semibold text-muted sm:text-lg">
+                  Both lines look even — pick either
+                </div>
+              )}
               {best.reason && (
                 <div className="mt-2 text-base font-medium text-muted sm:text-lg">{best.reason}</div>
               )}
@@ -292,6 +303,8 @@ export default function Home() {
             {pinnedRows.map(({ lift, resort }) => {
               const state = lift.state || {};
               const open = lift.status === 'open';
+              const queueSides = open ? getQueueSideEntries(lift) : [];
+              const fasterSide = queueSides.length >= 2 ? pickFasterQueueSide(lift) : null;
               return (
                 <div
                   key={lift.id}
@@ -312,6 +325,18 @@ export default function Home() {
                     <div className="mt-1 text-sm font-medium text-muted sm:text-base">
                       {provenanceText(state)}
                     </div>
+                    {queueSides.length >= 2 && (
+                      <div data-testid={`glance-queue-lines-${lift.id}`} className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold sm:text-base">
+                        {queueSides.map((side) => (
+                          <span key={side.side} className={`rounded-full px-3 py-1 ${fasterSide?.side === side.side ? 'bg-skyfill font-bold text-skytext' : 'border border-line bg-canvas text-muted'}`}>
+                            {side.label} {side.predicted_wait_minutes} min
+                          </span>
+                        ))}
+                        <span className="font-bold text-skytext">
+                          {fasterSide ? `Use the ${fasterSide.label.toLowerCase()}` : 'Lines look even'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-start lg:justify-end lg:gap-6">
                     <div className="text-left lg:text-right">

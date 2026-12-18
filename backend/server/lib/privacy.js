@@ -14,6 +14,7 @@ export const SAFE_OBSERVATION_FIELDS = Object.freeze([
   'wait_seconds',
   'source',
   'is_offline_backfill',
+  'queue_side',
   'kind',
   'arrived_at_utc',
   'velocity_mps',

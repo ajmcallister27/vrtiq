@@ -4,6 +4,15 @@ import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, nowIso, uuid } from './util.js';
 import { getLiftStateRow, recalculateLiftWaitState } from './forecast.js';
 import { resolveNextLiftChoices } from './connections.js';
+import {
+  QUEUE_SIDES,
+  QUEUE_SIDE_MIN_ADVANTAGE_MINUTES,
+  normalizeQueueMode,
+  normalizeQueueSide,
+  parseQueueLines,
+  queueCandidateKey,
+  queueSideLabel,
+} from './queue.js';
 
 export const ROUTING_GOALS = ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'];
 export const ACTIVE_ROUTE_WINDOW_MINUTES = 10;
@@ -40,7 +49,8 @@ function baseCandidates(candidates, activeCounts = {}) {
   return candidates
     .filter((candidate) => candidate.status === 'open')
     .map((candidate) => {
-      const active = Number(activeCounts[candidate.lift_id || candidate.id] || 0);
+      const candidateKey = candidate.candidate_key || candidate.lift_id || candidate.id;
+      const active = Number(activeCounts[candidateKey] || 0);
       const predicted = Number(candidate.predicted_arrival_wait_minutes || 0);
       const capacity = Math.max(1, Number(candidate.uphill_capacity_per_hour) || 1);
       const effectiveWait = computeEffectiveWait(predicted, active, capacity);
@@ -48,6 +58,7 @@ function baseCandidates(candidates, activeCounts = {}) {
       const rideTime = Math.max(0.1, Number(candidate.ride_time_minutes) || 0.1);
       return {
         ...candidate,
+        candidate_key: candidateKey,
         lift_id: candidate.lift_id || candidate.id,
         terrain_difficulty: getTerrain(candidate),
         terrain: getTerrain(candidate),
@@ -98,10 +109,11 @@ export function rankCandidates(candidates, goal = 'balanced', activeCounts = {})
     return { ...candidate, goal_score: Number(score.toFixed(5)) };
   });
 
+  const tieKey = (candidate) => String(candidate.candidate_key || candidate.lift_id || '');
   if (goal === 'shortest_lines') {
-    scored.sort((a, b) => a.effective_wait_minutes - b.effective_wait_minutes || b.uphill_capacity_per_hour - a.uphill_capacity_per_hour || a.lift_id.localeCompare(b.lift_id));
+    scored.sort((a, b) => a.effective_wait_minutes - b.effective_wait_minutes || b.uphill_capacity_per_hour - a.uphill_capacity_per_hour || tieKey(a).localeCompare(tieKey(b)));
   } else {
-    scored.sort((a, b) => b.goal_score - a.goal_score || a.effective_wait_minutes - b.effective_wait_minutes || a.lift_id.localeCompare(b.lift_id));
+    scored.sort((a, b) => b.goal_score - a.goal_score || a.effective_wait_minutes - b.effective_wait_minutes || tieKey(a).localeCompare(tieKey(b)));
   }
 
   const maxScore = Math.max(...scored.map((candidate) => candidate.goal_score), 0.0001);
@@ -132,8 +144,9 @@ function chooseWeighted(weighted, rng) {
 export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 'balanced', rng = Math.random }) {
   const riderCount = clamp(Math.floor(Number(count) || 1), 1, 500);
   const localCounts = {};
+  const keyOf = (candidate) => candidate.candidate_key || candidate.lift_id || candidate.id;
   for (const candidate of candidates) {
-    const id = candidate.lift_id || candidate.id;
+    const id = keyOf(candidate);
     if (id && activeCounts[id]) localCounts[id] = Number(activeCounts[id]) || 0;
   }
 
@@ -144,18 +157,22 @@ export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 
 
   if (riderCount === 1) {
     const selected = rankedInitial[0];
-    localCounts[selected.lift_id] = (localCounts[selected.lift_id] || 0) + 1;
+    const selectedKey = keyOf(selected);
+    localCounts[selectedKey] = (localCounts[selectedKey] || 0) + 1;
+    const assignment = { lift_id: selected.lift_id, riders: 1 };
+    if (selected.queue_side) assignment.queue_side = selected.queue_side;
     return {
       riderCount,
       primary: selected,
       qualifying: rankedInitial,
       ranked: rankedInitial,
-      assignments: [{ lift_id: selected.lift_id, riders: 1 }],
+      assignments: [assignment],
       finalActiveCounts: localCounts,
     };
   }
 
   const counts = {};
+  const byKey = new Map(candidates.map((candidate) => [keyOf(candidate), candidate]));
   for (let rider = 0; rider < riderCount; rider += 1) {
     // Re-rank on every rider so effective_wait includes the assignments made so far.
     const ranked = rankCandidates(candidates, goal, localCounts);
@@ -168,13 +185,19 @@ export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 
       return { candidate, weight: Math.max(weight, 0.000001) };
     });
     const winner = chooseWeighted(weighted, rng).candidate;
-    counts[winner.lift_id] = (counts[winner.lift_id] || 0) + 1;
-    localCounts[winner.lift_id] = (localCounts[winner.lift_id] || 0) + 1;
+    const winnerKey = keyOf(winner);
+    counts[winnerKey] = (counts[winnerKey] || 0) + 1;
+    localCounts[winnerKey] = (localCounts[winnerKey] || 0) + 1;
   }
 
   const assignments = Object.entries(counts)
-    .map(([lift_id, riders]) => ({ lift_id, riders }))
-    .sort((a, b) => b.riders - a.riders || a.lift_id.localeCompare(b.lift_id));
+    .map(([key, riders]) => {
+      const candidate = byKey.get(key);
+      const assignment = { lift_id: candidate?.lift_id || key, riders };
+      if (candidate?.queue_side) assignment.queue_side = candidate.queue_side;
+      return assignment;
+    })
+    .sort((a, b) => b.riders - a.riders || a.lift_id.localeCompare(b.lift_id) || String(a.queue_side || '').localeCompare(String(b.queue_side || '')));
 
   return {
     riderCount,
@@ -184,6 +207,92 @@ export function assignRiders({ candidates, activeCounts = {}, count = 1, goal = 
     assignments,
     finalActiveCounts: localCounts,
   };
+}
+
+/**
+ * Turn each dual-line lift into two routing candidates, one per side. Each side
+ * gets half the lift capacity so concurrent riders spread across both lines.
+ * Single-line lifts stay as one candidate with queue_side null.
+ */
+export function expandQueueCandidates(candidates, activeCounts = {}) {
+  const expanded = [];
+  for (const candidate of candidates) {
+    const mode = normalizeQueueMode(candidate.queue_mode);
+    const sides = candidate.queue_sides || candidate.queue_lines?.sides || null;
+    if (mode === 'dual' && sides && sides.left && sides.right) {
+      const liftId = candidate.lift_id || candidate.id;
+      const fullCapacity = Math.max(1, Number(candidate.uphill_capacity_per_hour) || 1);
+      for (const side of QUEUE_SIDES) {
+        const sideState = sides[side];
+        const confidence = Number(sideState.confidence_score);
+        expanded.push({
+          ...candidate,
+          candidate_key: queueCandidateKey(liftId, side),
+          queue_side: side,
+          queue_side_label: sideState.label || queueSideLabel(side),
+          lift_uphill_capacity_per_hour: fullCapacity,
+          uphill_capacity_per_hour: Math.max(1, fullCapacity / 2),
+          predicted_arrival_wait_minutes: Number(sideState.predicted_arrival_wait_minutes) || 0,
+          displayed_wait_minutes: Number(sideState.displayed_wait_minutes) || 0,
+          data_mode: sideState.data_mode || candidate.data_mode || 'predictive_forecast',
+          confidence_score: Number.isFinite(confidence) ? confidence : (candidate.confidence_score ?? 0.4),
+        });
+      }
+    } else {
+      expanded.push({
+        ...candidate,
+        candidate_key: candidate.candidate_key || candidate.lift_id || candidate.id,
+        queue_side: null,
+        queue_side_label: null,
+        queue_mode: 'single',
+      });
+    }
+  }
+  return expanded;
+}
+
+function candidateFullCapacity(candidate) {
+  return Math.max(1, Number(candidate.lift_uphill_capacity_per_hour || candidate.uphill_capacity_per_hour) || 1);
+}
+
+function queueSideAdvantageMinutes(candidate, activeCounts = {}) {
+  if (normalizeQueueMode(candidate.queue_mode) !== 'dual' || !candidate.queue_sides) return Infinity;
+  const liftId = candidate.lift_id || candidate.id;
+  const sideCapacity = Math.max(1, candidateFullCapacity(candidate) / 2);
+  const waits = QUEUE_SIDES.map((side) => computeEffectiveWait(
+    Number(candidate.queue_sides[side]?.predicted_arrival_wait_minutes) || 0,
+    Number(activeCounts[queueCandidateKey(liftId, side)] || 0),
+    sideCapacity
+  ));
+  return Math.abs(waits[0] - waits[1]);
+}
+
+function buildQueueLineSummary(candidate, activeCounts = {}, selectedSide = null) {
+  if (normalizeQueueMode(candidate.queue_mode) !== 'dual' || !candidate.queue_sides) return null;
+  const liftId = candidate.lift_id || candidate.id;
+  const sideCapacity = Math.max(1, candidateFullCapacity(candidate) / 2);
+  const sides = {};
+  for (const side of QUEUE_SIDES) {
+    const source = candidate.queue_sides[side];
+    if (!source) continue;
+    const active = Number(activeCounts[queueCandidateKey(liftId, side)] || 0);
+    const predicted = Number(source.predicted_arrival_wait_minutes) || 0;
+    sides[side] = {
+      side,
+      label: source.label || queueSideLabel(side),
+      displayed_wait_minutes: Number(source.displayed_wait_minutes) || 0,
+      predicted_arrival_wait_minutes: predicted,
+      effective_wait_minutes: Number(computeEffectiveWait(predicted, active, sideCapacity).toFixed(2)),
+      data_mode: source.data_mode || 'predictive_forecast',
+      confidence_score: Number.isFinite(Number(source.confidence_score)) ? Number(source.confidence_score) : 0.4,
+      samples: Number(source.samples) || 0,
+      last_live_reading_at: source.last_live_reading_at || null,
+      active_routed_riders: active,
+      is_recommended: selectedSide === side,
+    };
+  }
+  if (!sides.left || !sides.right) return null;
+  return { mode: 'dual', sides };
 }
 
 export async function recommendRoutes(db, { resortId = null, fromLiftId = null, goal = 'balanced', count = 1, now = new Date(), rng = Math.random, persist = true } = {}) {
@@ -224,8 +333,13 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
   const candidateCache = new Map();
   async function buildCandidate(lift) {
     if (candidateCache.has(lift.id)) return candidateCache.get(lift.id);
+    const queueMode = normalizeQueueMode(lift.queue_mode);
     let state = await getLiftStateRow(db, lift.id);
-    if (!state) state = await recalculateLiftWaitState(db, lift.id, { now });
+    if (!state || (queueMode === 'dual' && !parseQueueLines(state?.queue_sides))) {
+      await recalculateLiftWaitState(db, lift.id, { now });
+      state = await getLiftStateRow(db, lift.id);
+    }
+    const queueLines = queueMode === 'dual' ? parseQueueLines(state?.queue_sides) : null;
     const candidate = {
       lift_id: lift.id,
       id: lift.id,
@@ -237,6 +351,8 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
       ride_time_minutes: lift.ride_time_minutes,
       uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
       terrain_difficulty: parseJsonColumn(lift.terrain_difficulty, []),
+      queue_mode: queueMode,
+      queue_sides: queueLines?.sides || null,
       displayed_wait_minutes: state?.displayed_wait_minutes ?? 0,
       predicted_arrival_wait_minutes: state?.predicted_arrival_wait_minutes ?? 0,
       data_mode: state?.data_mode || 'predictive_forecast',
@@ -268,16 +384,35 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
     const placeholders = allCandidates.map(() => '?').join(',');
     activeRows = await all(
       db,
-      `SELECT lift_id, SUM(rider_count) AS active FROM routing_recommendations WHERE lift_id IN (${placeholders}) AND recommended_at_utc >= ? GROUP BY lift_id`,
+      `SELECT lift_id, queue_side, SUM(rider_count) AS active FROM routing_recommendations WHERE lift_id IN (${placeholders}) AND recommended_at_utc >= ? GROUP BY lift_id, queue_side`,
       ...allCandidates.map((candidate) => candidate.lift_id),
       cutoffIso
     );
   }
-  const activeCounts = Object.fromEntries(activeRows.map((row) => [row.lift_id, Number(row.active) || 0]));
+  const activeCounts = {};
+  const legacyLiftActive = {};
+  const dualLiftIds = new Set(allCandidates.filter((candidate) => candidate.queue_mode === 'dual' && candidate.queue_sides).map((candidate) => candidate.lift_id));
+  for (const row of activeRows) {
+    const active = Number(row.active) || 0;
+    const side = normalizeQueueSide(row.queue_side);
+    if (side) activeCounts[queueCandidateKey(row.lift_id, side)] = active;
+    else if (dualLiftIds.has(row.lift_id)) legacyLiftActive[row.lift_id] = active;
+    else activeCounts[row.lift_id] = active;
+  }
+  // Old rows saved before side routing do not name a side. Split them evenly
+  // across both sides so neither line looks artificially empty.
+  for (const [liftId, active] of Object.entries(legacyLiftActive)) {
+    for (const side of QUEUE_SIDES) {
+      const key = queueCandidateKey(liftId, side);
+      activeCounts[key] = (activeCounts[key] || 0) + active / QUEUE_SIDES.length;
+    }
+  }
   const activeBefore = { ...activeCounts };
 
+  const expandedDirect = expandQueueCandidates(candidates, activeCounts);
+  const expandedAll = expandQueueCandidates(allCandidates, activeCounts);
   const result = assignRiders({
-    candidates,
+    candidates: expandedDirect,
     activeCounts,
     count: clamp(Math.floor(Number(count) || 1), 1, 500),
     goal,
@@ -290,13 +425,13 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
   let routeDestination = null;
   let routeBridge = null;
   if (fromLift && result.riderCount === 1) {
-    const rankedPool = rankCandidates(allCandidates, goal, activeCounts);
+    const rankedPool = rankCandidates(expandedAll, goal, activeCounts);
     const top = rankedPool[0] || null;
     if (top && !directIds.has(top.lift_id)) {
-      const bridges = candidates
-        .filter((candidate) => candidate.status === 'open' && candidate.lift_id !== top.lift_id)
-        .sort((a, b) => a.effective_wait_minutes - b.effective_wait_minutes || b.uphill_capacity_per_hour - a.uphill_capacity_per_hour || a.lift_id.localeCompare(b.lift_id));
+      const bridges = rankCandidates(expandedDirect, 'balanced', activeCounts)
+        .sort((a, b) => a.effective_wait_minutes - b.effective_wait_minutes || b.uphill_capacity_per_hour - a.uphill_capacity_per_hour || String(a.candidate_key).localeCompare(String(b.candidate_key)));
       for (const bridge of bridges) {
+        if (bridge.status !== 'open' || bridge.lift_id === top.lift_id) continue;
         const bridgeChoices = await resolveNextLiftChoices(db, bridge.lift_id);
         if (bridgeChoices?.liftIds?.includes(top.lift_id)) {
           routeBridge = bridge;
@@ -308,7 +443,11 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
   }
 
   const effectiveAssignments = routeDestination
-    ? [{ lift_id: routeDestination.lift_id, riders: 1 }]
+    ? [{
+        lift_id: routeDestination.lift_id,
+        riders: 1,
+        ...(routeDestination.queue_side ? { queue_side: routeDestination.queue_side } : {}),
+      }]
     : result.assignments;
   const recommendedAt = nowIso(now);
   if (persist) {
@@ -316,35 +455,68 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
       const target = allById.get(assignment.lift_id);
       await run(
         db,
-        'INSERT INTO routing_recommendations (id, resort_id, lift_id, recommended_at_utc, goal, rider_count) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO routing_recommendations (id, resort_id, lift_id, recommended_at_utc, goal, rider_count, queue_side) VALUES (?, ?, ?, ?, ?, ?, ?)',
         uuid(),
         target?.resort_id || sourceResortId,
         assignment.lift_id,
         recommendedAt,
         goal,
-        assignment.riders
+        assignment.riders,
+        normalizeQueueSide(assignment.queue_side)
       );
     }
   }
 
+  // Group side-level assignments back to one row per lift for the response,
+  // while keeping the per-side breakdown for dual-line lifts.
+  const groupedAssignments = new Map();
+  for (const assignment of effectiveAssignments) {
+    let entry = groupedAssignments.get(assignment.lift_id);
+    if (!entry) {
+      entry = { lift_id: assignment.lift_id, riders: 0, sides: {} };
+      groupedAssignments.set(assignment.lift_id, entry);
+    }
+    entry.riders += assignment.riders;
+    const side = normalizeQueueSide(assignment.queue_side);
+    if (side) entry.sides[side] = (entry.sides[side] || 0) + assignment.riders;
+  }
   const totalAssigned = effectiveAssignments.reduce((sum, item) => sum + item.riders, 0);
-  const distribution = effectiveAssignments.map((assignment) => {
-    const candidate = allById.get(assignment.lift_id);
-    const activeBeforeCount = activeBefore[assignment.lift_id] || 0;
-    const activeAfter = activeBeforeCount + assignment.riders;
-    return {
-      lift_id: assignment.lift_id,
-      lift_name: candidate?.name || assignment.lift_id,
+  const distribution = [...groupedAssignments.values()].map((entry) => {
+    const candidate = allById.get(entry.lift_id);
+    const isDual = candidate?.queue_mode === 'dual' && candidate.queue_sides;
+    const activeBeforeCount = isDual
+      ? QUEUE_SIDES.reduce((sum, side) => sum + Number(activeBefore[queueCandidateKey(entry.lift_id, side)] || 0), 0)
+      : Number(activeBefore[entry.lift_id] || 0);
+    const activeAfter = activeBeforeCount + entry.riders;
+    const row = {
+      lift_id: entry.lift_id,
+      lift_name: candidate?.name || entry.lift_id,
       resort_id: candidate?.resort_id || sourceResortId,
       resort_name: candidate?.resort_name || resort.name,
-      riders: assignment.riders,
-      share_pct: totalAssigned > 0 ? Number(((assignment.riders / totalAssigned) * 100).toFixed(1)) : 0,
+      riders: entry.riders,
+      share_pct: totalAssigned > 0 ? Number(((entry.riders / totalAssigned) * 100).toFixed(1)) : 0,
       predicted_arrival_wait_minutes: candidate?.predicted_arrival_wait_minutes ?? 0,
       uphill_capacity_per_hour: candidate?.uphill_capacity_per_hour ?? 0,
       active_routed_riders_before: activeBeforeCount,
       active_routed_riders_after: activeAfter,
       effective_wait_after_minutes: Number(computeEffectiveWait(candidate?.predicted_arrival_wait_minutes ?? 0, activeAfter, candidate?.uphill_capacity_per_hour ?? 1).toFixed(1)),
     };
+    if (isDual) {
+      const sideCapacity = Math.max(1, (Number(candidate.uphill_capacity_per_hour) || 1) / 2);
+      row.queue_sides = Object.fromEntries(QUEUE_SIDES.map((side) => {
+        const before = Number(activeBefore[queueCandidateKey(entry.lift_id, side)] || 0);
+        const riders = entry.sides[side] || 0;
+        const sideWait = Number(candidate.queue_sides[side]?.predicted_arrival_wait_minutes) || 0;
+        return [side, {
+          riders,
+          predicted_arrival_wait_minutes: sideWait,
+          active_routed_riders_before: before,
+          active_routed_riders_after: before + riders,
+          effective_wait_after_minutes: Number(computeEffectiveWait(sideWait, before + riders, sideCapacity).toFixed(1)),
+        }];
+      }));
+    }
+    return row;
   });
 
   let primary = null;
@@ -353,7 +525,18 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
     : result.primary;
   if (selectedPrimary) {
     const p = selectedPrimary;
-    const activeBeforeCount = activeBefore[p.lift_id] || 0;
+    const selectedSide = normalizeQueueSide(p.queue_side);
+    let recommendedSide = selectedSide;
+    if (selectedSide && normalizeQueueMode(p.queue_mode) === 'dual') {
+      // Do not name a side when the two effective waits are effectively tied.
+      if (queueSideAdvantageMinutes(p, activeCounts) < QUEUE_SIDE_MIN_ADVANTAGE_MINUTES) {
+        recommendedSide = null;
+      }
+    }
+    const activeBeforeCount = selectedSide
+      ? Number(activeBefore[queueCandidateKey(p.lift_id, selectedSide)] ?? 0)
+      : Number(activeBefore[p.lift_id] ?? 0);
+    const queueLines = buildQueueLineSummary(p, activeBefore, recommendedSide);
     primary = {
       lift_id: p.lift_id,
       lift_name: p.name,
@@ -368,6 +551,11 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
       active_routed_riders_before: activeBeforeCount,
       goal_score: p.goal_score,
       data_mode: p.data_mode,
+      queue_mode: normalizeQueueMode(p.queue_mode),
+      queue_side: recommendedSide,
+      queue_side_label: recommendedSide ? queueSideLabel(recommendedSide) : null,
+      queue_side_wait_minutes: recommendedSide ? p.predicted_arrival_wait_minutes : null,
+      ...(queueLines ? { queue_lines: queueLines } : {}),
       via_lift_id: routeBridge?.lift_id || null,
       via_lift_name: routeBridge?.name || null,
       final_goal: Boolean(routeBridge),
@@ -382,6 +570,9 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
   }
 
   let message = `Recommended ${primary?.lift_name || 'no lift'}: ${primary?.predicted_arrival_wait_minutes ?? 0} min projected wait.`;
+  if (primary?.queue_side_label) {
+    message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
+  }
   if (!primary) {
     if (fromLift) {
       message = goal === 'shortest_lines'
@@ -436,6 +627,8 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
       effective_wait_minutes: c.effective_wait_minutes,
       predicted_arrival_wait_minutes: c.predicted_arrival_wait_minutes,
       uphill_capacity_per_hour: c.uphill_capacity_per_hour,
+      queue_side: normalizeQueueSide(c.queue_side),
+      queue_side_label: c.queue_side ? queueSideLabel(c.queue_side) : null,
     })),
     message,
   };

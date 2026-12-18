@@ -14,6 +14,7 @@ export const MIN_WAIT_SECONDS = 15;
 export const MAX_WAIT_SECONDS = 7200;
 export const UPHILL_ALTITUDE_GAIN_METERS = 5;
 export const UPHILL_SPEED_MPS = 1.5;
+export const QUEUE_SIDE_MIN_LATERAL_METERS = 1.5;
 
 function parseGeometry(input) {
   if (!input) return null;
@@ -156,6 +157,30 @@ function toLocalMeters(origin, point) {
   };
 }
 
+/**
+ * Which queue line a point is in for a lift with two lines. The lift axis runs
+ * from the chair-load terminal to the top terminal. Facing uphill, a point left
+ * of that axis is the left line and a point right of it is the right line.
+ * Points within the center deadband return null so a rider on the centerline is
+ * never sent to the wrong side.
+ */
+export function liftQueueSide(point, lift) {
+  if (!point || !lift) return null;
+  const lng = Number(point.lng ?? point.lon ?? point.longitude);
+  const lat = Number(point.lat ?? point.latitude);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  const base = geometryCentroid(lift.chair_load_geofence) || geometryCentroid(lift.queue_entry_geofence);
+  const top = geometryCentroid(lift.top_unload_geofence);
+  if (!base || !top) return null;
+  const local = toLocalMeters(base, { lng, lat });
+  const axis = toLocalMeters(base, top);
+  const axisLength = Math.hypot(axis.x, axis.y);
+  if (!Number.isFinite(axisLength) || axisLength < 1) return null;
+  const lateralMeters = (axis.x * local.y - axis.y * local.x) / axisLength;
+  if (Math.abs(lateralMeters) < QUEUE_SIDE_MIN_LATERAL_METERS) return null;
+  return lateralMeters > 0 ? 'left' : 'right';
+}
+
 /** Uphill speed component (m/s) along the vector toward the upper terminal. */
 export function uphillVectorSpeed(previous, current, topPoint) {
   if (!previous || !current || !topPoint) return 0;
@@ -220,6 +245,7 @@ export class GeofenceEngine {
     this.queueEntryAtMs = null;
     this.queueEntryUtc = null;
     this.queueEntryAltitude = null;
+    this.queueSide = null;
     this.loadAtMs = null;
     this.loadUtc = null;
     this.lastWaitSeconds = null;
@@ -231,6 +257,7 @@ export class GeofenceEngine {
     this.queueEntryAtMs = null;
     this.queueEntryUtc = null;
     this.queueEntryAltitude = null;
+    this.queueSide = null;
     this.loadAtMs = null;
     this.loadUtc = null;
   }
@@ -242,6 +269,7 @@ export class GeofenceEngine {
       lift_id: this.currentLiftId,
       queue_entry_utc: this.queueEntryUtc,
       load_utc: this.loadUtc,
+      queue_side: this.queueSide,
       last_wait_seconds: this.lastWaitSeconds,
     };
   }
@@ -367,6 +395,13 @@ export class GeofenceEngine {
       } else {
         const inLoad = pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
         const inQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
+        // If the entry sample sat on the centerline, use the first clear
+        // left/right sample while the rider is still in the queue. Once set,
+        // keep the side so a winding corral does not flip it mid-line.
+        if (this.queueSide === null && lift.queue_mode === 'dual' && (inQueue || inLoad)) {
+          const detectedSide = liftQueueSide(sample, lift);
+          if (detectedSide) this.queueSide = detectedSide;
+        }
 
         if (inLoad) {
           const altitudeDelta = sample.altitude !== null && this.queueEntryAltitude !== null
@@ -412,17 +447,20 @@ export class GeofenceEngine {
             this.loadAtMs = sample.timestampMs;
             this.loadUtc = timestampIso;
             this.lastWaitSeconds = waitSeconds;
+            const observedSide = this.queueSide;
             transition(STATES.RIDING_LIFT, { lift_id: lift.id });
             events.push({
               type: 'wait_observation',
               lift_id: lift.id,
               lift_name: lift.name,
               resort_id: resort.id,
+              queue_side: observedSide,
               wait_seconds: waitSeconds,
               queue_entry_utc: this.queueEntryUtc,
               load_utc: this.loadUtc,
               at: timestampIso,
             });
+            this.queueSide = null;
             return finish();
           }
           // In load zone but no uphill confirmation yet: keep timer, wait for next sample.
@@ -432,6 +470,7 @@ export class GeofenceEngine {
         if (inQueue) return finish();
 
         // Left the queue corral without entering the chair-load zone: discard timer.
+        this.queueSide = null;
         events.push({
           type: 'queue_exited_false_positive',
           lift_id: lift.id,
@@ -457,6 +496,7 @@ export class GeofenceEngine {
         this.queueEntryAtMs = sample.timestampMs;
         this.queueEntryUtc = timestampIso;
         this.queueEntryAltitude = sample.altitude;
+        this.queueSide = queueLift.queue_mode === 'dual' ? liftQueueSide(sample, queueLift) : null;
         this.loadAtMs = null;
         this.loadUtc = null;
         transition(STATES.IN_QUEUE, { lift_id: queueLift.id });
@@ -465,6 +505,7 @@ export class GeofenceEngine {
           lift_id: queueLift.id,
           lift_name: queueLift.name,
           resort_id: resort.id,
+          queue_side: this.queueSide,
           queue_entry_utc: timestampIso,
           at: timestampIso,
         });

@@ -8,6 +8,12 @@ function waitLabel(minutes) {
   return `${rounded} minute${rounded === 1 ? '' : 's'}`;
 }
 
+function sideSentence(primary) {
+  if (!primary?.queue_side) return '';
+  const label = String(primary.queue_side_label || `${primary.queue_side} line`).toLowerCase();
+  return ` Use the ${label}.`;
+}
+
 export function buildNextLiftCue({ primary, fromLiftName = null, resortName = null } = {}) {
   const from = fromLiftName ? `That was ${fromLiftName}. ` : '';
   if (!primary?.lift_name) {
@@ -18,9 +24,9 @@ export function buildNextLiftCue({ primary, fromLiftName = null, resortName = nu
     ? ` over at ${primary.resort_name}`
     : '';
   if (primary.via_lift_name) {
-    return `${from}Take ${primary.via_lift_name} next, then ${primary.lift_name}${resort}. Your final goal is ${primary.lift_name}. About ${minutes} at the bottom.`;
+    return `${from}Take ${primary.via_lift_name} next, then ${primary.lift_name}${resort}. Your final goal is ${primary.lift_name}.${sideSentence(primary)} About ${minutes} at the bottom.`;
   }
-  return `${from}Next up is ${primary.lift_name}${resort}. About ${minutes} at the bottom.`;
+  return `${from}Next up is ${primary.lift_name}${resort}.${sideSentence(primary)} About ${minutes} at the bottom.`;
 }
 
 export function buildNoLiftCue({ fromLiftName = null } = {}) {
@@ -40,10 +46,10 @@ export function buildNotificationBody(primary, { fromLiftName = null, fromResort
   const otherResort = primary.resort_name && primary.resort_name !== sourceResort;
   if (primary.via_lift_name) {
     const goalResort = otherResort ? ` at ${primary.resort_name}` : '';
-    return `${from}Take ${primary.via_lift_name} next. Your final goal is ${primary.lift_name}${goalResort}. About ${minutes} min at the bottom.`;
+    return `${from}Take ${primary.via_lift_name} next. Your final goal is ${primary.lift_name}${goalResort}.${sideSentence(primary)} About ${minutes} min at the bottom.`;
   }
   const resort = otherResort ? `${primary.resort_name} · ` : '';
-  return `${from}${resort}About ${minutes} min at the bottom.`;
+  return `${from}${resort}About ${minutes} min at the bottom.${sideSentence(primary)}`;
 }
 
 export function notificationTitle(primary) {

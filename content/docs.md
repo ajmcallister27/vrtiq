@@ -64,6 +64,8 @@ Recommendations only include lifts that are open and reachable from where you ar
 
 From a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain's connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.
 
+Some lifts have two queue lines, one on each side. When a mountain marks a lift with **two lines** in the admin lift editor, vrtIQ times the left line and the right line separately. The recommendation card, pinned cards, voice cues, notifications, and offline picks say **Use the left line** or **Use the right line** when one side is at least one minute faster. When both lines look even, the app says so and does not name a side. Rider recommendations split across both lines using each side's own wait and half the chair's capacity.
+
 ### Offline mode
 
 When the connection drops:
@@ -97,7 +99,13 @@ A wait can be measured in two ways:
 - **Passive lift-zone timing:** with location permission, the app times how long it takes to move from the queue-entry area to the chair-load area.
 - **Rider reports:** a wait reported from the app, including manual reports in the native app.
 
-Both become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, and whether it was saved offline. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.
+Both become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, whether it was saved offline, and the queue side (left or right) for lifts with two lines. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.
+
+### Two-line lifts
+
+A lift has a queue mode: **one line** (the default) or **two lines (left and right)**. Only mountains with a verified two-line layout should turn this on. The side is detected on the phone from the same location samples used for queue timing: facing uphill along the line from the chair-load area to the top unload area, a sample to the left of that axis is the left line and a sample to the right is the right line. Samples within 1.5 meters of the centerline give no side. The phone locks in the first clear side while you are in the queue so a winding corral does not switch the result. This adds no new GPS polling, sensors, or network calls.
+
+Each line gets the same live, forecast, snow, staleness, and arrival surge rules as a whole lift, using only observations from that side. Whole-lift RFID readings do not tell us which line was used, so they are left out of side waits. If a line has no fresh reports, its wait falls back to the forecast. When queue-mode data is missing or both sides are tied, the board shows both lines and the app does not claim one is faster.
 
 ### Forecasts for when you arrive
 

@@ -1439,7 +1439,7 @@ function buildOpenApi() {
           operationId: 'recommendRoute',
           security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Recommend a reachable next lift for a goal',
-          description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true.',
+          description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true. For lifts with two queue lines, each line is routed as a half-capacity candidate; primary.queue_side names the faster line when its effective wait leads by at least one minute, and is null when both lines look even.',
           requestBody: {
             required: true,
             content: json({ $ref: '#/components/schemas/RoutingRequest' }),
@@ -1460,7 +1460,7 @@ function buildOpenApi() {
           operationId: 'submitObservationBatch',
           security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Submit anonymous wait observations',
-          description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary.',
+          description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary. queue_side may be left or right only for a lift with queue_mode dual; otherwise the item is rejected with queue_side_requires_dual_queue.',
           requestBody: {
             required: true,
             content: json({
@@ -1749,6 +1749,35 @@ function buildOpenApi() {
           },
           additionalProperties: true,
         },
+        QueueSideWait: {
+          type: 'object',
+          properties: {
+            side: { type: 'string', enum: ['left', 'right'] },
+            label: { type: 'string', enum: ['Left line', 'Right line'] },
+            displayed_wait_minutes: { type: 'number' },
+            predicted_arrival_wait_minutes: { type: 'number' },
+            data_mode: { type: 'string', enum: ['live', 'blended', 'predictive_forecast'] },
+            confidence_score: { type: 'number' },
+            samples: { type: 'integer' },
+            last_live_reading_at: { type: ['string', 'null'], format: 'date-time' },
+          },
+          additionalProperties: true,
+        },
+        QueueLines: {
+          type: 'object',
+          properties: {
+            mode: { type: 'string', enum: ['single', 'dual'] },
+            sides: {
+              type: ['object', 'null'],
+              properties: {
+                left: { $ref: '#/components/schemas/QueueSideWait' },
+                right: { $ref: '#/components/schemas/QueueSideWait' },
+              },
+            },
+          },
+          required: ['mode', 'sides'],
+          additionalProperties: true,
+        },
         Lift: {
           type: 'object',
           properties: {
@@ -1757,11 +1786,13 @@ function buildOpenApi() {
             name: { type: 'string' },
             lift_type: { type: 'string' },
             status: { type: 'string', enum: ['open', 'closed', 'hold', 'maintenance'] },
+            queue_mode: { type: 'string', enum: ['single', 'dual'], description: 'dual means the lift has a left line and a right line.' },
             terrain_difficulty: { type: 'array', items: { type: 'string' } },
             vertical_feet: { type: 'number' },
             ride_time_minutes: { type: 'number' },
             uphill_capacity_per_hour: { type: 'number' },
             state: { $ref: '#/components/schemas/WaitState' },
+            queue: { $ref: '#/components/schemas/QueueLines' },
           },
           additionalProperties: true,
         },
@@ -1846,6 +1877,11 @@ function buildOpenApi() {
                 predicted_arrival_wait_minutes: { type: 'number' },
                 displayed_wait_minutes: { type: 'number' },
                 effective_wait_minutes: { type: 'number' },
+                queue_mode: { type: 'string', enum: ['single', 'dual'] },
+                queue_side: { type: ['string', 'null'], enum: ['left', 'right', null], description: 'Recommended line for a dual-line lift when one line is at least one minute faster; null for single-line lifts or an even tie.' },
+                queue_side_label: { type: ['string', 'null'] },
+                queue_side_wait_minutes: { type: ['number', 'null'] },
+                queue_lines: { $ref: '#/components/schemas/QueueLines' },
                 via_lift_id: { type: ['string', 'null'] },
                 via_lift_name: { type: ['string', 'null'] },
                 final_goal: { type: 'boolean' },
@@ -1868,6 +1904,7 @@ function buildOpenApi() {
             observed_at_utc: { type: 'string', format: 'date-time' },
             wait_seconds: { type: 'integer', minimum: 15, maximum: 7200 },
             source: { type: 'string', enum: ['passive_geofence'], default: 'passive_geofence' },
+            queue_side: { type: ['string', 'null'], enum: ['left', 'right', null], description: 'Line used for dual-line lifts. Must be null or omitted for single-line lifts.' },
             kind: { type: 'string', enum: ['queue_wait', 'downhill_arrival'], default: 'queue_wait' },
             is_offline_backfill: { type: 'boolean', default: false },
             client_observation_id: { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,80}$' },

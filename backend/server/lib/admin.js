@@ -4,6 +4,7 @@ import { all, get, parseJsonColumn, run, transaction } from './db.js';
 import { generateRfidApiKey, hashApiKey, hashPassword } from './auth.js';
 import { getLiftStateRow, hydrateLiftRow, recalculateLiftWaitState, recalculateResortWaitStates, insertObservation } from './forecast.js';
 import { getLatestSnow, hydrateResortRow, serializeSnow, serializeWaitState } from './board.js';
+import { QUEUE_MODES, normalizeQueueMode, serializeQueueLines } from './queue.js';
 import { serializeLiftOperating, updateLiftOperatingState } from './liftStatus.js';
 import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
@@ -379,10 +380,16 @@ function normalizeLiftInput(db, input, existing = null) {
     throw httpError(400, `next_lift_mode must be one of: ${NEXT_LIFT_MODES.join(', ')}.`);
   }
 
+  const queueMode = String(merged.queue_mode || 'single').trim().toLowerCase();
+  if (!QUEUE_MODES.includes(queueMode)) {
+    throw httpError(400, `queue_mode must be one of: ${QUEUE_MODES.join(', ')}.`);
+  }
+
   return {
     name,
     lift_type: liftType,
     status,
+    queue_mode: normalizeQueueMode(queueMode),
     active_runs_count: activeRuns,
     total_runs_count: totalRuns,
     terrain_difficulty: terrain,
@@ -418,8 +425,8 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
   const timestamp = nowIso(now);
   await run(
     db,
-    `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, next_lift_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, next_lift_mode, queue_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     resortId,
     normalized.name,
@@ -437,6 +444,7 @@ export async function createLiftRecord(db, resortId, body, { now = new Date(), s
     normalized.uphill_capacity_per_hour,
     JSON.stringify(overflowIds),
     normalized.next_lift_mode,
+    normalized.queue_mode,
     JSON.stringify(queueGeofence),
     JSON.stringify(loadGeofence),
     JSON.stringify(unloadGeofence),
@@ -487,7 +495,7 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
   const statusReason = statusInputProvided ? 'declared' : (existing.status_reason || 'declared');
   await run(
     db,
-    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, declared_status = ?, declared_at = ?, auto_status_at = ?, status_reason = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, next_lift_mode = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE lifts SET name = ?, lift_type = ?, status = ?, declared_status = ?, declared_at = ?, auto_status_at = ?, status_reason = ?, active_runs_count = ?, total_runs_count = ?, terrain_difficulty = ?, snowboard_friendly = ?, traverse_warning = ?, vertical_feet = ?, ride_time_minutes = ?, uphill_capacity_per_hour = ?, adjacent_overflow_lift_ids = ?, next_lift_mode = ?, queue_mode = ?, queue_entry_geofence = ?, chair_load_geofence = ?, top_unload_geofence = ?, updated_at = ? WHERE id = ?`,
     normalized.name,
     normalized.lift_type,
     shownStatus,
@@ -505,6 +513,7 @@ export async function updateLiftRecord(db, liftId, body, { now = new Date(), rec
     normalized.uphill_capacity_per_hour,
     JSON.stringify(overflowIds),
     normalized.next_lift_mode,
+    normalized.queue_mode,
     JSON.stringify(queueGeofence),
     JSON.stringify(loadGeofence),
     JSON.stringify(unloadGeofence),
@@ -570,7 +579,11 @@ export async function getAdminResortDetail(db, resortId) {
   const lifts = [];
   for (const raw of liftRows) {
     const lift = hydrateLiftRow(raw);
-    if (!(await getLiftStateRow(db, lift.id))) await recalculateLiftWaitState(db, lift.id);
+    let stateRow = await getLiftStateRow(db, lift.id);
+    if (!stateRow) {
+      await recalculateLiftWaitState(db, lift.id);
+      stateRow = await getLiftStateRow(db, lift.id);
+    }
     const openConnections = connections.filter((connection) => connection.from_lift_id === lift.id && connection.status === 'open');
     const accessibleIds = new Set(openConnections.map((connection) => connection.to_lift_id));
     if ((lift.next_lift_mode || 'auto') !== 'custom') {
@@ -595,7 +608,8 @@ export async function getAdminResortDetail(db, resortId) {
           notes: connection.notes,
         })),
       curves: await all(db, 'SELECT * FROM historical_wait_curves WHERE lift_id = ? ORDER BY day_type, hour_local', lift.id),
-      state: serializeWaitState(await getLiftStateRow(db, lift.id)),
+      queue: serializeQueueLines(lift, stateRow),
+      state: serializeWaitState(stateRow),
     });
   }
   const snow = await getLatestSnow(db, resortId);
@@ -731,6 +745,7 @@ export async function buildTelemetryHealth(db, { resortId = null, now = new Date
     observed_at_utc: obs.observed_at_utc,
     wait_seconds: obs.wait_seconds,
     source: obs.source,
+    queue_side: obs.queue_side || null,
     is_offline_backfill: Boolean(obs.is_offline_backfill),
   }));
 

@@ -53,6 +53,7 @@ export default function LiftEditorForm({
   const [form, setForm] = useState(() => ({
     name: lift.name || '',
     lift_type: lift.lift_type || 'fixed_grip',
+    queue_mode: lift.queue_mode === 'dual' ? 'dual' : 'single',
     status: initialDeclaredStatus,
     active_runs_count: Number(lift.active_runs_count ?? 0),
     total_runs_count: Number(lift.total_runs_count ?? 1),
@@ -143,6 +144,7 @@ export default function LiftEditorForm({
     const payload = {
       name,
       lift_type: form.lift_type,
+      queue_mode: form.queue_mode,
       active_runs_count: activeRuns,
       total_runs_count: totalRuns,
       vertical_feet: vertical,
@@ -214,6 +216,21 @@ export default function LiftEditorForm({
               <option key={status} value={status}>{STATUS_LABELS[status] || status}</option>
             ))}
           </select>
+        </label>
+        <label className="text-xs font-bold text-ink">
+          Queue lines
+          <select
+            data-testid="admin-lift-edit-queue-mode"
+            value={form.queue_mode}
+            onChange={(event) => setField('queue_mode', event.target.value)}
+            className="field mt-1"
+          >
+            <option value="single">One line</option>
+            <option value="dual">Two lines (left and right)</option>
+          </select>
+          <span className="mt-1 block text-[11px] font-medium leading-relaxed text-muted">
+            For two lines, vrtIQ times left and right separately and suggests the faster side.
+          </span>
         </label>
         <label className="text-xs font-bold text-ink">
           Active runs

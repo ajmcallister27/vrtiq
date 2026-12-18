@@ -111,6 +111,51 @@ describe('next-lift reachability helpers', () => {
   });
 });
 
+describe('offline routing with dual queue lines', () => {
+  const zones = { lifts: [{ id: 'dual-lift', name: 'Dual Lift', resort_id: 'r1', next_lift_mode: 'auto' }], connections: [] };
+  const boardWith = (leftWait, rightWait) => ({
+    resorts: [{
+      id: 'r1', name: 'Resort One',
+      lifts: [
+        {
+          id: 'dual-lift', name: 'Dual Lift', status: 'open', terrain_difficulty: ['blue'],
+          state: { predicted_arrival_wait_minutes: 6, displayed_wait_minutes: 6 },
+          queue: {
+            mode: 'dual',
+            sides: {
+              left: { side: 'left', label: 'Left line', predicted_arrival_wait_minutes: leftWait, displayed_wait_minutes: leftWait, data_mode: 'live', samples: 3 },
+              right: { side: 'right', label: 'Right line', predicted_arrival_wait_minutes: rightWait, displayed_wait_minutes: rightWait, data_mode: 'live', samples: 3 },
+            },
+          },
+        },
+        { id: 'slow-lift', name: 'Slow Lift', status: 'open', state: { predicted_arrival_wait_minutes: 9, displayed_wait_minutes: 9 }, terrain_difficulty: ['blue'] },
+      ],
+    }],
+  });
+
+  it('uses the faster line wait and passes the side into offline recommendations and cues', () => {
+    const best = pickBestOfflineLift({ zones, board: boardWith(2, 8), resortId: 'r1', goal: 'balanced' });
+    expect(best.primary).toMatchObject({
+      lift_id: 'dual-lift', predicted_arrival_wait_minutes: 2,
+      queue_mode: 'dual', queue_side: 'left', queue_side_label: 'Left line', queue_side_wait_minutes: 2,
+    });
+    expect(best.primary.queue_lines.sides.left.is_recommended).toBe(true);
+    expect(best.primary.queue_lines.sides.right.is_recommended).toBe(false);
+    expect(best.message).toContain('use the left line');
+    expect(buildNextLiftCue({ primary: best.primary })).toContain('Use the left line.');
+    expect(buildNotificationBody(best.primary)).toContain('Use the left line.');
+  });
+
+  it('does not name a side when both lines are even offline', () => {
+    const best = pickBestOfflineLift({ zones, board: boardWith(4, 4), resortId: 'r1', goal: 'balanced' });
+    expect(best.primary.queue_side).toBeNull();
+    expect(best.primary.queue_side_label).toBeNull();
+    expect(best.primary.predicted_arrival_wait_minutes).toBe(4);
+    expect(best.message).not.toMatch(/use the/i);
+    expect(buildNextLiftCue({ primary: best.primary })).not.toContain('Use the');
+  });
+});
+
 describe('voice cue and notification phrasing', () => {
   it('names the lift just ridden and the next reachable lift', () => {
     const cue = buildNextLiftCue({

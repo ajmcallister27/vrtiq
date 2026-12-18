@@ -74,6 +74,7 @@ export function TrackingProvider({ children }) {
       return previous.state === next.state
         && previous.resort_id === next.resort_id
         && previous.lift_id === next.lift_id
+        && previous.queue_side === next.queue_side
         && previous.queue_entry_utc === next.queue_entry_utc
         && previous.load_utc === next.load_utc
         && previous.last_wait_seconds === next.last_wait_seconds
@@ -111,6 +112,7 @@ export function TrackingProvider({ children }) {
           observed_at_utc: event.at,
           wait_seconds: Math.round(event.wait_seconds),
           source: 'passive_geofence',
+          ...(event.queue_side ? { queue_side: event.queue_side } : {}),
           is_offline_backfill: isOfflineNow(),
         };
         submitObservationNow(observation);

@@ -66,6 +66,12 @@ The browser stores small preferences in `localStorage`: theme, resorts, pins, go
 
 Use `startVisibleTimer` for repeating work. It stops the interval while the page is hidden and starts it again on return. Timers that refresh the board slow down when battery saver or a low-data connection is active. Automatic voice loading, voice cue prefetch, and observation flushing pause in battery saver. Bottom refresh, presence, and voice work never runs from a hidden page.
 
+### Two-line lifts
+
+A lift with `queue_mode = 'dual'` has a left line and a right line. `src/lib/geofence.js` classifies each existing location sample against the lift axis (chair-load centroid to top-unload centroid), with a 1.5 m center deadband, and locks the first clear side for the queue visit. No extra polling or sensors are added. `queue_side` (left or right) rides on the anonymous wait observation. The server rejects a side on a single-line lift and rejects unknown side names.
+
+`recalculateLiftWaitState` in `backend/server/lib/forecast.js` computes a side state for each line with the normal wait rules and stores them as JSON in `lift_wait_states.queue_sides`. Whole-lift RFID readings are excluded from side waits. `backend/server/lib/routing.js` expands a dual lift into two candidates at half capacity, uses `routing_recommendations.queue_side` for active rider counts, and hides `primary.queue_side` when the effective waits differ by less than one minute. Old rows without a side are split evenly across both lines. Admin lift edits expose the queue mode, and the board returns `queue_mode` plus `queue.sides`.
+
 ### Voice
 
 `src/lib/neuralVoice.js` talks to `src/lib/kokoroWorker.js`, which runs Kokoro-82M through ONNX Runtime WASM. Model files live under `public/voice/`. The worker chunk is excluded from the PWA precache and cached on first use. The main app still works if voices are unavailable, because device speech is the fallback.

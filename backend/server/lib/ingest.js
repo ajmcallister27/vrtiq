@@ -5,6 +5,7 @@ import { insertDownhillArrival, insertObservation, recalculateLiftWaitState } fr
 import { sanitizeObservation, writeAuditLog, AUDIT_SOURCES } from './privacy.js';
 import { OUTLIER_MAX_SECONDS, OUTLIER_MIN_SECONDS } from './forecast.js';
 import { evaluateObservationForPrediction } from './analytics.js';
+import { normalizeQueueMode, normalizeQueueSide } from './queue.js';
 import { nowIso } from './util.js';
 
 export const PUBLIC_OBSERVATION_SOURCES = ['passive_geofence'];
@@ -92,6 +93,18 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
   if (waitSeconds < OUTLIER_MIN_SECONDS) return finishReject('outlier_below_15s', lift.id);
   if (waitSeconds > OUTLIER_MAX_SECONDS) return finishReject('outlier_above_7200s', lift.id);
 
+  // A queue side must be left or right, and only lifts marked with two lines
+  // can store a side. Single-line lifts keep queue_side null.
+  let queueSide = null;
+  if (clean.queue_side !== undefined && clean.queue_side !== null && clean.queue_side !== '') {
+    const rawSide = typeof clean.queue_side === 'string' ? clean.queue_side.trim().toLowerCase() : '';
+    queueSide = normalizeQueueSide(rawSide);
+    if (!queueSide) return finishReject('invalid_queue_side', lift.id);
+    if (normalizeQueueMode(lift.queue_mode) !== 'dual') {
+      return finishReject('queue_side_requires_dual_queue', lift.id);
+    }
+  }
+
   let clientObservationId = null;
   const rawClientId = clean.client_observation_id;
   if (rawClientId !== undefined && rawClientId !== null && rawClientId !== '') {
@@ -114,6 +127,7 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
     wait_seconds: waitSeconds,
     source,
     is_offline_backfill: offlineFlag,
+    queue_side: queueSide,
     client_observation_id: clientObservationId,
   });
   if (inserted.duplicate) {
@@ -140,7 +154,7 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
     wait_seconds: waitSeconds,
   });
 
-  return { ok: true, kind: 'queue_wait', lift_id: lift.id, clean, strippedFields };
+  return { ok: true, kind: 'queue_wait', lift_id: lift.id, queue_side: queueSide, clean, strippedFields };
 }
 
 export async function processObservationBatch(db, rawObservations, { now = new Date(), allowRfid = false, preSanitized = false } = {}) {

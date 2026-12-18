@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SURGE_MINUTES, OVERFLOW_WEIGHT, STALENESS_MINUTES,
-  calculateWaitState, computePredictiveBase, computeSurgeMinutes, effectiveDemandMultiplier, selectBaselineWait,
+  calculateQueueLineStates, calculateWaitState, computePredictiveBase, computeSurgeMinutes, effectiveDemandMultiplier, selectBaselineWait,
   selectPowderMultiplier, timeDecayedWeightedMedian,
 } from '../../backend/server/lib/forecast.js';
 
@@ -286,5 +286,38 @@ describe('downhill arrival surge', () => {
     expect(result.predicted_arrival_wait_minutes).toBe(12);
     expect(result.diagnostics.surge_minutes).toBe(2);
     expect(result.diagnostics.downhill_arrivals_10m).toBe(4);
+  });
+});
+
+describe('per-line waits for dual queue lifts', () => {
+  const dualLift = { ...targetLift, queue_mode: 'dual' };
+  const sideObs = (minutesAgo, waitSeconds, queueSide, source = 'passive_geofence') => ({
+    ...obs(minutesAgo, waitSeconds), queue_side: queueSide, source,
+  });
+
+  it('times each side from its own fresh observations and keeps the forecast on an unmeasured side', () => {
+    const result = calculateQueueLineStates(baseArgs({
+      lift: dualLift,
+      allLifts: [dualLift, liftBClosed],
+      observations: [
+        sideObs(2, 300, 'left'), sideObs(1, 300, 'left'),
+        sideObs(1, 60, null, 'rfid_scan'),
+      ],
+    }));
+    expect(result.mode).toBe('dual');
+    expect(result.sides.left).toMatchObject({ side: 'left', label: 'Left line', data_mode: 'live', displayed_wait_minutes: 5, predicted_arrival_wait_minutes: 5, samples: 2 });
+    expect(result.sides.right).toMatchObject({ side: 'right', label: 'Right line', data_mode: 'predictive_forecast', samples: 0 });
+    expect(result.sides.right.predicted_arrival_wait_minutes).toBeGreaterThan(result.sides.left.predicted_arrival_wait_minutes);
+  });
+
+  it('ignores stale side readings and returns null for a single-line lift', () => {
+    const stale = calculateQueueLineStates(baseArgs({
+      lift: dualLift,
+      allLifts: [dualLift, liftBClosed],
+      observations: [sideObs(STALENESS_MINUTES + 10, 120, 'left'), sideObs(STALENESS_MINUTES + 5, 120, 'left')],
+    }));
+    expect(stale.sides.left.data_mode).toBe('predictive_forecast');
+    expect(stale.sides.left.samples).toBe(0);
+    expect(calculateQueueLineStates(baseArgs({ lift: targetLift }))).toBeNull();
   });
 });

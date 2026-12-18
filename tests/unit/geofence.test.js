@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GeofenceEngine, STATES, eventSummary, geometryBounds, geometryCentroid, pointInPolygon, squarePolygonAround,
+  GeofenceEngine, STATES, eventSummary, geometryBounds, geometryCentroid, liftQueueSide, pointInPolygon, squarePolygonAround,
 } from '../../src/lib/geofence.js';
 
 function makeWorld() {
@@ -205,5 +205,73 @@ describe('3-zone geofence state machine', () => {
       expect(result.snapshot.state).toBe(STATES.RIDING_LIFT);
       expect(result.events.find((e) => e.type === 'wait_observation').wait_seconds).toBe(wait);
     }
+  });
+});
+
+describe('left and right queue line detection', () => {
+  const LEFT_QUEUE = { lng: -121.4298, lat: 47.441 };
+  const RIGHT_QUEUE = { lng: -121.4282, lat: 47.441 };
+  const CENTER_QUEUE = { lng: -121.429, lat: 47.441 };
+
+  function makeDualWorld(queueMode = 'dual') {
+    const world = makeWorld();
+    const lift = {
+      ...world.lift,
+      queue_mode: queueMode,
+      queue_entry_geofence: squarePolygonAround(-121.429, 47.441, 0.0015, 0.0004),
+    };
+    const engine = new GeofenceEngine({ resorts: [world.resort], lifts: [lift] });
+    return { ...world, lift, engine };
+  }
+
+  it('classifies points left and right of the lift axis with a center deadband', () => {
+    const { lift } = makeDualWorld();
+    expect(liftQueueSide(LEFT_QUEUE, lift)).toBe('left');
+    expect(liftQueueSide(RIGHT_QUEUE, lift)).toBe('right');
+    expect(liftQueueSide(CENTER_QUEUE, lift)).toBeNull();
+    expect(liftQueueSide({ lng: -121.429015, lat: 47.441 }, lift)).toBeNull(); // ~1.1 m from centerline
+  });
+
+  it('tags queue events and wait observations with the side for a dual-line lift', () => {
+    for (const [point, expectedSide] of [[LEFT_QUEUE, 'left'], [RIGHT_QUEUE, 'right']]) {
+      const { engine } = makeDualWorld();
+      engine.process(sample(ENTRY, 0));
+      const queued = engine.process(sample(point, 10));
+      expect(queued.snapshot.queue_side).toBe(expectedSide);
+      expect(queued.events.find((e) => e.type === 'queue_entered').queue_side).toBe(expectedSide);
+      const loaded = engine.process(sample(LOAD, 130, BASE_ALT + 12));
+      const waitEvent = loaded.events.find((e) => e.type === 'wait_observation');
+      expect(waitEvent.queue_side).toBe(expectedSide);
+      expect(waitEvent.wait_seconds).toBe(120);
+      expect(loaded.snapshot.queue_side).toBeNull();
+    }
+  });
+
+  it('keeps the first clear side while the rider walks a winding corral', () => {
+    const { engine } = makeDualWorld();
+    engine.process(sample(ENTRY, 0));
+    engine.process(sample(LEFT_QUEUE, 10));
+    const switched = engine.process(sample(RIGHT_QUEUE, 20));
+    expect(switched.snapshot.queue_side).toBe('left');
+    expect(switched.events.find((e) => e.type === 'queue_entered')).toBeFalsy();
+    const loaded = engine.process(sample(LOAD, 130, BASE_ALT + 12));
+    expect(loaded.events.find((e) => e.type === 'wait_observation').queue_side).toBe('left');
+  });
+
+  it('leaves the side empty on the centerline and on single-line lifts', () => {
+    const center = makeDualWorld();
+    center.engine.process(sample(ENTRY, 0));
+    const queued = center.engine.process(sample(CENTER_QUEUE, 10));
+    expect(queued.snapshot.queue_side).toBeNull();
+    expect(queued.events.find((e) => e.type === 'queue_entered').queue_side).toBeNull();
+    const loaded = center.engine.process(sample(LOAD, 130, BASE_ALT + 12));
+    expect(loaded.events.find((e) => e.type === 'wait_observation').queue_side).toBeNull();
+
+    const single = makeDualWorld('single');
+    single.engine.process(sample(ENTRY, 0));
+    const singleQueued = single.engine.process(sample(LEFT_QUEUE, 10));
+    expect(singleQueued.snapshot.queue_side).toBeNull();
+    const singleLoaded = single.engine.process(sample(LOAD, 130, BASE_ALT + 12));
+    expect(singleLoaded.events.find((e) => e.type === 'wait_observation').queue_side).toBeNull();
   });
 });

@@ -4,11 +4,14 @@ import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star, Users } from 'lucide-react';
 import { LiftMotionBadge, LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';
 import { LIFT_TYPE_LABELS, provenanceText, snowBasisText, snowEffectText } from '@/lib/format';
+import { getQueueSideEntries, pickFasterQueueSide } from '@/lib/queue';
 
 export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }) {
   const state = lift.state || {};
   const open = lift.status === 'open';
   const confidence = Math.round((Number(state.confidence_score) || 0) * 100);
+  const queueSides = getQueueSideEntries(lift);
+  const fasterSide = queueSides.length >= 2 ? pickFasterQueueSide(lift) : null;
 
   return (
     <article
@@ -72,6 +75,32 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
         </span>
         <span className="text-[11px] font-medium text-muted">{resortName}</span>
       </div>
+
+      {queueSides.length >= 2 && open && (
+        <div data-testid={`queue-lines-${lift.id}`} className="mt-3 rounded-xl border border-skyborder bg-skyfill/40 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-ink">Two queue lines</span>
+            <span data-testid={`queue-pick-${lift.id}`} className="font-bold text-skytext">
+              {fasterSide ? `Use the ${fasterSide.label.toLowerCase()}` : 'Lines look even'}
+            </span>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {queueSides.map((side) => {
+              const faster = fasterSide?.side === side.side;
+              return (
+                <div
+                  key={side.side}
+                  data-testid={`queue-side-${side.side}-${lift.id}`}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${faster ? 'border-skyborder bg-surface font-bold text-ink' : 'border-line bg-surface/70 text-muted'}`}
+                >
+                  <span>{side.label}</span>
+                  <span className="tabular-nums text-ink">{side.predicted_wait_minutes} min</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {snow && (
         <div data-testid={`snow-effect-${lift.id}`} className="mt-3 rounded-xl border border-line bg-skyfill/50 px-3 py-2.5">

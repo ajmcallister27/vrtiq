@@ -881,6 +881,16 @@ export default function LiftBoard() {
                           about {recommendation.primary.predicted_arrival_wait_minutes} min at the bottom
                         </span>
                       </div>
+                      {recommendation.primary.queue_side_label && (
+                        <div data-testid="recommendation-queue-side" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-skyfill px-3 py-1.5 text-sm font-bold text-skytext">
+                          Use the {recommendation.primary.queue_side_label.toLowerCase()}
+                        </div>
+                      )}
+                      {!recommendation.primary.queue_side && recommendation.primary.queue_lines?.mode === 'dual' && (
+                        <div data-testid="recommendation-queue-even" className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted">
+                          Both lines look even — pick either
+                        </div>
+                      )}
                       {recommendation.primary.via_lift_name && (
                         <p data-testid="recommendation-route" className="mt-1.5 text-sm font-semibold leading-relaxed text-ink">
                           Take {recommendation.primary.via_lift_name} first, then go to {recommendation.primary.lift_name}. Your final goal is {recommendation.primary.lift_name}.

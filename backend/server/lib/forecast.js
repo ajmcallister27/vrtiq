@@ -4,6 +4,12 @@ import { all, get, parseJsonColumn, run } from './db.js';
 import { clamp, getDayType, getLocalParts, nowIso, uuid } from './util.js';
 import { recordPredictionSnapshot } from './analytics.js';
 import { measureResortSnowResponse } from './snowResponse.js';
+import {
+  QUEUE_SIDES,
+  normalizeQueueMode,
+  normalizeQueueSide,
+  summarizeQueueSideState,
+} from './queue.js';
 
 export const STALENESS_MINUTES = 15;
 export const OUTLIER_MIN_SECONDS = 15;
@@ -270,6 +276,7 @@ export function hydrateLiftRow(row) {
   if (!row) return null;
   return {
     ...row,
+    queue_mode: normalizeQueueMode(row.queue_mode),
     snowboard_friendly: Boolean(row.snowboard_friendly),
     terrain_difficulty: parseJsonColumn(row.terrain_difficulty, []),
     adjacent_overflow_lift_ids: parseJsonColumn(row.adjacent_overflow_lift_ids, []),
@@ -281,6 +288,47 @@ export function hydrateLiftRow(row) {
 
 export async function getLiftStateRow(db, liftId) {
   return (await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', liftId)) || null;
+}
+
+/**
+ * Pure side-by-side wait calculation for a lift with two queue lines. Each
+ * side uses only its own fresh geofence waits, with the same forecast, snow,
+ * staleness, and arrival surge rules as the lift overall. Whole-lift RFID
+ * readings are not assigned to a side because they do not tell us the line.
+ */
+export function calculateQueueLineStates({
+  lift,
+  curves = [],
+  snow = null,
+  allLifts = [],
+  curvesByLift = new Map(),
+  observations = [],
+  arrivals = [],
+  dayType,
+  hourLocal,
+  now = new Date(),
+}) {
+  if (normalizeQueueMode(lift?.queue_mode) !== 'dual') return null;
+  const sides = {};
+  for (const side of QUEUE_SIDES) {
+    const sideObservations = (observations || []).filter(
+      (obs) => normalizeQueueSide(obs.queue_side) === side && obs.source !== 'rfid_scan'
+    );
+    const computed = calculateWaitState({
+      lift,
+      curves,
+      snow,
+      allLifts,
+      curvesByLift,
+      observations: sideObservations,
+      arrivals,
+      dayType,
+      hourLocal,
+      now,
+    });
+    sides[side] = summarizeQueueSideState(computed, side);
+  }
+  return { mode: 'dual', sides };
 }
 
 /**
@@ -329,7 +377,7 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
   const cutoffIso = new Date(nowMs - STALENESS_MINUTES * 60_000).toISOString();
   const observations = await all(
     db,
-    'SELECT observation_id, lift_id, observed_at_utc, wait_seconds, source, is_offline_backfill FROM anonymized_queue_observations WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc <= ? ORDER BY observed_at_utc ASC',
+    'SELECT observation_id, lift_id, observed_at_utc, wait_seconds, source, is_offline_backfill, queue_side FROM anonymized_queue_observations WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc <= ? ORDER BY observed_at_utc ASC',
     lift.id,
     cutoffIso,
     nowIso(now)
@@ -355,12 +403,25 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     hourLocal,
     now,
   });
+  const queueLines = calculateQueueLineStates({
+    lift,
+    curves,
+    snow,
+    allLifts: resortLifts,
+    curvesByLift,
+    observations,
+    arrivals,
+    dayType,
+    hourLocal,
+    now,
+  });
+  const queueSidesJson = queueLines ? JSON.stringify(queueLines) : '{}';
 
   await run(
     db,
     `INSERT INTO lift_wait_states
-      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at, forecast_wait_minutes, forecast_without_snow_minutes, snow_impact_minutes, snow_multiplier, snow_samples, snow_basis)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (lift_id, displayed_wait_minutes, predicted_arrival_wait_minutes, data_mode, last_live_reading_at, confidence_score, provenance_label, updated_at, forecast_wait_minutes, forecast_without_snow_minutes, snow_impact_minutes, snow_multiplier, snow_samples, snow_basis, queue_sides)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(lift_id) DO UPDATE SET
        displayed_wait_minutes = excluded.displayed_wait_minutes,
        predicted_arrival_wait_minutes = excluded.predicted_arrival_wait_minutes,
@@ -374,7 +435,8 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
        snow_impact_minutes = excluded.snow_impact_minutes,
        snow_multiplier = excluded.snow_multiplier,
        snow_samples = excluded.snow_samples,
-       snow_basis = excluded.snow_basis`,
+       snow_basis = excluded.snow_basis,
+       queue_sides = excluded.queue_sides`,
     computed.lift_id,
     computed.displayed_wait_minutes,
     computed.predicted_arrival_wait_minutes,
@@ -388,12 +450,13 @@ export async function recalculateLiftWaitState(db, liftId, { now = new Date() } 
     computed.snow_impact_minutes,
     computed.snow_multiplier,
     computed.snow_samples,
-    computed.snow_basis
+    computed.snow_basis,
+    queueSidesJson
   );
 
   await recordPredictionSnapshot(db, { lift: rawLift, state: computed, now });
 
-  return computed;
+  return { ...computed, queue_sides: queueLines };
 }
 
 export async function recalculateResortWaitStates(db, resortId, { now = new Date() } = {}) {
@@ -423,19 +486,21 @@ export async function insertObservation(db, observation) {
     if (existing) return { id: existing.observation_id, duplicate: true };
   }
   const id = observation.observation_id || uuid();
+  const queueSide = normalizeQueueSide(observation.queue_side);
   try {
     await run(
       db,
       `INSERT INTO anonymized_queue_observations
-        (observation_id, client_observation_id, lift_id, observed_at_utc, wait_seconds, source, is_offline_backfill)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        (observation_id, client_observation_id, lift_id, observed_at_utc, wait_seconds, source, is_offline_backfill, queue_side)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       clientId,
       observation.lift_id,
       observation.observed_at_utc,
       Math.round(Number(observation.wait_seconds)),
       observation.source,
-      observation.is_offline_backfill ? 1 : 0
+      observation.is_offline_backfill ? 1 : 0,
+      queueSide
     );
   } catch (error) {
     if (clientId && /UNIQUE/i.test(String(error?.message || ''))) {

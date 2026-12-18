@@ -4,6 +4,7 @@ import { all, get, parseJsonColumn } from './db.js';
 import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
+import { normalizeQueueMode, serializeQueueLines } from './queue.js';
 
 export function hydrateResortRow(row) {
   if (!row) return null;
@@ -111,6 +112,8 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       name: lift.name,
       lift_type: lift.lift_type,
       status: lift.status,
+      queue_mode: normalizeQueueMode(lift.queue_mode),
+      queue: serializeQueueLines(lift, stateRow),
       ...serializeLiftOperating(lift),
       active_runs_count: lift.active_runs_count,
       total_runs_count: lift.total_runs_count,

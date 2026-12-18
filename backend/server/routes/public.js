@@ -12,6 +12,7 @@ import { triggerSnowRefresh } from '../lib/snow.js';
 import { evaluateObservationForPrediction, recordPresence } from '../lib/analytics.js';
 import { clamp, nowIso } from '../lib/util.js';
 import { appSessionHandler, requireDataAccess } from '../lib/apiAccess.js';
+import { normalizeQueueMode } from '../lib/queue.js';
 
 function parseResortIds(query) {
   const raw = query.resorts || query.resort || '';
@@ -74,13 +75,14 @@ export function createPublicRouter(db) {
       pass_tier: row.pass_tier,
       perimeter_polygon: parseJsonColumn(row.perimeter_polygon, null),
     }));
-    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, next_lift_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
+    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, next_lift_mode, queue_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
       id: row.id,
       resort_id: row.resort_id,
       name: row.name,
       status: row.status,
       lift_type: row.lift_type,
       next_lift_mode: row.next_lift_mode || 'auto',
+      queue_mode: normalizeQueueMode(row.queue_mode),
       queue_entry_geofence: parseJsonColumn(row.queue_entry_geofence, null),
       chair_load_geofence: parseJsonColumn(row.chair_load_geofence, null),
       top_unload_geofence: parseJsonColumn(row.top_unload_geofence, null),
