@@ -65,8 +65,8 @@ export default function InstallPrompt({ compact = false }) {
         window.dispatchEvent(new Event('vrtiq:install-help'));
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
-        // The full install card now lives with the other controls on Lift times.
-        navigate('/lifts#install-card');
+        // The full install card lives with the other controls on the Settings tab.
+        navigate('/lifts?tab=settings#install-card');
       }
     };
     return (

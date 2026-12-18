@@ -12,6 +12,7 @@ import { useDeviceConditions } from './DeviceConditions';
 import { getLatestCachedBoard } from './offlineStore';
 import { pickBestOfflineLift } from './reachable';
 import { buildNextLiftCue } from './cues';
+import { buildLiftsById, runsToTakeForRecommendation } from './runChoice';
 import { showNextLiftNotification } from './notifications';
 
 const TrackingContext = createContext(null);
@@ -147,9 +148,22 @@ export function TrackingProvider({ children }) {
         }
         if (!recommendation) continue;
         const primary = recommendation.primary || null;
-        const cue = buildNextLiftCue({ primary, fromLiftName: event.lift_name, resortName: event.resort_name });
+        // Add the run to take from this lift to the next lift, picked from the
+        // saved board runs and the rider's terrain goal.
+        let alertPrimary = primary;
+        if (primary) {
+          try {
+            const cached = await getLatestCachedBoard();
+            const liftsById = buildLiftsById(cached?.data?.resorts || []);
+            const runsToTake = runsToTakeForRecommendation({
+              primary, fromLiftId: event.lift_id, liftsById, goal,
+            });
+            if (runsToTake.length > 0) alertPrimary = { ...primary, runs_to_take: runsToTake };
+          } catch { /* keep the basic alert */ }
+        }
+        const cue = buildNextLiftCue({ primary: alertPrimary, fromLiftName: event.lift_name, resortName: event.resort_name });
         speakNow(cue);
-        showNextLiftNotification(primary, { fromLiftName: event.lift_name, fromResortName: event.resort_name });
+        showNextLiftNotification(alertPrimary, { fromLiftName: event.lift_name, fromResortName: event.resort_name });
         setEvents((previous) => [{ id: `route-${Date.now()}`, line: `Next run: ${cue}` }, ...previous].slice(0, 8));
         if (primary) {
           submitObservationNow({

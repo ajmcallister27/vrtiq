@@ -1,8 +1,8 @@
-// At a glance: the best lift now, pinned lifts, offline state, and the Lift times link.
+// At a glance: the best lift now, pinned lifts, one large alerts toggle, offline state, and the Lift times link.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BatteryWarning, Clock3, Loader2, Route, Star, WifiOff } from 'lucide-react';
+import { ArrowRight, BatteryWarning, BellOff, BellRing, Clock3, Loader2, Route, Star, WifiOff } from 'lucide-react';
 import { api } from '@/api/client';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
@@ -13,7 +13,10 @@ import { getOnboardingMode, getRoutingGoal, setOnboardingMode } from '@/lib/onbo
 import { getPinnedLiftIds } from '@/lib/pins';
 import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
-import { buildNextLiftCue } from '@/lib/cues';
+import { buildAlertsTestCue, buildNextLiftCue } from '@/lib/cues';
+import {
+  enableNotifications, getNotificationPermission, notificationsSupported, readNotificationsEnabled, writeNotificationsEnabled,
+} from '@/lib/notifications';
 import { getQueueSideEntries, pickFasterQueueSide, queueSideHint, QUEUE_SIDE_HINT } from '@/lib/queue';
 import { WaitBadge, LiftStatusPill, LiftMotionBadge } from '@/components/Badges';
 import PrivacyModal from '@/components/PrivacyModal';
@@ -43,7 +46,9 @@ function readSelectedResorts() {
  * Every control lives on the Lift times page.
  */
 export default function Home() {
-  const { isOffline, batterySaver, batteryLevel, audioEnabled, pendingCount, prefetchNeuralCue } = useDeviceConditions();
+  const {
+    isOffline, batterySaver, batteryLevel, audioEnabled, setAudioEnabled, pendingCount, prefetchNeuralCue, speak, stopSpeaking,
+  } = useDeviceConditions();
   const tracking = useTracking();
   const [selectedResorts] = useState(readSelectedResorts);
   const [board, setBoard] = useState(null);
@@ -54,6 +59,9 @@ export default function Home() {
   const [pinned, setPinned] = useState(getPinnedLiftIds);
   const [now, setNow] = useState(() => new Date());
   const [onboarding, setOnboardingState] = useState(getOnboardingMode);
+  const [notificationsOn, setNotificationsOn] = useState(() => readNotificationsEnabled());
+  const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
+  const [alertMessage, setAlertMessage] = useState('');
   const persistedRouteRef = useRef('');
 
   // Follow the resort the rider is actually at. Otherwise show the first
@@ -89,6 +97,19 @@ export default function Home() {
     const handler = (event) => setOnboardingState(event.detail ?? null);
     window.addEventListener('vrtiq:onboarding', handler);
     return () => window.removeEventListener('vrtiq:onboarding', handler);
+  }, []);
+
+  useEffect(() => {
+    const syncNotifications = () => {
+      setNotificationsOn(readNotificationsEnabled());
+      setNotificationPermission(getNotificationPermission());
+    };
+    window.addEventListener('vrtiq:notifications', syncNotifications);
+    window.addEventListener('focus', syncNotifications);
+    return () => {
+      window.removeEventListener('vrtiq:notifications', syncNotifications);
+      window.removeEventListener('focus', syncNotifications);
+    };
   }, []);
 
   const loadBoard = useCallback(async () => {
@@ -170,6 +191,35 @@ export default function Home() {
   const handleChooseLocation = (choice) => {
     setOnboardingState(choice);
     setOnboardingMode(choice);
+  };
+
+  const handleToggleAlerts = async () => {
+    setAlertMessage('');
+    if (audioEnabled) {
+      setAudioEnabled(false);
+      stopSpeaking();
+      writeNotificationsEnabled(false);
+      setNotificationsOn(false);
+      setAlertMessage('Alerts are off.');
+      return;
+    }
+    setAudioEnabled(true);
+    // Play one test so the rider knows what an alert sounds like.
+    speak(buildAlertsTestCue(), { force: true }).catch(() => {});
+    setAlertMessage('Alerts are on. This is what alerts will sound like.');
+    if (notificationsSupported()) {
+      if (getNotificationPermission() === 'granted') {
+        writeNotificationsEnabled(true);
+        setNotificationsOn(true);
+      } else {
+        try {
+          const result = await enableNotifications();
+          setNotificationPermission(result.permission);
+          if (result.enabled) setNotificationsOn(true);
+          else setAlertMessage('Voice alerts are on. Notifications are blocked in browser settings.');
+        } catch { /* keep voice alerts on */ }
+      }
+    }
   };
 
   const currentResort = board?.resorts?.find((item) => item.id === resortId)
@@ -374,11 +424,36 @@ export default function Home() {
         )}
       </section>
 
+      {/* One large alerts button. Alert text and sound follow the same goal. */}
+      <div className="mt-6 sm:mt-8">
+        <button
+          type="button"
+          data-testid="glance-alerts-toggle"
+          aria-pressed={audioEnabled}
+          onClick={handleToggleAlerts}
+          className={`flex min-h-[68px] w-full items-center justify-center gap-3 rounded-[2rem] border px-6 py-5 text-center text-lg font-bold shadow-card transition sm:text-xl ${
+            audioEnabled
+              ? 'border-line bg-surface text-ink hover:bg-canvas'
+              : 'border-transparent bg-skyfill text-skytext hover:opacity-90'
+          }`}
+        >
+          {audioEnabled ? <BellRing className="h-6 w-6 shrink-0" /> : <BellOff className="h-6 w-6 shrink-0" />}
+          {audioEnabled ? 'Turn alerts off' : 'Turn alerts on'}
+        </button>
+        <p data-testid="glance-alerts-status" aria-live="polite" className="mt-2 text-center text-sm font-semibold text-muted sm:text-base">
+          {alertMessage || (audioEnabled
+            ? (notificationsOn && notificationPermission === 'granted'
+              ? 'Alerts are on. Voice cues and notifications tell you the next lift and run.'
+              : 'Alerts are on. Voice cues tell you the next lift and run.')
+            : 'Voice cues and notifications are off.')}
+        </p>
+      </div>
+
       {/* One large, glove-friendly way to the board and all controls. */}
       <Link
         to="/lifts"
         data-testid="glance-controls-link"
-        className="mt-6 flex min-h-[68px] w-full items-center justify-center gap-3 rounded-[2rem] bg-ink px-6 py-5 text-center text-lg font-bold text-onink shadow-card transition hover:opacity-90 sm:mt-8 sm:text-xl"
+        className="mt-4 flex min-h-[68px] w-full items-center justify-center gap-3 rounded-[2rem] bg-ink px-6 py-5 text-center text-lg font-bold text-onink shadow-card transition hover:opacity-90 sm:text-xl"
       >
         Lift times &amp; controls
         <ArrowRight className="h-6 w-6 shrink-0" />

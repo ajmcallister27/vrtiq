@@ -1,5 +1,6 @@
-// One lift card on the board: wait, status, queue lines, and the runs it serves.
-// Extra lift details stay folded away so the board stays easy to scan.
+// One lift card on the board: wait, status, queue lines, and lift details.
+// The runs a lift serves stay folded away, because the card is for lift choice
+// and the runs only help riders find their way to the next lift.
 
 import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star } from 'lucide-react';
@@ -93,10 +94,60 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
         </div>
       )}
 
-      <div data-testid={`runs-served-${lift.id}`} className="mt-3">
-        <div className="text-[10px] font-bold uppercase tracking-wide text-muted">Runs served</div>
+      <div className="mt-3 space-y-2.5 border-t border-line pt-3 text-[11px] text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2">
+          <span data-testid={`arrival-estimate-${lift.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <ArrowDownToLine className="h-3.5 w-3.5 text-skytext" />
+            At the bottom in {open ? `about ${state.predicted_arrival_wait_minutes} min` : '—'}
+          </span>
+          <span className="text-[11px] font-medium text-muted">{resortName}</span>
+        </div>
+
+        {snow && (
+          <div data-testid={`snow-effect-${lift.id}`} className="rounded-xl border border-line bg-skyfill/50 px-3 py-2.5">
+            <div className="flex items-start gap-2">
+              <Snowflake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-skytext" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-ink">{snowEffectText(state.forecast)}</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{snowBasisText(state.forecast)}</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                  {Number(snow.new_snow_24h_inches || 0)} in new snow · {Number(snow.base_depth_inches || 0)} in base · {snow.surface_condition} · wind {Number(snow.wind_mph || 0)} mph
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2">
+          <span className="inline-flex items-center gap-1">
+            <ArrowDownToLine className="h-3 w-3" /> {Number(lift.vertical_feet).toLocaleString()} ft vertical
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Clock3 className="h-3 w-3" /> {lift.ride_time_minutes} min ride
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Gauge className="h-3 w-3" /> {Number(lift.uphill_capacity_per_hour).toLocaleString()} riders/hr
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+          <span data-testid={`provenance-${lift.id}`} className="inline-flex items-center gap-1 font-semibold text-muted">
+            <span className={`h-1.5 w-1.5 rounded-full ${state.data_mode === 'live' ? 'bg-walkontext' : state.data_mode === 'blended' ? 'bg-modtext' : 'bg-skytext'}`} />
+            {provenanceText(state)}
+          </span>
+          <span className="font-medium text-muted">Confidence {confidence}%</span>
+        </div>
+      </div>
+
+      <details data-testid={`runs-served-${lift.id}`} className="mt-3 border-t border-line pt-2 text-[11px] text-muted">
+        <summary className="flex cursor-pointer select-none items-center gap-2 font-semibold text-muted hover:text-ink">
+          Runs served
+          {runsServed.length > 0 && (
+            <span className="rounded-full bg-canvas px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted">{runsServed.length}</span>
+          )}
+        </summary>
         {runsServed.length > 0 ? (
-          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+          <ul className="mt-2 flex flex-wrap gap-1.5">
             {runsServed.map((run) => {
               const badge = runDifficultyBadge(run);
               const groomedLabel = runGroomedLabel(run);
@@ -125,56 +176,8 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
             })}
           </ul>
         ) : (
-          <p className="mt-1 text-xs text-muted">No runs listed for this lift.</p>
+          <p className="mt-2 text-xs text-muted">No runs listed for this lift.</p>
         )}
-      </div>
-
-      <details data-testid={`lift-details-${lift.id}`} className="mt-3 border-t border-line pt-2 text-[11px] text-muted">
-        <summary className="cursor-pointer select-none font-semibold text-muted hover:text-ink">Lift details</summary>
-        <div className="mt-2 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2">
-            <span data-testid={`arrival-estimate-${lift.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <ArrowDownToLine className="h-3.5 w-3.5 text-skytext" />
-              At the bottom in {open ? `about ${state.predicted_arrival_wait_minutes} min` : '—'}
-            </span>
-            <span className="text-[11px] font-medium text-muted">{resortName}</span>
-          </div>
-
-          {snow && (
-            <div data-testid={`snow-effect-${lift.id}`} className="rounded-xl border border-line bg-skyfill/50 px-3 py-2.5">
-              <div className="flex items-start gap-2">
-                <Snowflake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-skytext" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-ink">{snowEffectText(state.forecast)}</div>
-                  <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{snowBasisText(state.forecast)}</div>
-                  <div className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                    {Number(snow.new_snow_24h_inches || 0)} in new snow · {Number(snow.base_depth_inches || 0)} in base · {snow.surface_condition} · wind {Number(snow.wind_mph || 0)} mph
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-3 gap-2">
-            <span className="inline-flex items-center gap-1">
-              <ArrowDownToLine className="h-3 w-3" /> {Number(lift.vertical_feet).toLocaleString()} ft vertical
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock3 className="h-3 w-3" /> {lift.ride_time_minutes} min ride
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Gauge className="h-3 w-3" /> {Number(lift.uphill_capacity_per_hour).toLocaleString()} riders/hr
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-            <span data-testid={`provenance-${lift.id}`} className="inline-flex items-center gap-1 font-semibold text-muted">
-              <span className={`h-1.5 w-1.5 rounded-full ${state.data_mode === 'live' ? 'bg-walkontext' : state.data_mode === 'blended' ? 'bg-modtext' : 'bg-skytext'}`} />
-              {provenanceText(state)}
-            </span>
-            <span className="font-medium text-muted">Confidence {confidence}%</span>
-          </div>
-        </div>
       </details>
     </article>
   );

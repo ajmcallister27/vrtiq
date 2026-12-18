@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pickBestOfflineLift, resolveReachableLiftIds } from '../../src/lib/reachable.js';
-import { buildNextLiftCue, buildNoLiftCue, buildNotificationBody, notificationTitle } from '../../src/lib/cues.js';
+import { buildAlertsTestCue, buildNextLiftCue, buildNoLiftCue, buildNotificationBody, notificationTitle } from '../../src/lib/cues.js';
 
 const ZONES = {
   lifts: [
@@ -216,5 +216,32 @@ describe('voice cue and notification phrasing', () => {
     expect(buildNextLiftCue({ fromLiftName: 'Wildside', primary })).toBe("That was Wildside. Take Julie's next, then Dodge Ridge. Your final goal is Dodge Ridge. About 1 minute at the bottom.");
     expect(notificationTitle(primary)).toBe('Final goal: Dodge Ridge');
     expect(buildNotificationBody(primary, { fromLiftName: 'Wildside' })).toBe("From Wildside. Take Julie's next. Your final goal is Dodge Ridge. About 1 min at the bottom.");
+  });
+
+  it('plays the alerts test line when alerts turn on', () => {
+    expect(buildAlertsTestCue()).toBe('This is what alerts will sound like.');
+  });
+
+  it('names the run to take for the next lift in cues and notifications', () => {
+    const primary = {
+      lift_id: 'julie', lift_name: "Julie's", resort_name: 'Summit at Snoqualmie-West', from_resort_name: 'Summit at Snoqualmie-West',
+      predicted_arrival_wait_minutes: 4,
+      runs_to_take: [{ run_id: 'r1', run_name: 'Lower Wildside', to_lift_id: 'julie', to_lift_name: "Julie's", difficulty: 'green', status: 'open' }],
+    };
+    expect(buildNextLiftCue({ fromLiftName: 'Wildside', primary })).toBe("That was Wildside. Take Lower Wildside to Julie's next. About 4 minutes at the bottom.");
+    expect(buildNotificationBody(primary, { fromLiftName: 'Wildside' })).toBe("From Wildside. Take Lower Wildside to Julie's. About 4 min at the bottom.");
+  });
+
+  it('names both runs for a bridge lift and then the final goal', () => {
+    const primary = {
+      lift_id: 'goal', lift_name: 'Dodge Ridge', resort_name: 'Summit at Snoqualmie-West', from_resort_name: 'Summit at Snoqualmie-West',
+      predicted_arrival_wait_minutes: 1, via_lift_id: 'julies', via_lift_name: "Julie's", final_goal: true,
+      runs_to_take: [
+        { run_name: 'Easy Street', to_lift_id: 'julies', to_lift_name: "Julie's", difficulty: 'green', status: 'open' },
+        { run_name: 'Dodge Ridge Run', to_lift_id: 'goal', to_lift_name: 'Dodge Ridge', difficulty: 'blue', status: 'open' },
+      ],
+    };
+    expect(buildNextLiftCue({ fromLiftName: 'Wildside', primary })).toBe("That was Wildside. Take Easy Street to Julie's next, then Dodge Ridge Run to Dodge Ridge. Your final goal is Dodge Ridge. About 1 minute at the bottom.");
+    expect(buildNotificationBody(primary, { fromLiftName: 'Wildside' })).toBe("From Wildside. Take Easy Street to Julie's next, then Dodge Ridge Run to Dodge Ridge. Your final goal is Dodge Ridge. About 1 min at the bottom.");
   });
 });

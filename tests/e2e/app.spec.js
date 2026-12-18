@@ -53,6 +53,8 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   // At a glance is only the big best lift, pinned lifts, the clock, and one
   // large link to Lift times. All the extra controls live on Lift times.
   await expect(page.getByTestId('glance-controls-link')).toBeVisible();
+  await expect(page.getByTestId('glance-alerts-toggle')).toBeVisible();
+  await expect(page.getByTestId('glance-alerts-toggle')).toContainText('Turn alerts on');
   await expect(page.getByTestId('home-resort-select')).toHaveCount(0);
   await expect(page.getByTestId('controls-voice-card')).toHaveCount(0);
   await expect(page.getByTestId('controls-notifications-card')).toHaveCount(0);
@@ -87,45 +89,39 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await header.getByRole('link', { name: 'Lift times' }).click();
   await expect(page).toHaveURL(/\/lifts/);
 
-  // Voice, notification, location, and install controls live on Lift times.
-  await expect(page.getByTestId('lift-controls')).toBeVisible();
-  await expect(page.getByTestId('controls-voice-card')).toContainText('Start voice cues');
-  await expect(page.getByTestId('controls-notifications-card')).toContainText('Turn on notifications');
-  await expect(page.getByTestId('controls-location-card')).toContainText('Turn on location');
-  await expect(page.getByTestId('install-prompt')).toBeVisible();
+  // Lift times is split into Lifts, Resorts, and Settings tabs.
+  await expect(page.getByTestId('lift-tab-lifts')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('lift-tab-resorts')).toBeVisible();
+  await expect(page.getByTestId('lift-tab-settings')).toBeVisible();
+  await expect(page.getByTestId('lift-controls')).toHaveCount(0);
+  await expect(page.getByTestId('install-prompt')).toHaveCount(0);
   await expect(page.getByTestId('app-contact-form')).toHaveCount(0);
 
-  // Both launch mountains load with lift cards, comparison, and snow reports.
+  // Lifts tab: collapsible resort sections with lift cards and inline lift details.
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
   await expect(page.getByTestId('resort-section-snoqualmie-west')).toBeVisible();
-  await expect(page.getByTestId('comparison-banner')).toBeVisible();
-  await expect(page.getByTestId('comparison-alpental')).toBeVisible();
-  await expect(page.getByTestId('comparison-snoqualmie-west')).toBeVisible();
-  await expect(page.getByTestId('avg-wait-alpental')).toContainText('min');
-  await expect(page.getByTestId('open-lifts-alpental')).toContainText('/');
-  await expect(page.getByTestId('new-snow-alpental')).toContainText('in');
-  await expect(page.locator('[data-testid^="best-pick-"]')).toHaveCount(1);
-  await expect(page.getByTestId('resort-chip-alpental')).toBeVisible();
-  await expect(page.getByTestId('resort-chip-snoqualmie-west')).toBeVisible();
+  await expect(page.getByTestId('recommendation-card')).toBeVisible();
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-card-dodge-ridge')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Alpental', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Summit at Snoqualmie-West', exact: true })).toBeVisible();
+  await expect(page.getByTestId('comparison-banner')).toHaveCount(0);
+  await expect(page.getByTestId('snow-summary-alpental')).toHaveCount(0);
 
-  // Snow report and snow effect on each lift prediction.
-  await expect(page.getByTestId('snow-summary-alpental')).toBeVisible();
-  await expect(page.getByTestId('snow-summary-alpental')).toContainText('New snow (24h)');
-  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Base depth');
-  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Surface');
-  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Wind');
-  await expect(page.getByTestId('runs-served-armstrong-express')).toBeVisible();
-  await page.getByTestId('lift-details-armstrong-express').locator('summary').click();
+  // Lift details stay open on the card; only the runs served are folded.
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('Snow effect not measured yet');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('real rider wait reports');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('in new snow');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('in base');
   await expect(page.getByTestId('arrival-estimate-armstrong-express')).toContainText('At the bottom in');
   await expect(page.getByTestId('provenance-armstrong-express')).toContainText(/Live reading|Forecast/);
+  await expect(page.getByTestId('lift-details-armstrong-express')).toHaveCount(0);
+  const runsServed = page.getByTestId('runs-served-armstrong-express');
+  await expect(runsServed).toBeVisible();
+  expect(await runsServed.evaluate((node) => node.open)).toBe(false);
+  await runsServed.locator('summary').click();
+  expect(await runsServed.evaluate((node) => node.open)).toBe(true);
+  await expect(runsServed.locator('[data-testid^="lift-run-"]').first()).toBeVisible();
 
   // Public copy has no developer terms or raw field names.
   const bodyText = await page.locator('body').innerText();
@@ -165,6 +161,40 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await page.getByTestId('glance-controls-link').click();
   await expect(page).toHaveURL(/\/lifts/);
   await expect(page.getByTestId('resort-section-alpental')).toBeVisible();
+
+  // Resorts tab: comparison, favorite resorts, and snow/runs reports inside collapsible resorts.
+  await page.getByTestId('lift-tab-resorts').click();
+  await expect(page.getByTestId('lift-tab-resorts')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('comparison-banner')).toBeVisible();
+  await expect(page.getByTestId('comparison-alpental')).toBeVisible();
+  await expect(page.getByTestId('comparison-snoqualmie-west')).toBeVisible();
+  await expect(page.getByTestId('avg-wait-alpental')).toContainText('min');
+  await expect(page.getByTestId('open-lifts-alpental')).toContainText('/');
+  await expect(page.getByTestId('new-snow-alpental')).toContainText('in');
+  await expect(page.locator('[data-testid^="best-pick-"]')).toHaveCount(1);
+  await expect(page.getByTestId('resort-chip-alpental')).toBeVisible();
+  await expect(page.getByTestId('resort-chip-snoqualmie-west')).toBeVisible();
+  const favoriteAlpental = page.getByTestId('favorite-resort-alpental');
+  await expect(favoriteAlpental).toBeVisible();
+  expect(await favoriteAlpental.evaluate((node) => node.open)).toBe(false);
+  await expect(page.getByTestId('snow-summary-alpental')).not.toBeVisible();
+  await favoriteAlpental.locator('summary').click();
+  expect(await favoriteAlpental.evaluate((node) => node.open)).toBe(true);
+  await expect(page.getByTestId('snow-summary-alpental')).toBeVisible();
+  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Snow report');
+  await expect(page.getByTestId('snow-summary-alpental')).toContainText('New snow (24h)');
+  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Base depth');
+  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Surface');
+  await expect(page.getByTestId('snow-summary-alpental')).toContainText('Wind');
+
+  // Settings tab: voice, notifications, location, and install controls.
+  await page.getByTestId('lift-tab-settings').click();
+  await expect(page).toHaveURL(/tab=settings/);
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
+  await expect(page.getByTestId('controls-voice-card')).toContainText('Start voice cues');
+  await expect(page.getByTestId('controls-notifications-card')).toContainText('Turn on notifications');
+  await expect(page.getByTestId('controls-location-card')).toContainText('Turn on location');
+  await expect(page.getByTestId('install-prompt')).toBeVisible();
 
   // Location settings can be reopened and closed on Lift times.
   await page.getByTestId('controls-enable-location').click();
@@ -226,6 +256,10 @@ test('mobile layout and PWA readiness', async ({ browser }) => {
   await expect(glanceCta).toBeVisible();
   const ctaBox = await glanceCta.boundingBox();
   expect(ctaBox.height).toBeGreaterThanOrEqual(60);
+  const alertsToggle = page.getByTestId('glance-alerts-toggle');
+  await expect(alertsToggle).toBeVisible();
+  const alertsBox = await alertsToggle.boundingBox();
+  expect(alertsBox.height).toBeGreaterThanOrEqual(60);
   const liftFontSize = await page.getByTestId('glance-recommendation-lift').evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
   expect(liftFontSize).toBeGreaterThanOrEqual(40);
   await expect(page.getByTestId('topbar-install-button')).toBeVisible();
@@ -284,6 +318,26 @@ test('at a glance and lift times controls: theme switch, install, notifications,
         writable: true,
       });
     }
+    window.__spoken = [];
+    const mockSynth = {
+      getVoices: () => [],
+      speak: (utterance) => { window.__spoken.push(utterance.text); },
+      cancel: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    class MockUtterance {
+      constructor(text) {
+        this.text = text;
+        this.voice = null;
+        this.lang = '';
+        this.rate = 1;
+        this.pitch = 1;
+        this.volume = 1;
+      }
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: mockSynth, configurable: true, writable: true });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: MockUtterance, configurable: true, writable: true });
     class MockAudio {
       constructor(src) { this.src = src; }
       play() { return Promise.resolve(); }
@@ -297,6 +351,25 @@ test('at a glance and lift times controls: theme switch, install, notifications,
   await expect(page.getByTestId('background-location-prompt')).toContainText('Allow location all the time');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('glance-recommendation')).toBeVisible();
+
+  // One large button turns alerts on and plays the test line, then turns them off.
+  const alertsToggle = page.getByTestId('glance-alerts-toggle');
+  await expect(alertsToggle).toContainText('Turn alerts on');
+  await expect(alertsToggle).toHaveAttribute('aria-pressed', 'false');
+  const alertBox = await alertsToggle.boundingBox();
+  expect(alertBox.height).toBeGreaterThanOrEqual(60);
+  await alertsToggle.click();
+  await expect(alertsToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(alertsToggle).toContainText('Turn alerts off');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_audio_enabled'))).toBe('1');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('1');
+  await expect.poll(() => page.evaluate(() => window.__spoken || [])).toContain('This is what alerts will sound like.');
+  await expect(page.getByTestId('glance-alerts-status')).toContainText('This is what alerts will sound like.');
+  await alertsToggle.click();
+  await expect(alertsToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(alertsToggle).toContainText('Turn alerts on');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_audio_enabled'))).toBe('0');
+  expect(await page.evaluate(() => localStorage.getItem('vrtiq_notifications_enabled'))).toBe('0');
 
   // Light and dark mode switch and persist across reloads.
   expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
@@ -319,9 +392,14 @@ test('at a glance and lift times controls: theme switch, install, notifications,
   await expect(page.getByTestId('install-prompt')).toHaveCount(0);
   await page.getByTestId('glance-controls-link').click();
   await expect(page).toHaveURL(/\/lifts/);
+  await expect(page.getByTestId('lift-tab-lifts')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-controls')).toHaveCount(0);
+  await page.getByTestId('lift-tab-settings').click();
+  await expect(page).toHaveURL(/tab=settings/);
   await expect(page.getByTestId('lift-controls')).toBeVisible();
 
-  // Install prompt appears on Lift times and calls the browser prompt when offered.
+  // Install prompt appears in Settings on Lift times and calls the browser prompt when offered.
   await expect(page.getByTestId('install-prompt')).toBeVisible();
   await page.getByTestId('install-button').click();
   await expect(page.getByTestId('install-help')).toBeVisible();
@@ -935,6 +1013,8 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await page.goto('/lifts');
   await page.getByTestId('onboarding-fallback').click();
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  await page.getByTestId('lift-tab-settings').click();
+  await expect(page.getByTestId('controls-voice-card')).toBeVisible();
   // The selected neural voice starts loading as soon as the app opens.
   await expect(page.getByTestId('controls-voice-status')).toContainText(/Heart neural voice|Loading Heart|Preparing Heart/);
   await expect(page.getByTestId('audio-toggle')).toContainText('Start voice cues');
@@ -994,7 +1074,7 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   await voiceSelect.selectOption('espeak-en');
   await expect(page.getByTestId('voice-quality-hint')).toContainText('Tip:');
   await page.reload();
-  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-select')).toHaveValue('espeak-en');
 
@@ -1003,13 +1083,13 @@ test('voice settings: offline neural voice, device fallback, saved choice, and v
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_provider'))).toBe('kokoro');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('af_heart');
   await page.reload();
-  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-select')).toHaveValue('kokoro:af_heart');
   await page.getByTestId('voice-select').selectOption('kokoro:am_michael');
   expect(await page.evaluate(() => localStorage.getItem('vrtiq_voice_id'))).toBe('am_michael');
   await page.reload();
-  await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
+  await expect(page.getByTestId('lift-controls')).toBeVisible();
   await page.getByTestId('voice-settings-toggle').click();
   await expect(page.getByTestId('voice-select')).toHaveValue('kokoro:am_michael');
   await page.getByTestId('voice-panel-close').click();

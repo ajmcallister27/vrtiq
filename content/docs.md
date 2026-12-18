@@ -35,25 +35,27 @@ At a glance is the simple home screen. It shows:
 - The **best lift now**, with the wait predicted for when you reach the bottom.
 - Your **pinned lifts**, with large waits and current status.
 - The local time and any active offline or battery-saver notice.
+- One large **alerts** button. It turns voice cues and notifications on or off together. When you turn alerts on, it plays one test line: "This is what alerts will sound like."
 - One large button to **Lift times & controls**.
 
 All small controls live on **Lift times**, so At a glance stays readable with gloves on.
 
 ### Lift times and controls
 
-Lift times holds the full board and every control:
+Lift times is split into three tabs so the page stays light:
 
-- **Mountains:** pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list.
-- **Goals:** choose **Balanced**, **Most vert**, **Green runs**, **Blue runs**, **Black diamonds**, **Double black diamonds**, **Terrain park**, or **Shortest lines** to change the best-lift recommendation.
-- **Lift cards:** see status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data.
-- **Pins and alerts:** pin lifts to show them at a glance and set threshold alerts.
-- **Voice cues and notifications:** turn on spoken next-lift cues and local notifications in the control cards.
+- **Lifts:** the best-lift card with goals, pinned-lift alerts, and each favorite resort's lifts. Each resort section opens and closes. Lift cards show status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data. Lift details stay on the card; only the runs a lift serves stay folded under **Runs served**. Pin lifts here to show them at a glance and set threshold alerts.
+- **Resorts:** your favorite resorts. Pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list. Each favorite resort stays folded until you open it, then shows its snow report and its **Runs & trails** panel.
+- **Settings:** voice cues and voice settings in one card, next-lift notifications, location and background timing, and install.
+- **Voice cues and notifications:** turn on spoken next-lift cues and local notifications, which tell you the next lift and the run to take. The Settings tab controls both, and the large button on At a glance turns both on or off.
 - **Location and background timing:** enable location, choose how to time waits, and open phone settings for background access.
 - **Install:** install the app or read manual install steps.
 
 ### Goals and next-lift routing
 
 Recommendations only include lifts that are open and reachable from where you are.
+
+Voice cues, on-screen alerts, and notifications also name the run to take from the lift you just left to the next lift. The app prefers a run served by both lifts, then a run served by the lift you just left. Open runs come first. With a terrain goal (green, blue, black, double black, or terrain park), the app picks a run with that difficulty when one is available, so the alert matches your preference. Other goals prefer easier open runs.
 
 | Goal | What it looks for |
 | --- | --- |
@@ -119,7 +121,7 @@ Each line gets the same live, forecast, snow, staleness, and arrival surge rules
 
 The app shows the resort's own run and lift lists, not a second-hand estimate. The server scraper reads each resort's public trail report page and stores every run it lists: name, open or closed status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and any other fields the resort publishes. It also stores every lift: name, type, status, capacity, icons, comments, and extra fields. **Magic Carpet** is a first-class lift type, so carpets show their own label and work with wait timing, routing, and admin edits.
 
-On **Lift times**, each mountain shows a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run. Each lift card stays compact: it shows the wait, status, queue lines, and the runs that lift serves, with each run's difficulty and **Groomed** or **Not groomed** tag. Snow effect, arrival estimate, lift stats, and data source sit in a folded **Lift details** section.
+On the **Resorts** tab of **Lift times**, each favorite resort opens to show a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run, plus the snow report. On the **Lifts** tab, each resort section opens and closes, and each lift card shows the wait, status, queue lines, snow effect, arrival estimate, lift stats, and data source right on the card. The runs that lift serves stay folded under **Runs served**, with each run's difficulty and **Groomed** or **Not groomed** tag.
 
 For the Summit at Snoqualmie mountains, the scraper reads the public Mountain Report page and uses its trail and lift data for Alpental, Summit West, and Summit Central. The resort report does not list which runs each lift serves, so the app uses the official Summit trail maps for that link. The server refreshes runs and lifts every 15 minutes and keeps the last good report if a refresh fails. New lifts from the website get map zones and starter wait curves. Admins can change the runs page URL and area name in the mountain editor, or sync runs and lifts on demand. Because the data rides on the normal board reply, phones make no extra requests and use no extra battery.
 
