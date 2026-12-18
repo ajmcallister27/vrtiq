@@ -120,7 +120,7 @@ describe('API lockdown, app sessions, and issued API keys', () => {
     expect(list.status).toBe(200);
     expect(list.body.clients).toHaveLength(1);
     expect(list.body.clients[0].key_hash).toBeUndefined();
-    expect(list.body.scopes).toEqual(['read', 'ingest', 'social']);
+    expect(list.body.scopes).toEqual(['read', 'ingest']);
 
     const revoked = await request(app).delete(`/api/v1/admin/api-keys/${created.body.client.id}`).set(auth(superToken));
     expect(revoked.status).toBe(200);

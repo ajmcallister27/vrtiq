@@ -113,7 +113,7 @@ export function requireDataAccess(db, scope = 'read') {
 
     // Signed-in staff can use data routes while working in the admin area.
     if (req.user) {
-      req.apiAccess = { type: 'staff', scopes: ['read', 'ingest', 'social'] };
+      req.apiAccess = { type: 'staff', scopes: ['read', 'ingest'] };
       return next();
     }
 

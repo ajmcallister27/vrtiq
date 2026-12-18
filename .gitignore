@@ -2,10 +2,6 @@
 .env
 .env.*
 !.env.example
-# Social posting tokens and per-run outbox stay local
-.env.social
-.social-outbox/
-
 # Dependencies
 node_modules
 .pnp
@@ -27,7 +23,6 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/e2e*
-data/social-uploads/
 backend/data/
 
 # Logs

@@ -126,33 +126,6 @@ export async function request(path, { method = 'GET', body, query, headers = {},
   }
 }
 
-// Raw video upload with progress for the reel editor. Uses XMLHttpRequest so
-// the admin page can show upload progress for large phone clips.
-export function uploadReelVideo(reelId, file, onProgress) {
-  const token = getToken();
-  const url = buildUrl(`/admin/social/reels/${encodeURIComponent(reelId)}/video`);
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url);
-    xhr.timeout = 10 * 60 * 1000;
-    xhr.setRequestHeader('Authorization', `Bearer ${token || ''}`);
-    xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
-    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'clip.mp4'));
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onerror = () => reject(new ApiError('Upload failed. Check your connection and try again.', 0));
-    xhr.ontimeout = () => reject(new ApiError('The upload took too long. Try a smaller clip or a faster connection.', 0));
-    xhr.onload = () => {
-      let data = null;
-      try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch { data = { error: xhr.responseText }; }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new ApiError(data?.error || `Upload failed (${xhr.status}).`, xhr.status, data));
-    };
-    xhr.send(file);
-  });
-}
-
 export const api = {
   request,
   auth: {
@@ -199,17 +172,6 @@ export const api = {
     createConnection: (payload) => request('/admin/connections', { method: 'POST', body: payload }),
     updateConnection: (id, payload) => request(`/admin/connections/${id}`, { method: 'PUT', body: payload }),
     deleteConnection: (id) => request(`/admin/connections/${id}`, { method: 'DELETE' }),
-    social: {
-      posts: () => request('/admin/social/posts', { timeoutMs: 15000 }),
-      createPost: (payload) => request('/admin/social/posts', { method: 'POST', body: payload }),
-      updatePost: (id, payload) => request(`/admin/social/posts/${id}`, { method: 'PUT', body: payload }),
-      deletePost: (id) => request(`/admin/social/posts/${id}`, { method: 'DELETE' }),
-      publishNow: (id) => request(`/admin/social/posts/${id}/publish-now`, { method: 'POST', body: {} }),
-      retryPost: (id) => request(`/admin/social/posts/${id}/retry`, { method: 'POST', body: {} }),
-      createReel: (payload) => request('/admin/social/reels', { method: 'POST', body: payload, timeoutMs: 20000 }),
-      reel: (id) => request(`/admin/social/reels/${id}`),
-      uploadReelVideo,
-    },
   },
 };
 

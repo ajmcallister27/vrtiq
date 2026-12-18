@@ -1,13 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
-
-const require = createRequire(import.meta.url);
-let ffmpegBin = null;
-try { ffmpegBin = require('../../backend/node_modules/ffmpeg-static'); } catch { /* ffmpeg not installed */ }
 
 // The neural voice preloads on app open. Most tests do not exercise it and
 // should not download 116 MB of voice assets, so they run as a browser with
@@ -620,9 +611,6 @@ test('admin: operator account sees only its assigned mountain', async ({ page })
   await expect(page.getByTestId('admin-nav-contact')).toHaveCount(0);
   await expect(page.getByTestId('admin-nav-accounts')).toHaveCount(0);
   await expect(page.getByTestId('admin-nav-docs')).toHaveCount(0);
-  await expect(page.getByTestId('admin-nav-social')).toHaveCount(0);
-  await page.goto('/admin/social');
-  await expect(page).toHaveURL(/\/admin$/);
   await page.goto('/admin/accounts');
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto('/admin/docs');
@@ -1124,123 +1112,4 @@ test('admin: edit and delete resorts and lifts, including geofences on the map',
   await expect(page.getByTestId('admin-resort-select').locator('option[value="map-edit-peak"]')).toHaveCount(0);
   await expect(page.getByTestId('admin-notice')).toContainText('Deleted Map Edit Peak');
   await expect(page.getByTestId('admin-lifts')).not.toContainText('Map Edit Peak Express');
-});
-
-
-test('admin social: view upcoming posts, edit caption and schedule, and open the reel studio', async ({ page }) => {
-  await page.goto('/admin/social');
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
-  await expect(page).toHaveURL(/\/admin\/social$/);
-  await expect(page.getByTestId('admin-social-page')).toBeVisible();
-  await expect(page.getByTestId('admin-nav-social')).toBeVisible();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
-  await expect(page.getByTestId('social-how-it-works')).toContainText('GitHub Actions checks every 15 minutes');
-
-  // The 14 seeded upcoming posts are listed with edit controls.
-  const list = page.getByTestId('social-post-list');
-  await expect(list.locator('li')).toHaveCount(14);
-  await expect(page.getByTestId('social-published')).toContainText('Nothing published yet');
-
-  // Edit the first upcoming post: caption, time, and platform choice.
-  await list.getByRole('button', { name: 'Edit' }).first().click();
-  await expect(page.locator('[data-testid^="social-edit-form-"]')).toBeVisible();
-  await page.getByTestId('social-edit-caption').fill('E2E admin caption for the first upcoming post.');
-  await page.getByTestId('social-edit-schedule').fill('2027-01-05T09:30');
-  const editForm = page.locator('[data-testid^="social-edit-form-"]');
-  await editForm.getByLabel('Instagram').uncheck();
-  const savePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/social/posts/') && response.request().method() === 'PUT');
-  await page.getByTestId('social-edit-save').click();
-  expect((await savePromise).status()).toBe(200);
-  await expect(page.getByTestId('social-edit-save')).toHaveCount(0);
-  await expect(list).toContainText('E2E admin caption for the first upcoming post.');
-
-  // The change persists after a reload.
-  await page.reload();
-  await expect(page.getByTestId('admin-social-page')).toBeVisible();
-  await expect(list).toContainText('E2E admin caption for the first upcoming post.');
-  // The new January time moved the edited post later in the sorted list.
-  const firstPost = list.locator('li').filter({ hasText: 'E2E admin caption for the first upcoming post.' });
-  await expect(firstPost).toHaveCount(1);
-  await expect(firstPost).toContainText('Facebook');
-  await expect(firstPost).not.toContainText('Facebook + Instagram');
-  await firstPost.getByRole('button', { name: 'Edit' }).click();
-  await expect(page.getByTestId('social-edit-schedule')).toHaveValue('2027-01-05T09:30');
-
-  // The reel studio offers script templates, a teleprompter, style, schedule, and video upload.
-  await page.getByTestId('social-reel-toggle').click();
-  const studio = page.getByTestId('social-reel-studio');
-  await expect(studio).toBeVisible();
-  await expect(page.getByTestId('social-reel-script').locator('option')).not.toHaveCount(0);
-  expect(await page.getByTestId('social-reel-script').locator('option').count()).toBeGreaterThanOrEqual(4);
-  await expect(page.getByTestId('social-reel-teleprompter')).not.toBeEmpty();
-  await expect(page.getByTestId('social-reel-title')).not.toHaveValue('');
-  await expect(page.getByTestId('social-reel-lines')).not.toHaveValue('');
-  await expect(page.getByTestId('social-reel-caption')).not.toHaveValue('');
-  await expect(page.getByTestId('social-reel-style').locator('option')).toHaveCount(3);
-  await expect(page.getByTestId('social-reel-schedule')).not.toHaveValue('');
-  await expect(page.getByTestId('social-reel-file')).toHaveAttribute('accept', /video\/mp4/);
-  await expect(page.getByTestId('social-reel-submit')).toContainText('Upload and edit reel');
-
-  // A different script template fills the teleprompter and edit fields.
-  const secondValue = await page.getByTestId('social-reel-script').locator('option').nth(1).getAttribute('value');
-  await page.getByTestId('social-reel-script').selectOption(secondValue);
-  await expect(page.getByTestId('social-reel-teleprompter')).not.toBeEmpty();
-
-  // Image-post creation shows a caption preview and schedule field.
-  await page.getByTestId('social-new-post-toggle').click();
-  await expect(page.getByTestId('social-new-post-form')).toBeVisible();
-  await expect(page.getByTestId('social-new-post-template').locator('option')).toHaveCount(15);
-  const templateValue = await page.getByTestId('social-new-post-template').locator('option').nth(1).getAttribute('value');
-  await page.getByTestId('social-new-post-template').selectOption(templateValue);
-  await expect(page.getByTestId('social-new-post-caption')).not.toHaveValue('');
-
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
-});
-
-
-test('admin social: upload a scripted video and get a ready reel in the schedule', async ({ page }) => {
-  test.skip(!ffmpegBin || !fs.existsSync(ffmpegBin), 'ffmpeg is not installed');
-  test.setTimeout(120_000);
-  const clip = path.join(os.tmpdir(), `vrtiq-e2e-reel-${Date.now()}.mp4`);
-  execFileSync(ffmpegBin, [
-    '-hide_banner', '-loglevel', 'error', '-y',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=7',
-    '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=7',
-    '-filter_complex', "[1:a]volume=enable='between(t,2.0,2.9)':volume=0[a]",
-    '-map', '0:v', '-map', '[a]', '-shortest',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
-    clip,
-  ], { timeout: 60_000 });
-  try {
-    await page.goto('/admin/social');
-    await expect(page.getByTestId('login-form')).toBeVisible();
-    await signIn(page, 'admin@vrtiq.app', 'vrtiq-demo-2026');
-    await expect(page.getByTestId('admin-social-page')).toBeVisible();
-
-    await page.getByTestId('social-reel-toggle').click();
-    await expect(page.getByTestId('social-reel-form')).toBeVisible();
-    await page.getByTestId('social-reel-title').fill('E2E REEL HOOK');
-    await page.getByTestId('social-reel-lines').fill('First line from the test video.\nSecond line from the test video.');
-    await page.getByTestId('social-reel-caption').fill('E2E reel caption from the studio.');
-    await page.getByTestId('social-reel-file').setInputFiles(clip);
-
-    const createPromise = page.waitForResponse((response) => response.url().endsWith('/api/v1/admin/social/reels') && response.request().method() === 'POST');
-    const uploadPromise = page.waitForResponse((response) => response.url().includes('/video') && response.request().method() === 'PUT');
-    await page.getByTestId('social-reel-submit').click();
-    expect((await createPromise).status()).toBe(201);
-    expect((await uploadPromise).status()).toBe(202);
-
-    // The background worker edits the clip; the page polls until it is ready.
-    await expect(page.getByTestId('social-reel-preview')).toBeVisible({ timeout: 70_000 });
-    await expect(page.getByTestId('social-reel-job')).toContainText('Reel ready');
-    await expect(page.getByTestId('social-reel-job')).toContainText('1080×1920');
-    await expect(page.getByTestId('social-post-list')).toContainText('E2E reel caption from the studio.');
-    await expect(page.getByTestId('social-post-list')).toContainText('Reel');
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(1);
-  } finally {
-    fs.rmSync(clip, { force: true });
-  }
 });

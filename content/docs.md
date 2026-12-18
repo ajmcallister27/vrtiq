@@ -1,7 +1,7 @@
 ---
 title: vrtIQ documentation
 description: Internal guide to the vrtIQ app, wait forecasts, admin tools, and restricted API access for approved clients.
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.
@@ -247,12 +247,6 @@ No. The public app has no sign-up, and riders do not log in.
 ### Does vrtIQ work without location?
 
 Yes. Choose **Browse without location** and the full board works in fallback mode. Location only adds passive wait timing and nearby-lift suggestions.
-
-### How do super admins schedule social posts and edit reels?
-
-Super admins open `/admin/social`. The page lists upcoming Facebook and Instagram posts. You can edit a caption, change the date and time, pick platforms, add an image post, delete a draft, publish now, or retry a failed post.
-
-The Reel studio turns a scripted video into a vertical Reel. Pick a script template, follow the lines on camera, choose a style, and upload the clip. The editor cuts long pauses and dead air, frames the video at 1080×1920, and adds a hook title, captions, a call to action, and the vrtIQ watermark. Clips must be 3 to 90 seconds after cuts. The finished reel joins the schedule and posts automatically at its time. See `marketing/README.md` for the posting setup.
 
 ### Does it work offline?
 

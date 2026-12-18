@@ -6,7 +6,6 @@ import { createApp } from './app.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
 import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { triggerSnowRefresh } from './lib/snow.js';
-import { startReelWorker } from './lib/reelWorker.js';
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -21,9 +20,6 @@ if (process.env.AUTO_SEED !== 'false') {
 }
 
 const app = createApp({ db });
-const reelWorker = process.env.SOCIAL_WORKER_DISABLED === 'true'
-  ? null
-  : startReelWorker(db, app.locals.socialUploadDir ? { uploadDir: app.locals.socialUploadDir } : {});
 const server = app.listen(port, '0.0.0.0', () => {
   console.log(`[vrtiq] server listening on http://localhost:${port} (${process.env.NODE_ENV || 'development'})`);
   console.log('[vrtiq] database:', dbLabel);
@@ -59,7 +55,6 @@ function shutdown(signal) {
   shuttingDown = true;
   clearInterval(cron);
   clearInterval(snowCron);
-  reelWorker?.stop();
   console.log(`[vrtiq] ${signal} received, closing server...`);
   server.close(async () => {
     try { await db.close(); } catch { /* ignore */ }

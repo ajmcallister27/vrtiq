@@ -20,13 +20,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:api": "vitest run tests/api",
-    "test:e2e": "playwright test",
-    "social:images": "node scripts/social-images.mjs",
-    "social:plan": "node scripts/social.mjs --plan",
-    "social:dry": "node scripts/social.mjs --dry-run",
-    "social:post": "node scripts/social.mjs",
-    "social:connect": "node scripts/social-connect.mjs",
-    "social:secrets": "node scripts/social-secrets.mjs"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.2",

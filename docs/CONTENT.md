@@ -54,7 +54,7 @@ The two launch guides focus on Alpental and Summit at Snoqualmie-West only. Thei
 
 After editing the guides, run `npm run build:content` and check both pages at phone width. Keep claims honest: label forecasts as forecasts, never show a closed lift as zero minutes, and state that vrtIQ is independent.
 
-To add a new local guide later, add an entry to `LOCAL_GUIDE_PAGES` and link it from the landing page. Do not add a third mountain until the expansion gates in [`marketing/STRATEGY.md`](../marketing/STRATEGY.md) are met.
+To add a new local guide later, add an entry to `LOCAL_GUIDE_PAGES` and link it from the landing page.
 
 ## Edit the internal docs
 
@@ -114,7 +114,3 @@ Site-wide files:
 2. `buildSitemap` in `scripts/build-content.mjs`.
 3. `buildContentSecurity` / the retired-path list in `backend/server/app.js` if it replaces a retired path.
 4. Footer links in all static pages and in `renderFooter()`.
-
-## Social images and posts
-
-`marketing/config.json` holds the 14 social post templates and their images, and `marketing/reel-scripts.json` holds the reel studio scripts. `npm run build:content` writes `backend/private/social-defaults.json`, which seeds the initial schedule and fills the reel studio menus, so run it after editing those files. Existing scheduled posts are edited on `/admin/social` and are not overwritten by the seed. `npm run social:images` renders `landing/social/*.jpg` at 1080×1350; commit those JPEGs so the publishing workflow does not need a browser. See [`marketing/README.md`](../marketing/README.md).
