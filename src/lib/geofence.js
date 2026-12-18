@@ -158,11 +158,12 @@ function toLocalMeters(origin, point) {
 }
 
 /**
- * Which queue line a point is in for a lift with two lines. The lift axis runs
- * from the chair-load terminal to the top terminal. Facing uphill, a point left
- * of that axis is the left line and a point right of it is the right line.
- * Points within the center deadband return null so a rider on the centerline is
- * never sent to the wrong side.
+ * Which queue line a point is in for a lift with two lines. Left and right are
+ * from the rider's view skiing down toward the bottom of the lift (facing
+ * downhill). The lift axis runs from the top terminal to the chair-load
+ * terminal for that view: a point left of the downhill axis is the left line
+ * and a point right of it is the right line. Points within the center deadband
+ * return null so a rider on the centerline is never sent to the wrong side.
  */
 export function liftQueueSide(point, lift) {
   if (!point || !lift) return null;
@@ -173,10 +174,13 @@ export function liftQueueSide(point, lift) {
   const top = geometryCentroid(lift.top_unload_geofence);
   if (!base || !top) return null;
   const local = toLocalMeters(base, { lng, lat });
-  const axis = toLocalMeters(base, top);
-  const axisLength = Math.hypot(axis.x, axis.y);
+  const uphill = toLocalMeters(base, top);
+  const axisLength = Math.hypot(uphill.x, uphill.y);
   if (!Number.isFinite(axisLength) || axisLength < 1) return null;
-  const lateralMeters = (axis.x * local.y - axis.y * local.x) / axisLength;
+  // Use the downhill direction (top to base) so left and right match the
+  // approaching skier's view.
+  const downhill = { x: -uphill.x, y: -uphill.y };
+  const lateralMeters = (downhill.x * local.y - downhill.y * local.x) / axisLength;
   if (Math.abs(lateralMeters) < QUEUE_SIDE_MIN_LATERAL_METERS) return null;
   return lateralMeters > 0 ? 'left' : 'right';
 }

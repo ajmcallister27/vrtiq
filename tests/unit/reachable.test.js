@@ -138,16 +138,16 @@ describe('offline routing with dual queue lines', () => {
     expect(best.primary).toMatchObject({
       lift_id: 'dual-lift', predicted_arrival_wait_minutes: 2,
       queue_mode: 'dual', queue_side: 'left', queue_side_label: 'Left line', queue_side_wait_minutes: 2,
-      queue_side_view: 'walking_toward_lift', queue_side_hint: 'Left as you walk toward the lift.',
+      queue_side_view: 'skiing_toward_lift', queue_side_hint: 'Left as you ski toward the bottom of the lift.',
     });
     expect(best.primary.queue_lines.sides.left.is_recommended).toBe(true);
     expect(best.primary.queue_lines.sides.right.is_recommended).toBe(false);
-    expect(best.primary.queue_lines.side_view).toBe('walking_toward_lift');
-    expect(best.primary.queue_lines.side_hint).toBe('Left and right are as you walk toward the lift.');
+    expect(best.primary.queue_lines.side_view).toBe('skiing_toward_lift');
+    expect(best.primary.queue_lines.side_hint).toBe('Left and right are as you ski toward the bottom of the lift.');
     expect(best.message).toContain('use the left line');
-    expect(best.message).toContain('left as you walk toward the lift');
-    expect(buildNextLiftCue({ primary: best.primary })).toContain('Use the left line, on your left as you walk toward the lift.');
-    expect(buildNotificationBody(best.primary)).toContain('Use the left line, on your left as you walk toward the lift.');
+    expect(best.message).toContain('left as you ski toward the bottom of the lift');
+    expect(buildNextLiftCue({ primary: best.primary })).toContain('Use the left line, on your left as you ski toward the bottom of the lift.');
+    expect(buildNotificationBody(best.primary)).toContain('Use the left line, on your left as you ski toward the bottom of the lift.');
   });
 
   it('does not name a side when both lines are even offline', () => {

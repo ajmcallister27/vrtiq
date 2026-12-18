@@ -5,8 +5,8 @@ export const QUEUE_SIDE_LABELS = Object.freeze({
   left: 'Left line',
   right: 'Right line',
 });
-export const QUEUE_SIDE_VIEW = 'walking_toward_lift';
-export const QUEUE_SIDE_HINT = 'Left and right are as you walk toward the lift.';
+export const QUEUE_SIDE_VIEW = 'skiing_toward_lift';
+export const QUEUE_SIDE_HINT = 'Left and right are as you ski toward the bottom of the lift.';
 
 export function queueSideLabel(side) {
   return QUEUE_SIDE_LABELS[side] || null;
@@ -16,10 +16,10 @@ export function queueSideName(side) {
   return side === 'left' ? 'left line' : side === 'right' ? 'right line' : '';
 }
 
-/** Short hint for the named side, always from the view walking toward the lift. */
+/** Short hint for the named side, always from the view skiing toward the bottom of the lift. */
 export function queueSideHint(side) {
-  if (side === 'left') return 'Left as you walk toward the lift.';
-  if (side === 'right') return 'Right as you walk toward the lift.';
+  if (side === 'left') return 'Left as you ski toward the bottom of the lift.';
+  if (side === 'right') return 'Right as you ski toward the bottom of the lift.';
   return QUEUE_SIDE_HINT;
 }
 
@@ -28,8 +28,8 @@ export function queueSideCue(side, label = null) {
   const sideName = side === 'left' || side === 'right' ? side : '';
   const lineLabel = String(label || QUEUE_SIDE_LABELS[sideName] || 'line').toLowerCase();
   return sideName
-    ? `Use the ${lineLabel}, on your ${sideName} as you walk toward the lift.`
-    : `Use the ${lineLabel} as you walk toward the lift.`;
+    ? `Use the ${lineLabel}, on your ${sideName} as you ski toward the bottom of the lift.`
+    : `Use the ${lineLabel} as you ski toward the bottom of the lift.`;
 }
 
 function asWait(value) {

@@ -1439,7 +1439,7 @@ function buildOpenApi() {
           operationId: 'recommendRoute',
           security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Recommend a reachable next lift for a goal',
-          description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true. For lifts with two queue lines, each line is routed as a half-capacity candidate; primary.queue_side names the faster line when its effective wait leads by at least one minute, and is null when both lines look even. Left and right are from the rider view walking toward the lift.',
+          description: 'Provide resort_id or from_lift_id. With from_lift_id, only lifts reachable through the connection map are considered. If the best goal lift needs a bridge, primary.via_lift_name names the first lift and primary.final_goal is true. For lifts with two queue lines, each line is routed as a half-capacity candidate; primary.queue_side names the faster line when its effective wait leads by at least one minute, and is null when both lines look even. Left and right are from the skier view going down toward the bottom of the lift.',
           requestBody: {
             required: true,
             content: json({ $ref: '#/components/schemas/RoutingRequest' }),
@@ -1460,7 +1460,7 @@ function buildOpenApi() {
           operationId: 'submitObservationBatch',
           security: [{ AppToken: [] }, { ApiKey: [] }],
           summary: 'Submit anonymous wait observations',
-                      description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary. queue_side may be left or right only for a lift with queue_mode dual; otherwise the item is rejected with queue_side_requires_dual_queue. Left and right are from the rider view walking toward the lift.',
+                      description: 'Accepts 1 to 500 observations. Public submissions must use source passive_geofence and waits from 15 to 7200 seconds. client_observation_id makes retries idempotent. Personal fields and raw location are stripped at the boundary. queue_side may be left or right only for a lift with queue_mode dual; otherwise the item is rejected with queue_side_requires_dual_queue. Left and right are from the skier view going down toward the bottom of the lift.',
           requestBody: {
             required: true,
             content: json({
@@ -1819,8 +1819,8 @@ function buildOpenApi() {
           type: 'object',
           properties: {
             mode: { type: 'string', enum: ['single', 'dual'] },
-            side_view: { type: 'string', enum: ['walking_toward_lift'], description: 'Left and right are from the rider view walking toward the lift.' },
-            side_hint: { type: 'string', example: 'Left and right are as you walk toward the lift.' },
+            side_view: { type: 'string', enum: ['skiing_toward_lift'], description: 'Left and right are from the skier view going down toward the bottom of the lift.' },
+            side_hint: { type: 'string', example: 'Left and right are as you ski toward the bottom of the lift.' },
             sides: {
               type: ['object', 'null'],
               properties: {
@@ -1840,7 +1840,7 @@ function buildOpenApi() {
             name: { type: 'string' },
             lift_type: { type: 'string' },
             status: { type: 'string', enum: ['open', 'closed', 'hold', 'maintenance'] },
-            queue_mode: { type: 'string', enum: ['single', 'dual'], description: 'dual means the lift has a left line and a right line. Left and right are from the rider view walking toward the lift.' },
+            queue_mode: { type: 'string', enum: ['single', 'dual'], description: 'dual means the lift has a left line and a right line. Left and right are from the skier view going down toward the bottom of the lift.' },
             terrain_difficulty: { type: 'array', items: { type: 'string' } },
             vertical_feet: { type: 'number' },
             ride_time_minutes: { type: 'number' },
@@ -1933,10 +1933,10 @@ function buildOpenApi() {
                 displayed_wait_minutes: { type: 'number' },
                 effective_wait_minutes: { type: 'number' },
                 queue_mode: { type: 'string', enum: ['single', 'dual'] },
-                queue_side: { type: ['string', 'null'], enum: ['left', 'right', null], description: 'Recommended line for a dual-line lift when one line is at least one minute faster; null for single-line lifts or an even tie. Left and right are from the rider view walking toward the lift.' },
+                queue_side: { type: ['string', 'null'], enum: ['left', 'right', null], description: 'Recommended line for a dual-line lift when one line is at least one minute faster; null for single-line lifts or an even tie. Left and right are from the skier view going down toward the bottom of the lift.' },
                 queue_side_label: { type: ['string', 'null'] },
                 queue_side_wait_minutes: { type: ['number', 'null'] },
-                queue_side_view: { type: ['string', 'null'], enum: ['walking_toward_lift', null] },
+                queue_side_view: { type: ['string', 'null'], enum: ['skiing_toward_lift', null] },
                 queue_side_hint: { type: ['string', 'null'] },
                 queue_lines: { $ref: '#/components/schemas/QueueLines' },
                 via_lift_id: { type: ['string', 'null'] },

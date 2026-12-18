@@ -208,9 +208,12 @@ describe('3-zone geofence state machine', () => {
   });
 });
 
-describe('left and right queue line detection', () => {
-  const LEFT_QUEUE = { lng: -121.4298, lat: 47.441 };
-  const RIGHT_QUEUE = { lng: -121.4282, lat: 47.441 };
+describe('left and right queue line detection from the downhill view', () => {
+  // The lift runs north from the base. A skier coming down faces south, so the
+  // east side of the lift line is on the skier's left and the west side is on
+  // the skier's right.
+  const LEFT_QUEUE = { lng: -121.4282, lat: 47.441 };
+  const RIGHT_QUEUE = { lng: -121.4298, lat: 47.441 };
   const CENTER_QUEUE = { lng: -121.429, lat: 47.441 };
 
   function makeDualWorld(queueMode = 'dual') {
@@ -224,7 +227,7 @@ describe('left and right queue line detection', () => {
     return { ...world, lift, engine };
   }
 
-  it('classifies points left and right of the lift axis with a center deadband', () => {
+  it('classifies points from the skier view going down toward the lift base with a center deadband', () => {
     const { lift } = makeDualWorld();
     expect(liftQueueSide(LEFT_QUEUE, lift)).toBe('left');
     expect(liftQueueSide(RIGHT_QUEUE, lift)).toBe('right');

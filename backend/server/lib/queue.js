@@ -6,8 +6,8 @@ export const QUEUE_SIDE_LABELS = Object.freeze({
   left: 'Left line',
   right: 'Right line',
 });
-export const QUEUE_SIDE_VIEW = 'walking_toward_lift';
-export const QUEUE_SIDE_HINT = 'Left and right are as you walk toward the lift.';
+export const QUEUE_SIDE_VIEW = 'skiing_toward_lift';
+export const QUEUE_SIDE_HINT = 'Left and right are as you ski toward the bottom of the lift.';
 export const QUEUE_SIDE_MIN_ADVANTAGE_MINUTES = 1;
 
 export function normalizeQueueMode(value, fallback = 'single') {
@@ -26,8 +26,8 @@ export function queueSideLabel(side) {
 
 export function queueSideHint(side) {
   const normalizedSide = normalizeQueueSide(side);
-  if (normalizedSide === 'left') return 'Left as you walk toward the lift.';
-  if (normalizedSide === 'right') return 'Right as you walk toward the lift.';
+  if (normalizedSide === 'left') return 'Left as you ski toward the bottom of the lift.';
+  if (normalizedSide === 'right') return 'Right as you ski toward the bottom of the lift.';
   return null;
 }
 

@@ -13,8 +13,8 @@ function sideSentence(primary) {
   const label = String(primary.queue_side_label || `${primary.queue_side} line`).toLowerCase();
   const side = primary.queue_side === 'left' || primary.queue_side === 'right' ? primary.queue_side : '';
   return side
-    ? ` Use the ${label}, on your ${side} as you walk toward the lift.`
-    : ` Use the ${label} as you walk toward the lift.`;
+    ? ` Use the ${label}, on your ${side} as you ski toward the bottom of the lift.`
+    : ` Use the ${label} as you ski toward the bottom of the lift.`;
 }
 
 export function buildNextLiftCue({ primary, fromLiftName = null, resortName = null } = {}) {

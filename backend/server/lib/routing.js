@@ -578,8 +578,8 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
   if (primary?.queue_side_label) {
     const sideName = String(primary.queue_side || '').toLowerCase();
     const sideHint = sideName === 'left' || sideName === 'right'
-      ? ` (${sideName} as you walk toward the lift)`
-      : ' (as you walk toward the lift)';
+      ? ` (${sideName} as you ski toward the bottom of the lift)`
+      : ' (as you ski toward the bottom of the lift)';
     message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()}${sideHint} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   if (!primary) {

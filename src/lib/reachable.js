@@ -131,7 +131,7 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
   let message = primary ? `Recommended ${primary.lift_name}: ${primary.predicted_arrival_wait_minutes} min projected wait.` : 'No open lifts are available right now.';
   if (primary?.queue_side_label) {
     const sideName = primary.queue_side === 'left' || primary.queue_side === 'right' ? primary.queue_side : '';
-    const sideHint = sideName ? ` (${sideName} as you walk toward the lift)` : ' (as you walk toward the lift)';
+    const sideHint = sideName ? ` (${sideName} as you ski toward the bottom of the lift)` : ' (as you ski toward the bottom of the lift)';
     message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()}${sideHint} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   if (!primary) {

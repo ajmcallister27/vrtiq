@@ -36,7 +36,7 @@ CREATE TABLE resort_runs (
 CREATE INDEX idx_resort_runs_resort ON resort_runs(resort_id, sort_order, name);
 
 -- Point the seeded Summit at Snoqualmie mountains at their public Mountain
--- Report pages. Left and right are from the rider's view walking toward the lift.
+-- Report pages.
 UPDATE resorts SET runs_feed_type = 'reportpal',
   runs_feed_url = 'https://summitatsnoqualmie.com/alpental/mountain-report',
   runs_feed_area = 'Alpental'
