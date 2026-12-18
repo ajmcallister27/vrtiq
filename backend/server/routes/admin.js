@@ -36,6 +36,7 @@ import { assertResortAccess, requireAuth, requireCapability, requireRoles } from
 import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
 import { API_KEY_SCOPES, API_PLANS, createApiClient, listApiClients, revokeApiClient } from '../lib/apiKeys.js';
+import { syncResortRuns } from '../lib/runs.js';
 
 const PRIVATE_DOCS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../private/docs.json');
 
@@ -79,6 +80,10 @@ export function createAdminRouter(db) {
         has_rfid_key: Boolean(row.rfid_api_key_hash),
         status_feed_type: row.status_feed_type,
         status_feed_url: row.status_feed_url,
+        runs_feed_type: row.runs_feed_type || 'manual',
+        runs_feed_url: row.runs_feed_url || null,
+        runs_feed_area: row.runs_feed_area || null,
+        runs_synced_at: row.runs_synced_at || null,
         lift_count: lifts.length,
         open_lift_count: lifts.filter((lift) => lift.status === 'open').length,
         snow: serializeSnow(await getLatestSnow(db, row.id)),
@@ -230,6 +235,29 @@ export function createAdminRouter(db) {
       assertResortAccess(req.user, req.params.id);
       await updateResortRecord(db, req.params.id, req.body || {});
       res.json(await getAdminResortDetail(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Pull the latest open runs from the resort's trail report page.
+  router.post('/resorts/:id/runs/sync', requireCapability('refresh_snow'), async (req, res, next) => {
+    try {
+      const resort = await getResortRow(req.params.id);
+      assertResortAccess(req.user, req.params.id);
+      if ((resort.runs_feed_type || 'manual') === 'manual' || !resort.runs_feed_url) {
+        throw httpError(400, 'No runs source is configured for this resort.');
+      }
+      const result = await syncResortRuns(db, resort, {
+        fetchImpl: req.app.locals.runsFetch || null,
+        allowLocalhost: process.env.NODE_ENV !== 'production',
+        now: new Date(),
+      });
+      if (!result.ok) {
+        return res.status(502).json({ ok: false, error: result.error || 'Could not sync runs from the resort website.' });
+      }
+      const detail = await getAdminResortDetail(db, req.params.id);
+      res.json({ ok: true, resort_id: resort.id, runs: detail.runs });
     } catch (error) {
       next(error);
     }

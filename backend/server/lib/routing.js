@@ -6,11 +6,14 @@ import { getLiftStateRow, recalculateLiftWaitState } from './forecast.js';
 import { resolveNextLiftChoices } from './connections.js';
 import {
   QUEUE_SIDES,
+  QUEUE_SIDE_HINT,
   QUEUE_SIDE_MIN_ADVANTAGE_MINUTES,
+  QUEUE_SIDE_VIEW,
   normalizeQueueMode,
   normalizeQueueSide,
   parseQueueLines,
   queueCandidateKey,
+  queueSideHint,
   queueSideLabel,
 } from './queue.js';
 
@@ -292,7 +295,7 @@ function buildQueueLineSummary(candidate, activeCounts = {}, selectedSide = null
     };
   }
   if (!sides.left || !sides.right) return null;
-  return { mode: 'dual', sides };
+  return { mode: 'dual', side_view: QUEUE_SIDE_VIEW, side_hint: QUEUE_SIDE_HINT, sides };
 }
 
 export async function recommendRoutes(db, { resortId = null, fromLiftId = null, goal = 'balanced', count = 1, now = new Date(), rng = Math.random, persist = true } = {}) {
@@ -555,6 +558,8 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
       queue_side: recommendedSide,
       queue_side_label: recommendedSide ? queueSideLabel(recommendedSide) : null,
       queue_side_wait_minutes: recommendedSide ? p.predicted_arrival_wait_minutes : null,
+      queue_side_view: recommendedSide ? QUEUE_SIDE_VIEW : null,
+      queue_side_hint: recommendedSide ? queueSideHint(recommendedSide) : null,
       ...(queueLines ? { queue_lines: queueLines } : {}),
       via_lift_id: routeBridge?.lift_id || null,
       via_lift_name: routeBridge?.name || null,
@@ -571,7 +576,11 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
 
   let message = `Recommended ${primary?.lift_name || 'no lift'}: ${primary?.predicted_arrival_wait_minutes ?? 0} min projected wait.`;
   if (primary?.queue_side_label) {
-    message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
+    const sideName = String(primary.queue_side || '').toLowerCase();
+    const sideHint = sideName === 'left' || sideName === 'right'
+      ? ` (${sideName} as you walk toward the lift)`
+      : ' (as you walk toward the lift)';
+    message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()}${sideHint} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   if (!primary) {
     if (fromLift) {

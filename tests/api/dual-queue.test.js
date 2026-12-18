@@ -56,6 +56,8 @@ describe('lifts with two queue lines (left and right)', () => {
     expect(armstrong.queue.mode).toBe('dual');
     expect(armstrong.queue.sides.left.label).toBe('Left line');
     expect(armstrong.queue.sides.right.label).toBe('Right line');
+    expect(armstrong.queue.side_view).toBe('walking_toward_lift');
+    expect(armstrong.queue.side_hint).toBe('Left and right are as you walk toward the lift.');
     const chair2 = lifts.find((lift) => lift.id === 'chair-2');
     expect(chair2.queue_mode).toBe('single');
     expect(chair2.queue).toEqual({ mode: 'single', sides: null });
@@ -133,11 +135,15 @@ describe('lifts with two queue lines (left and right)', () => {
     expect(primary.queue_mode).toBe('dual');
     expect(primary.queue_side).toBe('left');
     expect(primary.queue_side_label).toBe('Left line');
+    expect(primary.queue_side_view).toBe('walking_toward_lift');
+    expect(primary.queue_side_hint).toBe('Left as you walk toward the lift.');
     expect(primary.queue_side_wait_minutes).toBe(left.predicted_arrival_wait_minutes);
     expect(primary.queue_lines.mode).toBe('dual');
+    expect(primary.queue_lines.side_hint).toBe('Left and right are as you walk toward the lift.');
     expect(primary.queue_lines.sides.left.predicted_arrival_wait_minutes).toBe(left.predicted_arrival_wait_minutes);
     expect(primary.queue_lines.sides.right.predicted_arrival_wait_minutes).toBe(right.predicted_arrival_wait_minutes);
     expect(preview.body.message).toMatch(/use the left line/i);
+    expect(preview.body.message).toMatch(/left as you walk toward the lift/i);
     expect(preview.body.distribution[0].queue_sides.left.riders).toBe(1);
     expect(preview.body.distribution[0].queue_sides.right.riders).toBe(0);
 

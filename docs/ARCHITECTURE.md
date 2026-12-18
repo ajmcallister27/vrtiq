@@ -68,9 +68,15 @@ Use `startVisibleTimer` for repeating work. It stops the interval while the page
 
 ### Two-line lifts
 
-A lift with `queue_mode = 'dual'` has a left line and a right line. `src/lib/geofence.js` classifies each existing location sample against the lift axis (chair-load centroid to top-unload centroid), with a 1.5 m center deadband, and locks the first clear side for the queue visit. No extra polling or sensors are added. `queue_side` (left or right) rides on the anonymous wait observation. The server rejects a side on a single-line lift and rejects unknown side names.
+A lift with `queue_mode = 'dual'` has a left line and a right line. Left and right are from the rider's view walking toward the lift (facing uphill); the API sends `side_view: 'walking_toward_lift'` and a plain side hint, and the app, voice cues, and notifications repeat it. `src/lib/geofence.js` classifies each existing location sample against the lift axis (chair-load centroid to top-unload centroid), with a 1.5 m center deadband, and locks the first clear side for the queue visit. No extra polling or sensors are added. `queue_side` (left or right) rides on the anonymous wait observation. The server rejects a side on a single-line lift and rejects unknown side names.
 
-`recalculateLiftWaitState` in `backend/server/lib/forecast.js` computes a side state for each line with the normal wait rules and stores them as JSON in `lift_wait_states.queue_sides`. Whole-lift RFID readings are excluded from side waits. `backend/server/lib/routing.js` expands a dual lift into two candidates at half capacity, uses `routing_recommendations.queue_side` for active rider counts, and hides `primary.queue_side` when the effective waits differ by less than one minute. Old rows without a side are split evenly across both lines. Admin lift edits expose the queue mode, and the board returns `queue_mode` plus `queue.sides`.
+`recalculateLiftWaitState` in `backend/server/lib/forecast.js` computes a side state for each line with the normal wait rules and stores them as JSON in `lift_wait_states.queue_sides`. Whole-lift RFID readings are excluded from side waits. `backend/server/lib/routing.js` expands a dual lift into two candidates at half capacity, uses `routing_recommendations.queue_side` for active rider counts, and hides `primary.queue_side` when the effective waits differ by less than one minute. Old rows without a side are split evenly across both lines. Admin lift edits expose the queue mode, and the board returns `queue_mode`, `queue.sides`, and the walking-toward-lift hint.
+
+### Open runs from resort websites
+
+`backend/server/lib/runs.js` scrapes the public trail report for each configured mountain. The Summit at Snoqualmie report page loads its trail data from the site's public ReportPal endpoint; the scraper reads the page, finds the resort code in its metadata, fetches the report, and stores every run in `resort_runs` (migration `012_resort_runs.sql`). Stored fields include name, kind, status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and a JSON `details` object for any other fields the resort publishes. Source URL, area name, last sync time, and last error live on `resorts`.
+
+The server starts a sync on boot and repeats every 15 minutes. Admin edits set the source and area, and `POST /api/v1/admin/resorts/:id/runs/sync` refreshes one mountain on demand. A failed sync keeps the last good runs. `buildBoard` includes the saved `runs` report on each resort, so `src/components/RunReport.jsx` renders it without any new phone requests or timers.
 
 ### Voice
 
@@ -111,10 +117,11 @@ Public docs are not published. `backend/private/docs.json` holds the Markdown, r
 - **Presence:** `recordPresence` validates a random visitor key, hashes it with a daily rotating HMAC, and upserts one row per daily hash. Riding reports may include derived chair motion (`moving` or `stopped`), source, and duration. `liftStatus.js` may turn that into a short automatic hold or closure.
 - **Routing:** `recommendRoutes` scores open lifts by the chosen goal, spreads multiple riders with capacity-weighted assignment, and limits from-lift suggestions to reachable lifts. If the best goal lift is not directly reachable, it finds an open bridge lift and marks the final goal. `preview: true` returns the same recommendation without writing rider counts.
 - **Snow:** `snow.js` refreshes resort snow from Open-Meteo, falls back to the National Weather Service and NRCS SNOTEL, and writes daily history.
+- **Runs scraper:** `runs.js` reads a resort trail report page. For Summit at Snoqualmie it finds the report code in the Mountain Report page, reads the site's public ReportPal trail report, and stores every trail, non-designated trail, terrain park, and pipe with all published fields. The server refreshes all configured mountains on start and every 15 minutes; `POST /api/v1/admin/resorts/:id/runs/sync` runs it on demand. The board returns the saved report, so phones make no extra requests and use no extra battery.
 
 ### Database
 
-`backend/server/lib/db.js` wraps `node:sqlite` locally and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, staff users, and `api_clients` (migration `010_api_access.sql`).
+`backend/server/lib/db.js` wraps `node:sqlite` locally and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, staff users, `api_clients` (migration `010_api_access.sql`), queue lines (migration `011_dual_queue_lines.sql`), and scraped resort runs plus runs source settings (migration `012_resort_runs.sql`).
 
 ## Native shells
 

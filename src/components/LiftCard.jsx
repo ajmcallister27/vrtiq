@@ -4,9 +4,9 @@ import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star, Users } from 'lucide-react';
 import { LiftMotionBadge, LiftStatusPill, TerrainBadges, WaitBadge } from './Badges';
 import { LIFT_TYPE_LABELS, provenanceText, snowBasisText, snowEffectText } from '@/lib/format';
-import { getQueueSideEntries, pickFasterQueueSide } from '@/lib/queue';
+import { getQueueSideEntries, pickFasterQueueSide, QUEUE_SIDE_HINT } from '@/lib/queue';
 
-export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }) {
+export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow, hideRunCount = false }) {
   const state = lift.state || {};
   const open = lift.status === 'open';
   const confidence = Math.round((Number(state.confidence_score) || 0) * 100);
@@ -32,12 +32,14 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
             </div>
           )}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            <span className="inline-flex items-center gap-1">
-              <Users className="h-3.5 w-3.5" />
-              <span data-testid={`runs-count-${lift.id}`}>
-                {lift.active_runs_count} of {lift.total_runs_count} runs open
+            {!hideRunCount && (
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3.5 w-3.5" />
+                <span data-testid={`runs-count-${lift.id}`}>
+                  {lift.active_runs_count} of {lift.total_runs_count} runs open
+                </span>
               </span>
-            </span>
+            )}
             <span>{LIFT_TYPE_LABELS[lift.lift_type] || 'Lift'}</span>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -83,6 +85,9 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
             <span data-testid={`queue-pick-${lift.id}`} className="font-bold text-skytext">
               {fasterSide ? `Use the ${fasterSide.label.toLowerCase()}` : 'Lines look even'}
             </span>
+          </div>
+          <div data-testid={`queue-side-hint-${lift.id}`} className="mt-0.5 text-[11px] font-medium text-muted">
+            {QUEUE_SIDE_HINT}
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {queueSides.map((side) => {

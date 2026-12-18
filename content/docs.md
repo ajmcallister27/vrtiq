@@ -64,7 +64,9 @@ Recommendations only include lifts that are open and reachable from where you ar
 
 From a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain's connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.
 
-Some lifts have two queue lines, one on each side. When a mountain marks a lift with **two lines** in the admin lift editor, vrtIQ times the left line and the right line separately. The recommendation card, pinned cards, voice cues, notifications, and offline picks say **Use the left line** or **Use the right line** when one side is at least one minute faster. When both lines look even, the app says so and does not name a side. Rider recommendations split across both lines using each side's own wait and half the chair's capacity.
+Some lifts have two queue lines, one on each side. When a mountain marks a lift with **two lines** in the admin lift editor, vrtIQ times the left line and the right line separately. **Left and right always mean your left and your right as you walk toward the lift, facing uphill.** If you stand above the lift and look down the hill, the sides switch. The app shows this hint beside every side pick, voice cues say **Use the left line, on your left as you walk toward the lift**, and notifications use the same wording.
+
+When one side is at least one minute faster, the recommendation card, pinned cards, voice cues, notifications, and offline picks name that side. When both lines look even, the app says so and does not name a side. Rider recommendations split across both lines using each side's own wait and half the chair's capacity.
 
 ### Offline mode
 
@@ -103,9 +105,17 @@ Both become anonymous wait observations. Each observation contains only the lift
 
 ### Two-line lifts
 
-A lift has a queue mode: **one line** (the default) or **two lines (left and right)**. Only mountains with a verified two-line layout should turn this on. The side is detected on the phone from the same location samples used for queue timing: facing uphill along the line from the chair-load area to the top unload area, a sample to the left of that axis is the left line and a sample to the right is the right line. Samples within 1.5 meters of the centerline give no side. The phone locks in the first clear side while you are in the queue so a winding corral does not switch the result. This adds no new GPS polling, sensors, or network calls.
+A lift has a queue mode: **one line** (the default) or **two lines (left and right)**. Only mountains with a verified two-line layout should turn this on. Left and right are fixed from the rider's view walking toward the lift, facing uphill. The side is detected on the phone from the same location samples used for queue timing: along the line from the chair-load area to the top unload area, a sample to the left of that axis is the left line and a sample to the right is the right line. Samples within 1.5 meters of the centerline give no side. The phone locks in the first clear side while you are in the queue so a winding corral does not switch the result. This adds no new GPS polling, sensors, or network calls.
 
 Each line gets the same live, forecast, snow, staleness, and arrival surge rules as a whole lift, using only observations from that side. Whole-lift RFID readings do not tell us which line was used, so they are left out of side waits. If a line has no fresh reports, its wait falls back to the forecast. When queue-mode data is missing or both sides are tied, the board shows both lines and the app does not claim one is faster.
+
+### Open runs from the resort website
+
+The app shows the resort's own run list, not a second-hand estimate. The server scraper reads each resort's public trail report page and stores every run it lists: name, open or closed status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and any other fields the resort publishes. On **Lift times**, each mountain shows a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run.
+
+For the Summit at Snoqualmie mountains, the scraper reads the public Mountain Report page and uses its trail data for Alpental, Summit West, and Summit Central. The server refreshes runs every 15 minutes and keeps the last good report if a refresh fails. Admins can change the runs page URL and area name in the mountain editor, or sync runs on demand. Because the data rides on the normal board reply, phones make no extra requests and use no extra battery.
+
+Runs from the resort website are a guide only. Follow all signs, closures, and patrol instructions on the mountain.
 
 ### Forecasts for when you arrive
 

@@ -759,6 +759,7 @@ function AdminHomeContent() {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncingRuns, setSyncingRuns] = useState(false);
   const [updatingLiftId, setUpdatingLiftId] = useState(null);
   const [expandedLiftId, setExpandedLiftId] = useState(null);
   const [liftActivity, setLiftActivity] = useState({});
@@ -983,6 +984,23 @@ function AdminHomeContent() {
     }
   };
 
+  const handleSyncRuns = async () => {
+    if (!selectedResortId) return;
+    setSyncingRuns(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await api.admin.syncRuns(selectedResortId);
+      await load(selectedResortId, { silent: true });
+      const summary = result.runs?.summary;
+      setNotice(summary ? `Runs updated: ${summary.open} of ${summary.total} open.` : 'Runs updated from the resort website.');
+    } catch (syncError) {
+      setError(syncError?.message || 'Could not sync runs from the resort website.');
+    } finally {
+      setSyncingRuns(false);
+    }
+  };
+
   const handleAddResort = async (event) => {
     event.preventDefault();
     setResortFormError(null);
@@ -1048,8 +1066,17 @@ function AdminHomeContent() {
     setResortEditError(null);
     try {
       await api.admin.updateResort(selectedResortId, payload);
+      let syncNote = '';
+      if (payload.runs_feed_type && payload.runs_feed_type !== 'manual' && payload.runs_feed_url) {
+        try {
+          const sync = await api.admin.syncRuns(selectedResortId);
+          syncNote = sync.runs?.summary ? ` Runs updated: ${sync.runs.summary.open} of ${sync.runs.summary.total} open.` : ' Runs updated.';
+        } catch (syncError) {
+          syncNote = ` Runs sync failed: ${syncError?.message || 'use Sync runs now to try again.'}`;
+        }
+      }
       setEditingResort(false);
-      setNotice('Mountain details saved.');
+      setNotice(`Mountain details saved.${syncNote}`);
       await load(selectedResortId, { silent: true });
     } catch (saveError) {
       setResortEditError(saveError?.message || 'Could not save the mountain.');
@@ -1617,16 +1644,30 @@ function AdminHomeContent() {
                 </div>
               </div>
               {canRefreshSnow && (
-                <button
-                  type="button"
-                  data-testid="admin-refresh-snow"
-                  onClick={handleRefreshSnow}
-                  disabled={refreshing}
-                  className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
-                >
-                  <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-                  {refreshing ? 'Refreshing…' : 'Refresh snow data'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {detail?.resort?.runs_feed_type && detail.resort.runs_feed_type !== 'manual' && detail.resort.runs_feed_url && (
+                    <button
+                      type="button"
+                      data-testid="admin-sync-runs"
+                      onClick={handleSyncRuns}
+                      disabled={syncingRuns}
+                      className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+                    >
+                      <RefreshCw className={`h-4 w-4 ${syncingRuns ? 'animate-spin' : ''}`} />
+                      {syncingRuns ? 'Syncing runs…' : 'Sync runs now'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="admin-refresh-snow"
+                    onClick={handleRefreshSnow}
+                    disabled={refreshing}
+                    className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                    {refreshing ? 'Refreshing…' : 'Refresh snow data'}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1648,6 +1689,18 @@ function AdminHomeContent() {
                 <div className="mt-0.5 text-lg font-bold tabular-nums text-ink">{Number(snow.wind_mph || 0)} <span className="text-xs font-semibold text-muted">mph</span></div>
               </div>
             </div>
+
+            {detail?.runs && detail.resort?.runs_feed_type && detail.resort.runs_feed_type !== 'manual' && (
+              <div data-testid="admin-runs-summary" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-canvas/60 px-4 py-2.5 text-xs text-muted">
+                <span>
+                  <span className="font-bold text-ink">Runs:</span>{' '}
+                  {detail.runs.summary?.open ?? 0} of {detail.runs.summary?.total ?? 0} open
+                  {detail.runs.area ? ` · ${detail.runs.area}` : ''}
+                  {detail.runs.synced_at ? ` · synced ${formatRelativeTime(detail.runs.synced_at)}` : ' · not synced yet'}
+                  {detail.runs.error ? ` · ${detail.runs.error}` : ''}
+                </span>
+              </div>
+            )}
 
             <div className="mt-3 rounded-2xl border border-line bg-skyfill/50 px-4 py-3 text-sm text-ink" data-testid="admin-today-outlook">
               {current.avg_wait_minutes !== null && current.avg_wait_minutes !== undefined && Number(current.samples) > 0 ? (

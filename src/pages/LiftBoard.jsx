@@ -24,9 +24,11 @@ import {
   getBackgroundLocationState, isNativeBackgroundSupported, requestBackgroundLocationAccess,
 } from '@/lib/backgroundLocation';
 import { buildNextLiftCue, buildVoiceStartCue } from '@/lib/cues';
+import { queueSideHint, QUEUE_SIDE_HINT } from '@/lib/queue';
 import PrivacyModal from '@/components/PrivacyModal';
 import ComparisonBanner from '@/components/ComparisonBanner';
 import LiftCard from '@/components/LiftCard';
+import RunReport from '@/components/RunReport';
 import VoicePanel from '@/components/VoicePanel';
 import InstallPrompt from '@/components/InstallPrompt';
 
@@ -882,13 +884,23 @@ export default function LiftBoard() {
                         </span>
                       </div>
                       {recommendation.primary.queue_side_label && (
-                        <div data-testid="recommendation-queue-side" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-skyfill px-3 py-1.5 text-sm font-bold text-skytext">
-                          Use the {recommendation.primary.queue_side_label.toLowerCase()}
+                        <div className="mt-2">
+                          <div data-testid="recommendation-queue-side" className="inline-flex items-center gap-1.5 rounded-full bg-skyfill px-3 py-1.5 text-sm font-bold text-skytext">
+                            Use the {recommendation.primary.queue_side_label.toLowerCase()}
+                          </div>
+                          <div data-testid="recommendation-queue-side-hint" className="mt-1 text-xs font-semibold text-muted">
+                            {queueSideHint(recommendation.primary.queue_side) || QUEUE_SIDE_HINT}
+                          </div>
                         </div>
                       )}
                       {!recommendation.primary.queue_side && recommendation.primary.queue_lines?.mode === 'dual' && (
-                        <div data-testid="recommendation-queue-even" className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted">
-                          Both lines look even — pick either
+                        <div className="mt-2">
+                          <div data-testid="recommendation-queue-even" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted">
+                            Both lines look even — pick either
+                          </div>
+                          <div data-testid="recommendation-queue-side-hint" className="mt-1 text-xs font-semibold text-muted">
+                            {QUEUE_SIDE_HINT}
+                          </div>
                         </div>
                       )}
                       {recommendation.primary.via_lift_name && (
@@ -938,6 +950,11 @@ export default function LiftBoard() {
                         {hasOpenLifts && (
                           <span>{summary.open_lifts_count} of {summary.total_lifts_count ?? lifts.length} lifts open</span>
                         )}
+                        {Number(resort.runs?.summary?.total || 0) > 0 && (
+                          <span data-testid={`resort-runs-count-${resort.id}`}>
+                            {resort.runs.summary.open} of {resort.runs.summary.total} run{Number(resort.runs.summary.total) === 1 ? '' : 's'} open
+                          </span>
+                        )}
                         {resort.local_hour !== undefined && resort.local_hour !== null && (
                           <span>{resort.local_hour}:00 local time</span>
                         )}
@@ -946,6 +963,7 @@ export default function LiftBoard() {
                   </div>
 
                   <SnowReport resort={resort} />
+                  <RunReport resort={resort} />
 
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                     {lifts.map((lift) => (
@@ -956,6 +974,7 @@ export default function LiftBoard() {
                         pinned={pinned.includes(lift.id)}
                         onTogglePin={handleTogglePin}
                         snow={resort.snow}
+                        hideRunCount={Number(resort.runs?.summary?.total || 0) > 0}
                       />
                     ))}
                   </div>

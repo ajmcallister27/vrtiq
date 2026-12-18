@@ -28,6 +28,7 @@ export function createApp({
   distDir = null,
   snowFetch = null,
   geocodeFetch = null,
+  runsFetch = null,
   contactFetch = null,
   resendApiKey = process.env.RESEND_API_KEY || '',
   contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
@@ -39,6 +40,7 @@ export function createApp({
   app.locals.jwtSecret = resolveJwtSecret(jwtSecret);
   app.locals.snowFetch = snowFetch;
   app.locals.geocodeFetch = geocodeFetch;
+  app.locals.runsFetch = runsFetch;
   app.locals.contactService = createContactService({
     apiKey: resendApiKey,
     emailTo: contactEmailTo,

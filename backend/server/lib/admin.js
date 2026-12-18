@@ -10,6 +10,7 @@ import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
 import { clamp, getLocalParts, httpError, nowIso, slugify, uuid, normalizeStatus } from './util.js';
 import { listConnections, normalizeLiftIdList, replaceLiftConnections } from './connections.js';
+import { getResortRunsPayload, validateRunsFeedInput } from './runs.js';
 
 export { httpError } from './util.js';
 
@@ -241,11 +242,12 @@ export async function createResortRecord(db, body, { now = new Date(), skipResor
   if (feedMapping !== null && (typeof feedMapping !== 'object' || Array.isArray(feedMapping))) {
     throw httpError(400, 'status_feed_mapping must be a JSON object.');
   }
+  const runsFeed = validateRunsFeedInput(input, null);
   const timestamp = nowIso(now);
   await run(
     db,
-    `INSERT INTO resorts (id, name, region, timezone, pass_tier, base_elevation_ft, summit_elevation_ft, perimeter_polygon, status_feed_url, status_feed_type, status_feed_mapping, rfid_api_key_hash, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+    `INSERT INTO resorts (id, name, region, timezone, pass_tier, base_elevation_ft, summit_elevation_ft, perimeter_polygon, status_feed_url, status_feed_type, status_feed_mapping, runs_feed_type, runs_feed_url, runs_feed_area, rfid_api_key_hash, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     id,
     name,
     String(input.region || '').trim(),
@@ -257,6 +259,9 @@ export async function createResortRecord(db, body, { now = new Date(), skipResor
     input.status_feed_url ? String(input.status_feed_url).trim() : null,
     feedType,
     feedMapping ? JSON.stringify(feedMapping) : null,
+    runsFeed.runs_feed_type,
+    runsFeed.runs_feed_url,
+    runsFeed.runs_feed_area,
     input.is_active === false || input.is_active === 0 ? 0 : 1,
     timestamp,
     timestamp
@@ -300,10 +305,14 @@ export async function updateResortRecord(db, resortId, body, { now = new Date() 
   const rawActive = input.is_active !== undefined ? input.is_active : existing.is_active;
   const isActive = rawActive === true || rawActive === 1 || rawActive === 'true' || rawActive === '1' ? 1 : 0;
   const statusFeedUrl = merged.status_feed_url ? String(merged.status_feed_url).trim() : null;
+  const runsFeed = validateRunsFeedInput(input, existing);
+  const runsConfigChanged = runsFeed.runs_feed_type !== (existing.runs_feed_type || 'manual')
+    || (runsFeed.runs_feed_url || null) !== (existing.runs_feed_url || null)
+    || (runsFeed.runs_feed_area || null) !== (existing.runs_feed_area || null);
 
   await run(
     db,
-    `UPDATE resorts SET name = ?, region = ?, timezone = ?, pass_tier = ?, base_elevation_ft = ?, summit_elevation_ft = ?, perimeter_polygon = ?, status_feed_url = ?, status_feed_type = ?, status_feed_mapping = ?, is_active = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE resorts SET name = ?, region = ?, timezone = ?, pass_tier = ?, base_elevation_ft = ?, summit_elevation_ft = ?, perimeter_polygon = ?, status_feed_url = ?, status_feed_type = ?, status_feed_mapping = ?, runs_feed_type = ?, runs_feed_url = ?, runs_feed_area = ?, is_active = ?, updated_at = ? WHERE id = ?`,
     name,
     String(merged.region || '').trim(),
     timezone,
@@ -314,10 +323,19 @@ export async function updateResortRecord(db, resortId, body, { now = new Date() 
     statusFeedUrl,
     feedType,
     feedMapping ? JSON.stringify(feedMapping) : null,
+    runsFeed.runs_feed_type,
+    runsFeed.runs_feed_url,
+    runsFeed.runs_feed_area,
     isActive,
     nowIso(now),
     resortId
   );
+
+  if (runsConfigChanged) {
+    // Remove runs from the old source so the board never mixes two reports.
+    await run(db, 'DELETE FROM resort_runs WHERE resort_id = ?', resortId);
+    await run(db, 'UPDATE resorts SET runs_synced_at = NULL, runs_sync_error = NULL WHERE id = ?', resortId);
+  }
 
   if (input.snow && typeof input.snow === 'object') {
     const latest = await getLatestSnow(db, resortId);
@@ -614,11 +632,13 @@ export async function getAdminResortDetail(db, resortId) {
   }
   const snow = await getLatestSnow(db, resortId);
   const snowHistory = await all(db, 'SELECT * FROM snow_conditions WHERE resort_id = ? ORDER BY recorded_date DESC, created_at DESC LIMIT 12', resortId);
+  const runs = await getResortRunsPayload(db, resortId, { includeError: true });
   return {
     resort,
     snow: serializeSnow(snow),
     snow_history: snowHistory,
     lifts,
+    runs,
   };
 }
 

@@ -6,6 +6,8 @@ export const QUEUE_SIDE_LABELS = Object.freeze({
   left: 'Left line',
   right: 'Right line',
 });
+export const QUEUE_SIDE_VIEW = 'walking_toward_lift';
+export const QUEUE_SIDE_HINT = 'Left and right are as you walk toward the lift.';
 export const QUEUE_SIDE_MIN_ADVANTAGE_MINUTES = 1;
 
 export function normalizeQueueMode(value, fallback = 'single') {
@@ -20,6 +22,13 @@ export function normalizeQueueSide(value) {
 
 export function queueSideLabel(side) {
   return QUEUE_SIDE_LABELS[normalizeQueueSide(side)] || null;
+}
+
+export function queueSideHint(side) {
+  const normalizedSide = normalizeQueueSide(side);
+  if (normalizedSide === 'left') return 'Left as you walk toward the lift.';
+  if (normalizedSide === 'right') return 'Right as you walk toward the lift.';
+  return null;
 }
 
 export function queueCandidateKey(liftId, side = null) {
@@ -99,7 +108,7 @@ export function serializeQueueLines(lift, stateRow = null) {
   const mode = normalizeQueueMode(lift?.queue_mode);
   if (mode !== 'dual') return { mode: 'single', sides: null };
   const parsed = parseQueueLines(stateRow?.queue_sides);
-  if (parsed) return parsed;
+  if (parsed) return { ...parsed, side_view: QUEUE_SIDE_VIEW, side_hint: QUEUE_SIDE_HINT };
   // Be safe for a newly enabled or legacy state row: show the lift-level
   // forecast on both lines until the next recalculation stores side data.
   if (stateRow) {
@@ -116,6 +125,8 @@ export function serializeQueueLines(lift, stateRow = null) {
     if (fallback) {
       return {
         mode: 'dual',
+        side_view: QUEUE_SIDE_VIEW,
+        side_hint: QUEUE_SIDE_HINT,
         sides: {
           left: fallback,
           right: { ...fallback, side: 'right', label: QUEUE_SIDE_LABELS.right },

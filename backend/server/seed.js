@@ -40,6 +40,7 @@ function buildResortSeed() {
       region: 'Snoqualmie Pass, WA',
       timezone: 'America/Los_Angeles',
       pass_tier: 'independent',
+      runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/alpental/mountain-report', area: 'Alpental' },
       base_elevation_ft: 3140,
       summit_elevation_ft: 5400,
       perimeter_polygon: {
@@ -102,6 +103,7 @@ function buildResortSeed() {
       region: 'Snoqualmie Pass, WA',
       timezone: 'America/Los_Angeles',
       pass_tier: 'mid_tier',
+      runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/mountain-report', area: 'Summit West' },
       base_elevation_ft: 3020,
       summit_elevation_ft: 4020,
       perimeter_polygon: {
@@ -164,6 +166,7 @@ function buildResortSeed() {
       region: 'Snoqualmie Pass, WA',
       timezone: 'America/Los_Angeles',
       pass_tier: 'mid_tier',
+      runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/mountain-report', area: 'Summit Central' },
       base_elevation_ft: 3020,
       summit_elevation_ft: 4000,
       perimeter_polygon: {
@@ -226,8 +229,8 @@ async function seedOneResort(db, spec, now) {
   if (!(await get(db, 'SELECT id FROM resorts WHERE id = ?', spec.id))) {
     await run(
       db,
-      `INSERT INTO resorts (id, name, region, timezone, pass_tier, base_elevation_ft, summit_elevation_ft, perimeter_polygon, status_feed_url, status_feed_type, status_feed_mapping, rfid_api_key_hash, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'manual', NULL, NULL, 1, ?, ?)`,
+      `INSERT INTO resorts (id, name, region, timezone, pass_tier, base_elevation_ft, summit_elevation_ft, perimeter_polygon, status_feed_url, status_feed_type, status_feed_mapping, runs_feed_type, runs_feed_url, runs_feed_area, rfid_api_key_hash, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'manual', NULL, ?, ?, ?, NULL, 1, ?, ?)`,
       spec.id,
       spec.name,
       spec.region,
@@ -236,6 +239,9 @@ async function seedOneResort(db, spec, now) {
       spec.base_elevation_ft,
       spec.summit_elevation_ft,
       JSON.stringify(spec.perimeter_polygon),
+      spec.runs_feed?.type || 'manual',
+      spec.runs_feed?.url || null,
+      spec.runs_feed?.area || null,
       timestamp,
       timestamp
     );

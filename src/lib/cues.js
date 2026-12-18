@@ -11,7 +11,10 @@ function waitLabel(minutes) {
 function sideSentence(primary) {
   if (!primary?.queue_side) return '';
   const label = String(primary.queue_side_label || `${primary.queue_side} line`).toLowerCase();
-  return ` Use the ${label}.`;
+  const side = primary.queue_side === 'left' || primary.queue_side === 'right' ? primary.queue_side : '';
+  return side
+    ? ` Use the ${label}, on your ${side} as you walk toward the lift.`
+    : ` Use the ${label} as you walk toward the lift.`;
 }
 
 export function buildNextLiftCue({ primary, fromLiftName = null, resortName = null } = {}) {

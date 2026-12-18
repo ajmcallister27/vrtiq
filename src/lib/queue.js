@@ -5,6 +5,8 @@ export const QUEUE_SIDE_LABELS = Object.freeze({
   left: 'Left line',
   right: 'Right line',
 });
+export const QUEUE_SIDE_VIEW = 'walking_toward_lift';
+export const QUEUE_SIDE_HINT = 'Left and right are as you walk toward the lift.';
 
 export function queueSideLabel(side) {
   return QUEUE_SIDE_LABELS[side] || null;
@@ -12,6 +14,22 @@ export function queueSideLabel(side) {
 
 export function queueSideName(side) {
   return side === 'left' ? 'left line' : side === 'right' ? 'right line' : '';
+}
+
+/** Short hint for the named side, always from the view walking toward the lift. */
+export function queueSideHint(side) {
+  if (side === 'left') return 'Left as you walk toward the lift.';
+  if (side === 'right') return 'Right as you walk toward the lift.';
+  return QUEUE_SIDE_HINT;
+}
+
+/** Full instruction used in voice cues and notifications. */
+export function queueSideCue(side, label = null) {
+  const sideName = side === 'left' || side === 'right' ? side : '';
+  const lineLabel = String(label || QUEUE_SIDE_LABELS[sideName] || 'line').toLowerCase();
+  return sideName
+    ? `Use the ${lineLabel}, on your ${sideName} as you walk toward the lift.`
+    : `Use the ${lineLabel} as you walk toward the lift.`;
 }
 
 function asWait(value) {
@@ -62,8 +80,12 @@ export function queueChoiceFields(lift) {
     queue_side: faster?.side || null,
     queue_side_label: faster?.label || null,
     queue_side_wait_minutes: faster ? faster.predicted_wait_minutes : null,
+    queue_side_view: faster ? QUEUE_SIDE_VIEW : null,
+    queue_side_hint: faster ? queueSideHint(faster.side) : null,
     queue_lines: {
       mode: 'dual',
+      side_view: QUEUE_SIDE_VIEW,
+      side_hint: QUEUE_SIDE_HINT,
       sides: Object.fromEntries(entries.map((entry) => [entry.side, {
         side: entry.side,
         label: entry.label,

@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
 import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { triggerSnowRefresh } from './lib/snow.js';
+import { RUNS_SYNC_MINUTES, syncAllResortRuns } from './lib/runs.js';
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -35,6 +36,17 @@ triggerSnowRefresh(db, { force: true }).then((results) => {
 const snowCron = setInterval(() => { triggerSnowRefresh(db).catch(() => {}); }, 30 * 60_000);
 snowCron.unref();
 
+// Scrape open runs from resort trail report pages on start and every 15
+// minutes. The work stays on the server, so phones make no extra requests.
+const refreshRuns = () => syncAllResortRuns(db, { now: new Date() }).then((results) => {
+  if (!results || results.length === 0) return;
+  const updated = results.filter((item) => item.ok).length;
+  console.log(`[vrtiq] runs refreshed from resort websites for ${updated}/${results.length} resorts`);
+}).catch(() => {});
+refreshRuns();
+const runsCron = setInterval(() => { refreshRuns(); }, RUNS_SYNC_MINUTES * 60_000);
+runsCron.unref();
+
 // Scheduled cron tick: refresh phone-motion lift status and recalculate every
 // lift so the 15-minute staleness cutoff moves lifts from live -> blended ->
 // predictive forecast even without traffic.
@@ -55,6 +67,7 @@ function shutdown(signal) {
   shuttingDown = true;
   clearInterval(cron);
   clearInterval(snowCron);
+  clearInterval(runsCron);
   console.log(`[vrtiq] ${signal} received, closing server...`);
   server.close(async () => {
     try { await db.close(); } catch { /* ignore */ }

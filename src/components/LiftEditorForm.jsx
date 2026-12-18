@@ -229,7 +229,7 @@ export default function LiftEditorForm({
             <option value="dual">Two lines (left and right)</option>
           </select>
           <span className="mt-1 block text-[11px] font-medium leading-relaxed text-muted">
-            For two lines, vrtIQ times left and right separately and suggests the faster side.
+            Left and right are as you walk toward the lift. For two lines, vrtIQ times each side and suggests the faster one.
           </span>
         </label>
         <label className="text-xs font-bold text-ink">

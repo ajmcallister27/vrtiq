@@ -5,6 +5,7 @@ import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
+import { getResortRunsPayload } from './runs.js';
 
 export function hydrateResortRow(row) {
   if (!row) return null;
@@ -91,10 +92,11 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
   // Fetch lifts, snow, and all wait states for this resort together instead of
   // one wait-state query per lift. This keeps board refreshes fast on a remote
   // database and saves battery and data on the phone.
-  const [lifts, snow, stateRows] = await Promise.all([
+  const [lifts, snow, stateRows, runs] = await Promise.all([
     Promise.resolve(all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).then((rows) => rows.map(hydrateLiftRow)),
     getLatestSnow(db, resort.id),
     all(db, 'SELECT ws.* FROM lift_wait_states ws JOIN lifts l ON l.id = ws.lift_id WHERE l.resort_id = ?', resort.id),
+    getResortRunsPayload(db, resort.id),
   ]);
   const statesByLift = new Map(stateRows.map((row) => [row.lift_id, row]));
   const local = getLocalParts(resort.timezone, now);
@@ -157,6 +159,13 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       new_snow_24h_inches: snow ? Number(snow.new_snow_24h_inches) : 0,
       base_depth_inches: snow ? Number(snow.base_depth_inches) : 0,
       wind_mph: snow ? Number(snow.wind_mph) : 0,
+      open_runs_count: runs?.summary?.open ?? 0,
+      total_runs_count: runs?.summary?.total ?? 0,
+      runs_updated_at: runs?.source_updated_at || runs?.synced_at || null,
+    },
+    runs: runs || {
+      source_type: 'manual', source_name: null, source_url: null, area: null, status: 'not_configured',
+      synced_at: null, source_updated_at: null, summary: { total: 0, open: 0, closed: 0, groomed: 0 }, items: [],
     },
     lifts: liftCards,
   };

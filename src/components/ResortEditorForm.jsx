@@ -28,6 +28,9 @@ export default function ResortEditorForm({
     base_elevation_ft: resort.base_elevation_ft ?? 0,
     summit_elevation_ft: resort.summit_elevation_ft ?? 0,
     is_active: resort.is_active !== false,
+    runs_feed_type: resort.runs_feed_type === 'reportpal' ? 'reportpal' : 'manual',
+    runs_feed_url: resort.runs_feed_url || '',
+    runs_feed_area: resort.runs_feed_area || '',
   }));
   const [perimeter, setPerimeter] = useState(resort.perimeter_polygon);
   const [localError, setLocalError] = useState(null);
@@ -80,6 +83,22 @@ export default function ResortEditorForm({
       setLocalError('Enter a timezone, for example America/Los_Angeles.');
       return;
     }
+    const runsUrl = form.runs_feed_url.trim();
+    const runsArea = form.runs_feed_area.trim();
+    if (form.runs_feed_type !== 'manual') {
+      if (!runsUrl) {
+        setLocalError('Enter the resort runs page URL.');
+        return;
+      }
+      if (!/^https?:\/\//i.test(runsUrl)) {
+        setLocalError('The runs page URL must start with http:// or https://.');
+        return;
+      }
+      if (!runsArea) {
+        setLocalError('Enter the area name on the runs report, for example Alpental.');
+        return;
+      }
+    }
     onSave({
       name,
       region: form.region.trim(),
@@ -89,6 +108,9 @@ export default function ResortEditorForm({
       summit_elevation_ft: summit,
       is_active: form.is_active,
       perimeter_polygon: perimeter,
+      runs_feed_type: form.runs_feed_type,
+      runs_feed_url: runsUrl || null,
+      runs_feed_area: runsArea || null,
     });
   };
 
@@ -207,6 +229,50 @@ export default function ResortEditorForm({
           testId="resort-map"
           legend={[{ label: 'Mountain area', color: '#0284C7' }, { label: 'Lift zones', color: '#F59E0B' }]}
         />
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-line bg-canvas/50 p-3.5" data-testid="admin-resort-runs-settings">
+        <h3 className="font-display text-sm font-bold text-ink">Open runs from the resort website</h3>
+        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+          vrtIQ reads the resort trail report page and stores every run with the status and details the resort publishes. The server checks the page every 15 minutes, so phones make no extra requests.
+        </p>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="text-xs font-bold text-ink">
+            Runs source
+            <select
+              data-testid="admin-resort-edit-runs-type"
+              value={form.runs_feed_type}
+              onChange={(event) => setField('runs_feed_type', event.target.value)}
+              className="field mt-1"
+            >
+              <option value="manual">No automatic runs source</option>
+              <option value="reportpal">Resort trail report page</option>
+            </select>
+          </label>
+          <label className="text-xs font-bold text-ink sm:col-span-2">
+            Runs page URL
+            <input
+              data-testid="admin-resort-edit-runs-url"
+              value={form.runs_feed_url}
+              onChange={(event) => setField('runs_feed_url', event.target.value)}
+              placeholder="https://summitatsnoqualmie.com/alpental/mountain-report"
+              className="field mt-1"
+            />
+          </label>
+          <label className="text-xs font-bold text-ink">
+            Area name on the report
+            <input
+              data-testid="admin-resort-edit-runs-area"
+              value={form.runs_feed_area}
+              onChange={(event) => setField('runs_feed_area', event.target.value)}
+              placeholder="e.g. Alpental or Summit West"
+              className="field mt-1"
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          For Summit at Snoqualmie, use the Mountain Report page. Use the area name from that report, such as Alpental, Summit West, or Summit Central.
+        </p>
       </div>
 
       {shownError && (
