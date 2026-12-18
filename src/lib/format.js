@@ -41,6 +41,17 @@ export const GOAL_LABELS = {
   balanced: 'Best overall',
 };
 
+export const GOAL_DESCRIPTIONS = {
+  most_vert: 'Most vertical per minute of wait + ride',
+  green_runs: 'Green-rated terrain with the best vertical pace',
+  blue_runs: 'Blue-rated terrain with the best vertical pace',
+  black_runs: 'Black-rated terrain with the best vertical pace',
+  double_black_runs: 'Double-black-rated terrain with the best vertical pace',
+  terrain_park: 'Terrain park terrain with the best vertical pace',
+  shortest_lines: 'Open lifts with an under-5-minute projected wait',
+  balanced: 'Best mix of vertical, wait, and uphill capacity',
+};
+
 export const DATA_MODE_LABELS = {
   live: 'Live',
   blended: 'Live + forecast',

@@ -35,7 +35,7 @@ Internal documentation is built from [`content/docs.md`](../content/docs.md) int
 | --- | --- |
 | `main.jsx` | Entry point: preview storage, theme boot, manual service-worker registration |
 | `App.jsx` | Routes, lazy loading, providers, presence heartbeat, preview bridge, error boundary |
-| `pages/Home.jsx` | At a glance: best lift, pinned lifts (open first, closed compact at the bottom), large alerts toggle with test voice line, offline state, large link to Lift times |
+| `pages/Home.jsx` | At a glance: best lift (tap to change mode), pinned lifts (open first, closed compact at the bottom), large alerts toggle with test voice line, offline state, large link to Lift times; keeps saved data visible while refreshing in the background |
 | `pages/LiftBoard.jsx` | Lift times: Lifts, Resorts (favorite resorts), and Settings tabs; sorted lists (open first, closed compact at the bottom); collapsible resorts; goals; route picks; voice/notification controls |
 | `pages/Admin.jsx` | Staff sign-in and split admin pages (mountains, analytics with historical wait graph by lift, contact, accounts + API keys, internal docs) |
 | `lib/preview.js` | In-memory preview storage used by `?preview=1` |

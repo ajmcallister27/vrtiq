@@ -32,13 +32,13 @@ Open the app at [vrtiq.com/app](https://vrtiq.com/app/). It runs in any modern p
 
 At a glance is the simple home screen. It shows:
 
-- The **best lift now**, with the wait predicted for when you reach the bottom.
+- The **best lift now**, with the wait predicted for when you reach the bottom. Tap the card anywhere to open a large mode picker and choose what you want most: best overall, most vertical, a terrain type, or the shortest lines. The current lift stays on screen while the new pick loads.
 - Your **pinned lifts**, open lifts first and closed or on-hold lifts at the bottom in a compact row.
 - The local time and any active offline or battery-saver notice.
 - One large **alerts** button. It turns voice cues and notifications on or off together. When you turn alerts on, it plays one test line: "This is what alerts will sound like."
 - One large button to **Lift times & controls**.
 
-All small controls live on **Lift times**, so At a glance stays readable with gloves on.
+All small controls live on **Lift times**, so At a glance stays readable with gloves on. Background refreshes keep the text on screen and update it in place when data changes. Saved data shows at once when you return to the page.
 
 ### Lift times and controls
 

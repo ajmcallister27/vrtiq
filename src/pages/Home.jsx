@@ -1,17 +1,18 @@
-// At a glance: the best lift now, pinned lifts, one large alerts toggle, offline state, and the Lift times link.
+// At a glance: the best lift now (tap to change mode), pinned lifts, one large alerts toggle, offline state, and the Lift times link.
+// Saved data stays on screen while fresh data loads, so the page never blanks.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BatteryWarning, BellOff, BellRing, Clock3, Loader2, Route, Star, WifiOff } from 'lucide-react';
+import { ArrowRight, BatteryWarning, BellOff, BellRing, Check, ChevronDown, Clock3, Route, Star, WifiOff, X } from 'lucide-react';
 import { api } from '@/api/client';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
 import { cacheBoard, cacheLatestBoard, getCachedBoard, getLatestCachedBoard } from '@/lib/offlineStore';
 import { isOfflineNow, prefersLowData } from '@/lib/deviceState';
 import { startVisibleTimer } from '@/lib/visibleTimer';
-import { getOnboardingMode, getRoutingGoal, setOnboardingMode } from '@/lib/onboarding';
+import { getOnboardingMode, getRoutingGoal, setOnboardingMode, setRoutingGoal } from '@/lib/onboarding';
 import { getPinnedLiftIds } from '@/lib/pins';
-import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
+import { GOAL_DESCRIPTIONS, GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
 import { liftStatusRank, sortLifts } from '@/lib/sortLists';
 import { buildAlertsTestCue, buildNextLiftCue } from '@/lib/cues';
@@ -29,6 +30,27 @@ const RESORT_NAMES = {
   'snoqualmie-central': 'Summit at Snoqualmie-Central',
   'snoqualmie-west': 'Summit at Snoqualmie-West',
 };
+const MODE_GOALS = ['balanced', 'most_vert', 'green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park', 'shortest_lines'];
+
+// Keep the last At a glance data in memory so moving between pages shows the
+// current text at once while fresh data loads in the background.
+let glanceBoardCache = null;
+const glanceRecommendationCache = new Map();
+
+function sameJson(a, b) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+async function readCachedBoard(resortIds) {
+  const cached = await getCachedBoard(resortIds);
+  if (cached?.data) return cached;
+  const latest = await getLatestCachedBoard();
+  if (!latest?.data?.resorts?.some((resort) => resortIds.includes(resort.id))) return null;
+  return {
+    data: { ...latest.data, resorts: latest.data.resorts.filter((resort) => resortIds.includes(resort.id)) },
+    cachedAt: latest.cachedAt,
+  };
+}
 
 function readSelectedResorts() {
   try {
@@ -52,18 +74,6 @@ export default function Home() {
   } = useDeviceConditions();
   const tracking = useTracking();
   const [selectedResorts] = useState(readSelectedResorts);
-  const [board, setBoard] = useState(null);
-  const [cachedAt, setCachedAt] = useState(null);
-  const [recommendation, setRecommendation] = useState(null);
-  const [recommendationLoading, setRecommendationLoading] = useState(true);
-  const [goal, setGoalState] = useState(getRoutingGoal);
-  const [pinned, setPinned] = useState(getPinnedLiftIds);
-  const [now, setNow] = useState(() => new Date());
-  const [onboarding, setOnboardingState] = useState(getOnboardingMode);
-  const [notificationsOn, setNotificationsOn] = useState(() => readNotificationsEnabled());
-  const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
-  const [alertMessage, setAlertMessage] = useState('');
-  const persistedRouteRef = useRef('');
 
   // Follow the resort the rider is actually at. Otherwise show the first
   // mountain on their Lift times board. Mountains are chosen on Lift times.
@@ -76,6 +86,28 @@ export default function Home() {
     () => [...new Set([resortId, ...selectedResorts])],
     [resortId, selectedResorts]
   );
+  const boardKey = boardResortIds.join(',');
+  const [goal, setGoalState] = useState(getRoutingGoal);
+  const [board, setBoard] = useState(() => (glanceBoardCache?.key === boardKey ? glanceBoardCache.data : null));
+  const [cachedAt, setCachedAt] = useState(() => (glanceBoardCache?.key === boardKey ? glanceBoardCache.cachedAt : null));
+  const [recommendation, setRecommendation] = useState(
+    () => glanceRecommendationCache.get(`${resortId}|${goal}`) || null
+  );
+  const [recommendationLoading, setRecommendationLoading] = useState(true);
+  const [pinned, setPinned] = useState(getPinnedLiftIds);
+  const [now, setNow] = useState(() => new Date());
+  const [onboarding, setOnboardingState] = useState(getOnboardingMode);
+  const [notificationsOn, setNotificationsOn] = useState(() => readNotificationsEnabled());
+  const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
+  const [alertMessage, setAlertMessage] = useState('');
+  const [modeOpen, setModeOpen] = useState(false);
+  const persistedRouteRef = useRef('');
+  const boardRef = useRef(board);
+  const boardKeyRef = useRef(boardKey);
+  const recommendationRef = useRef(recommendation);
+  const recommendationKeyRef = useRef(recommendation ? `${resortId}|${goal}` : '');
+  const modeDialogRef = useRef(null);
+  boardKeyRef.current = boardKey;
 
   useEffect(() => {
     const handler = (event) => setGoalState(event.detail || getRoutingGoal());
@@ -113,43 +145,59 @@ export default function Home() {
     };
   }, []);
 
+  const applyBoard = useCallback((data, nextCachedAt = null) => {
+    if (!data) return;
+    glanceBoardCache = { key: boardKeyRef.current, data, cachedAt: nextCachedAt };
+    if (sameJson(boardRef.current, data)) {
+      setCachedAt(nextCachedAt);
+      return;
+    }
+    boardRef.current = data;
+    setBoard(data);
+    setCachedAt(nextCachedAt);
+  }, []);
+
+  const applyRecommendation = useCallback((result, key, { cache = false } = {}) => {
+    if (!result) return;
+    if (cache) glanceRecommendationCache.set(key, result);
+    const sameKey = recommendationKeyRef.current === key;
+    recommendationKeyRef.current = key;
+    if (sameKey && sameJson(recommendationRef.current, result)) return;
+    recommendationRef.current = result;
+    setRecommendation(result);
+  }, []);
+
   const loadBoard = useCallback(async () => {
     if (isOfflineNow()) {
-      const cached = await getCachedBoard(boardResortIds);
-      if (cached) {
-        setBoard(cached.data);
-        setCachedAt(cached.cachedAt);
-        return;
-      }
-      const latest = await getLatestCachedBoard();
-      if (latest?.data?.resorts?.some((resort) => boardResortIds.includes(resort.id))) {
-        setBoard({ ...latest.data, resorts: latest.data.resorts.filter((resort) => boardResortIds.includes(resort.id)) });
-        setCachedAt(latest.cachedAt);
-      } else {
-        setBoard(null);
-        setCachedAt(null);
-      }
+      const cached = await readCachedBoard(boardResortIds);
+      if (cached?.data) applyBoard(cached.data, cached.cachedAt);
       return;
     }
     try {
       const data = await api.board(boardResortIds);
-      setBoard(data);
-      setCachedAt(null);
+      applyBoard(data, null);
       cacheBoard(boardResortIds, data).catch(() => {});
       cacheLatestBoard(data).catch(() => {});
     } catch {
-      const cached = await getCachedBoard(boardResortIds);
-      if (cached) {
-        setBoard(cached.data);
-        setCachedAt(cached.cachedAt);
-      } else {
-        setBoard(null);
-        setCachedAt(null);
-      }
+      // Keep the current text on screen. Use saved data only when nothing is shown yet.
+      if (boardRef.current) return;
+      const cached = await readCachedBoard(boardResortIds);
+      if (cached?.data) applyBoard(cached.data, cached.cachedAt);
     }
-  }, [boardResortIds]);
+  }, [boardResortIds, applyBoard]);
 
   useEffect(() => { loadBoard(); }, [loadBoard, isOffline]);
+
+  // Show saved At a glance data at once on a fresh load, then refresh quietly.
+  useEffect(() => {
+    let cancelled = false;
+    if (boardRef.current) return undefined;
+    readCachedBoard(boardResortIds).then((cached) => {
+      if (cancelled || boardRef.current || !cached?.data) return;
+      applyBoard(cached.data, cached.cachedAt);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [boardResortIds, applyBoard]);
 
   useEffect(() => {
     const delay = (batterySaver || prefersLowData()) ? 60_000 : 30_000;
@@ -163,31 +211,66 @@ export default function Home() {
 
   // Best lift at the current resort. Offline picks come only from the saved
   // board for this resort, so they never point to an unreachable mountain.
+  // Keep the last lift on screen while a new pick loads, then swap the text.
   useEffect(() => {
     let cancelled = false;
-    if (isOfflineNow()) {
+    const routeKey = `${resortId}|${goal}`;
+    const saved = glanceRecommendationCache.get(routeKey);
+    if (saved) {
+      applyRecommendation(saved, routeKey);
+    } else if ((recommendationKeyRef.current !== routeKey || !recommendationRef.current) && boardRef.current) {
+      const fallback = pickBestOfflineLift({ board: boardRef.current, resortId, goal });
+      if (fallback) applyRecommendation(fallback, routeKey);
+    }
+
+    if (isOffline) {
+      if (boardRef.current) {
+        const offline = pickBestOfflineLift({ board: boardRef.current, resortId, goal });
+        if (offline) applyRecommendation(offline, routeKey);
+      }
       setRecommendationLoading(false);
-      setRecommendation(board ? pickBestOfflineLift({ board, resortId, goal }) : null);
       return undefined;
     }
+
     setRecommendationLoading(true);
     // Count this rider once for each resort and goal. Later board refreshes use
     // preview mode so polling does not inflate the active-rider count.
-    const routeKey = `${resortId}|${goal}`;
     const persist = persistedRouteRef.current !== routeKey;
     api.routing.recommend({ resort_id: resortId, goal, count: 1, preview: !persist })
       .then((result) => {
         if (cancelled) return;
         if (persist) persistedRouteRef.current = routeKey;
-        setRecommendation(result);
+        applyRecommendation(result, routeKey, { cache: true });
       })
       .catch(() => {
         if (cancelled) return;
-        setRecommendation(board ? pickBestOfflineLift({ board, resortId, goal }) : null);
+        if (recommendationKeyRef.current === routeKey && recommendationRef.current) return;
+        const fallback = boardRef.current ? pickBestOfflineLift({ board: boardRef.current, resortId, goal }) : null;
+        if (fallback) applyRecommendation(fallback, routeKey);
       })
       .finally(() => { if (!cancelled) setRecommendationLoading(false); });
     return () => { cancelled = true; };
-  }, [resortId, goal, board, isOffline]);
+  }, [resortId, goal, board, isOffline, applyRecommendation]);
+
+  useEffect(() => {
+    if (!modeOpen) return undefined;
+    const previousFocus = typeof document !== 'undefined' ? document.activeElement : null;
+    const selected = modeDialogRef.current?.querySelector('button[aria-pressed="true"]') || modeDialogRef.current?.querySelector('button');
+    selected?.focus?.();
+    const onKeyDown = (event) => { if (event.key === 'Escape') setModeOpen(false); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+    };
+  }, [modeOpen]);
+
+  const handleModeSelect = (nextGoal) => {
+    setModeOpen(false);
+    if (nextGoal === goal) return;
+    setGoalState(nextGoal);
+    setRoutingGoal(nextGoal);
+  };
 
   const handleChooseLocation = (choice) => {
     setOnboardingState(choice);
@@ -276,21 +359,39 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Best lift now: one large answer for a quick look on the hill. */}
-      <section className="mt-5 rounded-[2rem] border border-line bg-surface p-6 shadow-card sm:mt-7 sm:p-10" data-testid="glance-recommendation">
+      {/* Best lift now: one large answer for a quick look on the hill. Tap the
+          whole card to pick a different mode without losing the current lift. */}
+      <section
+        className="mt-5 cursor-pointer rounded-[2rem] border border-line bg-surface p-6 text-left shadow-card transition hover:border-skyborder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-skytext focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:mt-7 sm:p-10"
+        data-testid="glance-recommendation"
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-expanded={modeOpen}
+        aria-label={best
+          ? `Best lift now for ${GOAL_LABELS[goal]}: ${best.lift_name}, about ${Math.round(Number(best.predicted_arrival_wait_minutes) || 0)} minutes at the bottom. Change mode.`
+          : `Best lift now for ${GOAL_LABELS[goal]}. Change mode.`}
+        onClick={() => setModeOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setModeOpen(true);
+          }
+        }}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.18em] text-skytext sm:text-base">
             <Route className="h-5 w-5" />
             Best lift now
           </div>
-          <span className="rounded-full border border-line bg-canvas px-3 py-1.5 text-sm font-semibold text-muted">
+          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-canvas px-3 py-1.5 text-sm font-semibold text-muted">
             {GOAL_LABELS[goal]}
+            <ChevronDown className="h-4 w-4" aria-hidden="true" />
           </span>
         </div>
 
         {recommendationLoading && !recommendation ? (
-          <p className="mt-6 inline-flex items-center gap-3 text-2xl font-semibold text-muted sm:text-3xl">
-            <Loader2 className="h-7 w-7 animate-spin" />
+          <p className="mt-6 text-2xl font-semibold leading-tight text-muted sm:text-4xl" data-testid="glance-recommendation-message">
             Finding the best lift…
           </p>
         ) : best ? (
@@ -360,7 +461,9 @@ export default function Home() {
         </div>
         {pinnedRows.length === 0 ? (
           <div className="rounded-[2rem] border-2 border-dashed border-line bg-surface/60 p-8 text-center text-xl font-semibold leading-snug text-muted sm:p-10 sm:text-2xl">
-            No pinned lifts yet. Star a lift on Lift times to see it here at a glance.
+            {pinned.length > 0 && !board
+              ? 'Loading pinned lifts…'
+              : 'No pinned lifts yet. Star a lift on Lift times to see it here at a glance.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -492,6 +595,62 @@ export default function Home() {
         Lift times &amp; controls
         <ArrowRight className="h-6 w-6 shrink-0" />
       </Link>
+
+      {modeOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/55 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="glance-mode-title"
+          data-testid="glance-mode-dialog"
+          onClick={(event) => { if (event.target === event.currentTarget) setModeOpen(false); }}
+        >
+          <div ref={modeDialogRef} className="max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto rounded-3xl border border-line bg-surface shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+              <div>
+                <h2 id="glance-mode-title" className="font-display text-xl font-bold text-ink sm:text-2xl">Choose your mode</h2>
+                <p className="mt-1 text-sm font-medium text-muted">The best lift updates for this mode.</p>
+              </div>
+              <button
+                type="button"
+                data-testid="glance-mode-close"
+                onClick={() => setModeOpen(false)}
+                aria-label="Close mode picker"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:text-ink"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 sm:p-5">
+              {MODE_GOALS.map((item) => {
+                const selected = goal === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    data-testid={`glance-mode-${item}`}
+                    aria-pressed={selected}
+                    onClick={() => handleModeSelect(item)}
+                    className={`flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
+                      selected
+                        ? 'border-transparent bg-ink text-onink shadow-sm'
+                        : 'border-line bg-canvas/60 text-ink hover:border-skyborder hover:bg-skyfill/40'
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-base font-bold">{GOAL_LABELS[item]}</span>
+                      <span className={`mt-0.5 block text-xs font-medium leading-snug ${selected ? 'text-onink/80' : 'text-muted'}`}>
+                        {GOAL_DESCRIPTIONS[item]}
+                      </span>
+                    </span>
+                    {selected && <Check className="h-5 w-5 shrink-0" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
