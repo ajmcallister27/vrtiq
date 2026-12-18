@@ -109,13 +109,15 @@ A lift has a queue mode: **one line** (the default) or **two lines (left and rig
 
 Each line gets the same live, forecast, snow, staleness, and arrival surge rules as a whole lift, using only observations from that side. Whole-lift RFID readings do not tell us which line was used, so they are left out of side waits. If a line has no fresh reports, its wait falls back to the forecast. When queue-mode data is missing or both sides are tied, the board shows both lines and the app does not claim one is faster.
 
-### Open runs from the resort website
+### Open runs and lifts from the resort website
 
-The app shows the resort's own run list, not a second-hand estimate. The server scraper reads each resort's public trail report page and stores every run it lists: name, open or closed status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and any other fields the resort publishes. On **Lift times**, each mountain shows a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run.
+The app shows the resort's own run and lift lists, not a second-hand estimate. The server scraper reads each resort's public trail report page and stores every run it lists: name, open or closed status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and any other fields the resort publishes. It also stores every lift: name, type, status, capacity, icons, comments, and extra fields. **Magic Carpet** is a first-class lift type, so carpets show their own label and work with wait timing, routing, and admin edits.
 
-For the Summit at Snoqualmie mountains, the scraper reads the public Mountain Report page and uses its trail data for Alpental, Summit West, and Summit Central. The server refreshes runs every 15 minutes and keeps the last good report if a refresh fails. Admins can change the runs page URL and area name in the mountain editor, or sync runs on demand. Because the data rides on the normal board reply, phones make no extra requests and use no extra battery.
+On **Lift times**, each mountain shows a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run. Each lift card stays compact: it shows the wait, status, queue lines, and the runs that lift serves, with each run's difficulty and **Groomed** or **Not groomed** tag. Snow effect, arrival estimate, lift stats, and data source sit in a folded **Lift details** section.
 
-Runs from the resort website are a guide only. Follow all signs, closures, and patrol instructions on the mountain.
+For the Summit at Snoqualmie mountains, the scraper reads the public Mountain Report page and uses its trail and lift data for Alpental, Summit West, and Summit Central. The resort report does not list which runs each lift serves, so the app uses the official Summit trail maps for that link. The server refreshes runs and lifts every 15 minutes and keeps the last good report if a refresh fails. New lifts from the website get map zones and starter wait curves. Admins can change the runs page URL and area name in the mountain editor, or sync runs and lifts on demand. Because the data rides on the normal board reply, phones make no extra requests and use no extra battery.
+
+Runs and lifts from the resort website are a guide only. Follow all signs, closures, and patrol instructions on the mountain.
 
 ### Forecasts for when you arrive
 

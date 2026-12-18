@@ -32,6 +32,7 @@ const LIFT_TYPE_OPTIONS = [
   { value: 'fixed_grip', label: 'Fixed grip' },
   { value: 'gondola', label: 'Gondola' },
   { value: 'surface', label: 'Surface lift' },
+  { value: 'magic_carpet', label: 'Magic Carpet' },
 ];
 
 function liftSnowImpactText(lift) {
@@ -993,7 +994,9 @@ function AdminHomeContent() {
       const result = await api.admin.syncRuns(selectedResortId);
       await load(selectedResortId, { silent: true });
       const summary = result.runs?.summary;
-      setNotice(summary ? `Runs updated: ${summary.open} of ${summary.total} open.` : 'Runs updated from the resort website.');
+      const liftCount = result.report_lifts?.summary?.total;
+      const liftNote = liftCount !== undefined ? ` Lifts: ${liftCount}.` : '';
+      setNotice(summary ? `Runs updated: ${summary.open} of ${summary.total} open.${liftNote}` : `Runs and lifts updated from the resort website.${liftNote}`);
     } catch (syncError) {
       setError(syncError?.message || 'Could not sync runs from the resort website.');
     } finally {
@@ -1654,7 +1657,7 @@ function AdminHomeContent() {
                       className="btn-secondary !min-h-[40px] !px-3.5 !py-2"
                     >
                       <RefreshCw className={`h-4 w-4 ${syncingRuns ? 'animate-spin' : ''}`} />
-                      {syncingRuns ? 'Syncing runs…' : 'Sync runs now'}
+                      {syncingRuns ? 'Syncing runs & lifts…' : 'Sync runs & lifts now'}
                     </button>
                   )}
                   <button
@@ -1695,6 +1698,7 @@ function AdminHomeContent() {
                 <span>
                   <span className="font-bold text-ink">Runs:</span>{' '}
                   {detail.runs.summary?.open ?? 0} of {detail.runs.summary?.total ?? 0} open
+                  {detail.report_lifts?.summary?.total !== undefined ? ` · Lifts: ${detail.report_lifts.summary.total}` : ''}
                   {detail.runs.area ? ` · ${detail.runs.area}` : ''}
                   {detail.runs.synced_at ? ` · synced ${formatRelativeTime(detail.runs.synced_at)}` : ' · not synced yet'}
                   {detail.runs.error ? ` · ${detail.runs.error}` : ''}

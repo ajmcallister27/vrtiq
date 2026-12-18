@@ -10,16 +10,17 @@ import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
 import { clamp, getLocalParts, httpError, nowIso, slugify, uuid, normalizeStatus } from './util.js';
 import { listConnections, normalizeLiftIdList, replaceLiftConnections } from './connections.js';
-import { getResortRunsPayload, validateRunsFeedInput } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed, validateRunsFeedInput } from './runs.js';
+import { DAY_TYPES, generateDefaultCurves, geometryCenter } from './liftDefaults.js';
 
 export { httpError } from './util.js';
+export { DAY_TYPES, generateDefaultCurves, geometryCenter } from './liftDefaults.js';
 
 export const PASS_TIERS = ['independent', 'mid_tier', 'mega_pass'];
-export const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface'];
+export const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface', 'magic_carpet'];
 export const LIFT_STATUSES = ['open', 'closed', 'hold', 'wind_hold'];
 export const TERRAIN_DIFFICULTIES = ['green', 'blue', 'black', 'double_black'];
 export const FEED_TYPES = ['manual', 'json_endpoint', 'html_scraper'];
-export const DAY_TYPES = ['weekday', 'weekend', 'holiday'];
 export const ROLES = ['super_admin', 'resort_operator'];
 export const ACCESS_LEVELS = ['super_admin', 'manager', 'operator', 'viewer'];
 export const RESORT_ACCESS_LEVELS = ['manager', 'operator', 'viewer'];
@@ -118,47 +119,6 @@ function assertLiftZonesInsidePerimeter(lift, perimeter, liftLabel) {
     if (!zone) throw httpError(400, `${liftLabel} is missing ${field}.`);
     assertZoneInsidePerimeter(zone, perimeter, field, liftLabel);
   }
-}
-
-export function geometryCenter(geojson) {
-  const geometry = parseMaybeJson(geojson);
-  if (!geometry) return null;
-  let ring = null;
-  if (geometry.type === 'Polygon') ring = geometry.coordinates?.[0];
-  else if (geometry.type === 'MultiPolygon') ring = geometry.coordinates?.[0]?.[0];
-  else if (geometry.type === 'Feature') return geometryCenter(geometry.geometry);
-  if (!Array.isArray(ring) || ring.length === 0) return null;
-  const isClosed = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
-  const unique = isClosed ? ring.slice(0, -1) : ring;
-  const sum = unique.reduce((acc, position) => [acc[0] + Number(position[0]), acc[1] + Number(position[1])], [0, 0]);
-  return [sum[0] / unique.length, sum[1] / unique.length];
-}
-
-const HOUR_PROFILE = {
-  0: 0.05, 1: 0.04, 2: 0.04, 3: 0.04, 4: 0.04, 5: 0.05, 6: 0.08, 7: 0.14,
-  8: 0.3, 9: 0.56, 10: 0.76, 11: 0.92, 12: 1.0, 13: 0.96, 14: 0.84,
-  15: 0.64, 16: 0.44, 17: 0.28, 18: 0.16, 19: 0.11, 20: 0.08, 21: 0.07, 22: 0.06, 23: 0.05,
-};
-const DAY_TYPE_PROFILE = { weekday: 1.0, weekend: 1.24, holiday: 1.44 };
-
-export function generateDefaultCurves(lift, { peakWait = null } = {}) {
-  const capacity = Math.max(100, Number(lift.uphill_capacity_per_hour) || 1200);
-  const vertical = Math.max(0, Number(lift.vertical_feet) || 0);
-  const computedPeak = clamp(3 + 12000 / capacity + vertical / 1500, 4, 20);
-  const peak = peakWait !== null ? Number(peakWait) : computedPeak;
-  const curves = [];
-  for (const dayType of DAY_TYPES) {
-    for (let hour = 0; hour < 24; hour += 1) {
-      const baseline = Math.max(1, Math.round(peak * HOUR_PROFILE[hour] * DAY_TYPE_PROFILE[dayType]));
-      curves.push({
-        day_type: dayType,
-        hour_local: hour,
-        baseline_wait_minutes: baseline,
-        powder_day_multiplier: 1,
-      });
-    }
-  }
-  return curves;
 }
 
 function defaultSnowRecord(resortId, snowInput, now) {
@@ -332,8 +292,9 @@ export async function updateResortRecord(db, resortId, body, { now = new Date() 
   );
 
   if (runsConfigChanged) {
-    // Remove runs from the old source so the board never mixes two reports.
+    // Remove runs and lift report rows from the old source so the board never mixes two reports.
     await run(db, 'DELETE FROM resort_runs WHERE resort_id = ?', resortId);
+    await run(db, 'DELETE FROM resort_lifts WHERE resort_id = ?', resortId);
     await run(db, 'UPDATE resorts SET runs_synced_at = NULL, runs_sync_error = NULL WHERE id = ?', resortId);
   }
 
@@ -633,12 +594,22 @@ export async function getAdminResortDetail(db, resortId) {
   const snow = await getLatestSnow(db, resortId);
   const snowHistory = await all(db, 'SELECT * FROM snow_conditions WHERE resort_id = ? ORDER BY recorded_date DESC, created_at DESC LIMIT 12', resortId);
   const runs = await getResortRunsPayload(db, resortId, { includeError: true });
+  const reportLifts = await getResortLiftsPayload(db, resortId);
+  const reportByLiftId = new Map((reportLifts?.items || []).filter((item) => item.lift_id).map((item) => [item.lift_id, item]));
+  for (const lift of lifts) {
+    const reportLift = reportByLiftId.get(lift.id) || null;
+    lift.report_lift = reportLift;
+    lift.runs_served = reportLift
+      ? (runs.items || []).filter((run) => (run.served_lift_keys || []).includes(reportLift.lift_key)).map(serializeRunServed)
+      : [];
+  }
   return {
     resort,
     snow: serializeSnow(snow),
     snow_history: snowHistory,
     lifts,
     runs,
+    report_lifts: reportLifts,
   };
 }
 

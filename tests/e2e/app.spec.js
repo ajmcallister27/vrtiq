@@ -118,6 +118,8 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Base depth');
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Surface');
   await expect(page.getByTestId('snow-summary-alpental')).toContainText('Wind');
+  await expect(page.getByTestId('runs-served-armstrong-express')).toBeVisible();
+  await page.getByTestId('lift-details-armstrong-express').locator('summary').click();
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('Snow effect not measured yet');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('real rider wait reports');
   await expect(page.getByTestId('snow-effect-armstrong-express')).toContainText('in new snow');

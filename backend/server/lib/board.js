@@ -5,7 +5,7 @@ import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
-import { getResortRunsPayload } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed } from './runs.js';
 
 export function hydrateResortRow(row) {
   if (!row) return null;
@@ -92,13 +92,16 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
   // Fetch lifts, snow, and all wait states for this resort together instead of
   // one wait-state query per lift. This keeps board refreshes fast on a remote
   // database and saves battery and data on the phone.
-  const [lifts, snow, stateRows, runs] = await Promise.all([
+  const [lifts, snow, stateRows, runs, reportLifts] = await Promise.all([
     Promise.resolve(all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).then((rows) => rows.map(hydrateLiftRow)),
     getLatestSnow(db, resort.id),
     all(db, 'SELECT ws.* FROM lift_wait_states ws JOIN lifts l ON l.id = ws.lift_id WHERE l.resort_id = ?', resort.id),
     getResortRunsPayload(db, resort.id),
+    getResortLiftsPayload(db, resort.id),
   ]);
   const statesByLift = new Map(stateRows.map((row) => [row.lift_id, row]));
+  const reportByLiftId = new Map((reportLifts?.items || []).filter((item) => item.lift_id).map((item) => [item.lift_id, item]));
+  const runItems = Array.isArray(runs?.items) ? runs.items : [];
   const local = getLocalParts(resort.timezone, now);
 
   const liftCards = [];
@@ -108,6 +111,12 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       await recalculateLiftWaitState(db, lift.id, { now });
       stateRow = await get(db, 'SELECT * FROM lift_wait_states WHERE lift_id = ?', lift.id);
     }
+    const reportLift = reportByLiftId.get(lift.id) || null;
+    const liftKey = reportLift?.lift_key || null;
+    const servedRuns = liftKey ? runItems.filter((run) => (run.served_lift_keys || []).includes(liftKey)) : [];
+    const terrainOrder = ['green', 'blue', 'black', 'double_black'];
+    const terrainSet = new Set(servedRuns.map((run) => run.difficulty).filter((value) => terrainOrder.includes(value)));
+    const terrain = terrainOrder.filter((value) => terrainSet.has(value));
     liftCards.push({
       id: lift.id,
       resort_id: lift.resort_id,
@@ -117,14 +126,25 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       queue_mode: normalizeQueueMode(lift.queue_mode),
       queue: serializeQueueLines(lift, stateRow),
       ...serializeLiftOperating(lift),
-      active_runs_count: lift.active_runs_count,
-      total_runs_count: lift.total_runs_count,
-      terrain_difficulty: lift.terrain_difficulty,
+      active_runs_count: servedRuns.length > 0 ? servedRuns.filter((run) => run.status === 'open').length : lift.active_runs_count,
+      total_runs_count: servedRuns.length > 0 ? servedRuns.length : lift.total_runs_count,
+      terrain_difficulty: terrain.length > 0 ? terrain : lift.terrain_difficulty,
       snowboard_friendly: lift.snowboard_friendly,
       traverse_warning: lift.traverse_warning,
       vertical_feet: lift.vertical_feet,
       ride_time_minutes: lift.ride_time_minutes,
       uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
+      runs_served: servedRuns.map(serializeRunServed),
+      report_lift: reportLift ? {
+        lift_key: reportLift.lift_key,
+        name: reportLift.name,
+        lift_type: reportLift.lift_type,
+        status: reportLift.status,
+        capacity: reportLift.capacity,
+        lift_icon: reportLift.lift_icon,
+        features: reportLift.features,
+        comment: reportLift.comment,
+      } : null,
       state: serializeWaitState(stateRow),
     });
   }

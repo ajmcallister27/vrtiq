@@ -240,7 +240,7 @@ export function createAdminRouter(db) {
     }
   });
 
-  // Pull the latest open runs from the resort's trail report page.
+  // Pull the latest runs and lifts from the resort's trail report page.
   router.post('/resorts/:id/runs/sync', requireCapability('refresh_snow'), async (req, res, next) => {
     try {
       const resort = await getResortRow(req.params.id);
@@ -257,7 +257,7 @@ export function createAdminRouter(db) {
         return res.status(502).json({ ok: false, error: result.error || 'Could not sync runs from the resort website.' });
       }
       const detail = await getAdminResortDetail(db, req.params.id);
-      res.json({ ok: true, resort_id: resort.id, runs: detail.runs });
+      res.json({ ok: true, resort_id: resort.id, runs: detail.runs, report_lifts: detail.report_lifts, created_lifts: result.created_lifts || 0 });
     } catch (error) {
       next(error);
     }

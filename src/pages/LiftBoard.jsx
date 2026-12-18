@@ -974,7 +974,6 @@ export default function LiftBoard() {
                         pinned={pinned.includes(lift.id)}
                         onTogglePin={handleTogglePin}
                         snow={resort.snow}
-                        hideRunCount={Number(resort.runs?.summary?.total || 0) > 0}
                       />
                     ))}
                   </div>

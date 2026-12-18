@@ -6,6 +6,7 @@ export const LIFT_TYPE_LABELS = {
   fixed_grip: 'Fixed grip',
   gondola: 'Gondola',
   surface: 'Surface lift',
+  magic_carpet: 'Magic Carpet',
 };
 
 export const STATUS_LABELS = {

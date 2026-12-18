@@ -16,6 +16,7 @@ function makePayload({ version = 1 } = {}) {
         comment: 'Steep chute', featureIcons: ['groomed', 'lighting'], statusIcon: 'open',
       },
       { name: 'Gala', status: 'Closed', difficulty: 'intermediate', difficultyIcon: 'intermediate', groomed: false, nightStatus: 'Closed' },
+      { name: 'St. Bernard', status: 'Open', difficulty: 'novice', difficultyIcon: 'novice', groomed: false, nightStatus: 'Closed' },
     ]
     : [
       { name: 'Adrenaline', status: 'Closed', difficulty: 'expert', difficultyIcon: 'expert', groomed: false, nightStatus: 'Closed' },
@@ -29,6 +30,14 @@ function makePayload({ version = 1 } = {}) {
         area: [
           {
             name: 'Alpental',
+            lifts: {
+              lift: [
+                { name: 'Alpental Magic', status: 'Open', type: 'Magic Carpet', capacity: 0, liftIcon: 'magic-carpet', featureIcons: [], comment: 'Beginner carpet' },
+                { name: 'Armstrong Express', status: 'Open', type: 'Detachable Chairlift', capacity: 4, liftIcon: 'chairlift', featureIcons: ['highspeed'] },
+                { name: 'Edelweiss Chair', status: 'Closed', type: 'Chairlift', capacity: 3, liftIcon: 'chairlift', featureIcons: [] },
+                { name: 'Sessel Chair', status: 'Open', type: 'Chairlift', capacity: 3, liftIcon: 'chairlift', featureIcons: [] },
+              ],
+            },
             trails: { trail: trails },
             nonDesignatedTrails: {
               trail: [{ name: 'Powder Bowl', status: 'Closed', difficulty: null, difficultyIcon: null, groomed: null }],
@@ -44,7 +53,11 @@ function makePayload({ version = 1 } = {}) {
             },
             gates: { gate: [{ name: 'Brownie Bowl Gate', status: 'Closed', difficulty: 'Gate' }] },
           },
-          { name: 'Summit West', trails: { trail: [{ name: 'Big Bill', status: 'Closed', difficulty: 'advanced' }] } },
+          {
+            name: 'Summit West',
+            lifts: { lift: [{ name: 'Dodge Ridge Chair', status: 'Closed', type: 'Chairlift', capacity: 2 }] },
+            trails: { trail: [{ name: 'Big Bill', status: 'Closed', difficulty: 'advanced' }] },
+          },
         ],
       },
     },
@@ -142,7 +155,7 @@ describe('open runs from the resort website', () => {
       area: 'Alpental',
       status: 'ok',
       source_updated_at: '2026-12-18T07:45:00Z',
-      summary: { total: 5, open: 3, closed: 2, groomed: 1 },
+      summary: { total: 6, open: 4, closed: 2, groomed: 1 },
       error: null,
     });
     expect(synced.body.runs.synced_at).toBeTruthy();
@@ -159,7 +172,22 @@ describe('open runs from the resort website', () => {
       details: { jibsOpen: 'Yes', jumpsOpen: 'No', snowFeaturesOpen: true, size: 'Large' },
     });
     expect(synced.body.runs.items.some((run) => run.name === 'Brownie Bowl Gate')).toBe(false);
-    expect(await all(db, 'SELECT id, run_key FROM resort_runs WHERE resort_id = ?', 'alpental')).toHaveLength(5);
+    expect(synced.body.runs.items.find((run) => run.name === 'Adrenaline').served_lift_keys).toEqual(['edelweiss-chair']);
+    expect(synced.body.runs.items.find((run) => run.name === 'Gala').served_lift_keys).toEqual(['sessel-chair']);
+    expect(synced.body.runs.items.find((run) => run.name === 'St. Bernard').served_lift_keys).toEqual(['alpental-magic', 'st-bernard-chair']);
+    expect(await all(db, 'SELECT id, run_key FROM resort_runs WHERE resort_id = ?', 'alpental')).toHaveLength(6);
+
+    expect(synced.body.report_lifts.summary).toEqual({ total: 4, open: 3, closed: 1, magic_carpets: 1 });
+    expect(synced.body.created_lifts).toBe(1);
+    const magic = synced.body.report_lifts.items.find((lift) => lift.name === 'Alpental Magic');
+    expect(magic).toMatchObject({
+      lift_key: 'alpental-magic', lift_id: 'alpental-magic', lift_type: 'magic_carpet',
+      status: 'open', capacity: 0, lift_icon: 'magic-carpet', comment: 'Beginner carpet',
+    });
+    expect(await all(db, 'SELECT id, lift_type FROM lifts WHERE resort_id = ? ORDER BY id', 'alpental')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'alpental-magic', lift_type: 'magic_carpet' }),
+    ]));
+    expect(await all(db, 'SELECT id FROM resort_lifts WHERE resort_id = ?', 'alpental')).toHaveLength(4);
 
     const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'alpental' });
     expect(board.status).toBe(200);
@@ -168,9 +196,15 @@ describe('open runs from the resort website', () => {
     expect(resort.runs.source_url).toBe(PAGE_URL);
     expect(resort.runs.status).toBe('ok');
     expect(resort.runs.error).toBeUndefined();
-    expect(resort.runs.summary).toEqual({ total: 5, open: 3, closed: 2, groomed: 1 });
-    expect(resort.summary.open_runs_count).toBe(3);
-    expect(resort.summary.total_runs_count).toBe(5);
+    expect(resort.runs.summary).toEqual({ total: 6, open: 4, closed: 2, groomed: 1 });
+    expect(resort.summary.open_runs_count).toBe(4);
+    expect(resort.summary.total_runs_count).toBe(6);
+    expect(resort.summary.total_lifts_count).toBe(6);
+    const magicLift = resort.lifts.find((lift) => lift.id === 'alpental-magic');
+    expect(magicLift).toMatchObject({ name: 'Alpental Magic', lift_type: 'magic_carpet', status: 'open' });
+    expect(magicLift.runs_served.map((run) => run.name)).toEqual(['St. Bernard']);
+    expect(resort.lifts.find((lift) => lift.id === 'chair-2').runs_served.map((run) => run.name)).toEqual(expect.arrayContaining(['Adrenaline', 'Powder Bowl']));
+    expect(resort.lifts.find((lift) => lift.id === 'sessel').runs_served.map((run) => run.name)).toEqual(['Gala']);
     expect(resort.summary.runs_updated_at).toBe('2026-12-18T07:45:00Z');
     expect(resort.runs.items.find((run) => run.name === 'Halfpipe')).toMatchObject({
       kind: 'pipe', status: 'open', difficulty: 'terrain_park',
@@ -195,6 +229,10 @@ describe('open runs from the resort website', () => {
       status: 'open', difficulty: 'black', difficulty_label: 'Advanced',
     });
     expect(synced.body.runs.items.some((run) => run.name === 'Gala')).toBe(false);
+    expect(synced.body.created_lifts).toBe(0);
+    expect(synced.body.runs.items.find((run) => run.name === 'Adrenaline').served_lift_keys).toEqual(['edelweiss-chair']);
+    expect(synced.body.runs.items.find((run) => run.name === 'Nash Chute').served_lift_keys).toEqual([]);
+    expect(await all(db, 'SELECT id FROM lifts WHERE id = ?', 'alpental-magic')).toHaveLength(1);
   });
 
   it('keeps the last good runs when a sync fails and marks the report stale', async () => {
@@ -224,6 +262,7 @@ describe('open runs from the resort website', () => {
       summary: { total: 0, open: 0, closed: 0, groomed: 0 }, items: [],
     });
     expect(await all(db, 'SELECT id FROM resort_runs WHERE resort_id = ?', 'alpental')).toHaveLength(0);
+    expect(await all(db, 'SELECT id FROM resort_lifts WHERE resort_id = ?', 'alpental')).toHaveLength(0);
 
     const sync = await request(app).post('/api/v1/admin/resorts/alpental/runs/sync').set(auth(adminToken));
     expect(sync.status).toBe(400);

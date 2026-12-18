@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { ExternalLink, Mountain } from 'lucide-react';
-import { formatRelativeTime, terrainBadgeClass, terrainSymbol } from '@/lib/format';
+import { formatRelativeTime } from '@/lib/format';
+import { humanizeRunValue as humanize, runDifficultyBadge as difficultyBadge, runStatusClass as statusClass } from '@/lib/runs';
 
 const KIND_LABELS = {
   non_designated_trail: 'Non-designated trail',
@@ -16,14 +17,6 @@ const EXTRA_LABELS = {
   size: 'Park size',
 };
 const IGNORED_DETAILS = new Set(['source_difficulty', 'statusIcon', 'difficultyIcon', 'area', 'id', 'laneCount']);
-
-function humanize(value) {
-  return String(value || '')
-    .replace(/[_-]+/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
-}
 
 function tagValue(value) {
   if (value === true) return 'Yes';
@@ -58,30 +51,6 @@ function runTags(run) {
     add(`${EXTRA_LABELS[key] || humanize(key)}: ${text}`);
   }
   return tags;
-}
-
-function difficultyBadge(run) {
-  if (['green', 'blue', 'black', 'double_black'].includes(run.difficulty)) {
-    return {
-      symbol: terrainSymbol(run.difficulty),
-      className: terrainBadgeClass(run.difficulty),
-      label: run.difficulty_label || humanize(run.difficulty),
-    };
-  }
-  if (run.difficulty === 'terrain_park' || run.difficulty === 'gate') {
-    return {
-      symbol: '✦',
-      className: 'border-line bg-modfill text-modtext',
-      label: run.difficulty_label || humanize(run.difficulty),
-    };
-  }
-  return { symbol: '•', className: 'border border-line bg-canvas text-muted', label: run.difficulty_label || 'Unrated' };
-}
-
-function statusClass(status) {
-  if (status === 'open') return 'bg-walkon text-walkontext';
-  if (status === 'closed') return 'bg-surface text-muted ring-1 ring-inset ring-line';
-  return 'bg-modfill text-modtext';
 }
 
 export default function RunReport({ resort }) {

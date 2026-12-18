@@ -7,7 +7,7 @@ import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from './LiftCon
 import { LIFT_TYPE_LABELS, STATUS_LABELS, TERRAIN_LABELS } from '@/lib/format';
 import { hasMinimumVertices } from '@/lib/mapGeometry';
 
-const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface'];
+const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface', 'magic_carpet'];
 const STATUSES = ['open', 'hold', 'wind_hold', 'closed'];
 const TERRAIN = ['green', 'blue', 'black', 'double_black'];
 const ZONE_TABS = [

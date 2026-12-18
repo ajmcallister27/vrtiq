@@ -5,14 +5,15 @@ import {
   LIFT_TYPES,
   createLiftRecord,
   createResortRecord,
-  geometryCenter,
   getAdminResortDetail,
   httpError,
   saveLiftCurves,
 } from './admin.js';
-import { geometryContainsGeometry } from './geo.js';
+import { AUTO_LIFT_DEFAULTS, buildAutoLiftGeofences, inferLiftType } from './liftDefaults.js';
 import { refreshResortSnow } from './snow.js';
 import { clamp, normalizeStatus, nowIso } from './util.js';
+
+export { AUTO_LIFT_DEFAULTS, buildAutoLiftGeofences, inferLiftType } from './liftDefaults.js';
 
 export const GEOCODING_API_BASE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const DEFAULT_PERIMETER_RADIUS_KM = 1.1;
@@ -26,44 +27,6 @@ export async function waitForResortSetupTasks() {
   while (pendingSetupTasks.size > 0) {
     await Promise.allSettled([...pendingSetupTasks]);
   }
-}
-
-// Heavy automation defaults for a new lift. Only a name is required.
-export const AUTO_LIFT_DEFAULTS = Object.freeze({
-  high_speed_quad: { capacity: 2400, rideMinutes: 6, verticalFeet: 1400, runs: 4 },
-  six_pack: { capacity: 3000, rideMinutes: 6, verticalFeet: 1500, runs: 4 },
-  fixed_grip: { capacity: 1200, rideMinutes: 8, verticalFeet: 1000, runs: 3 },
-  gondola: { capacity: 2800, rideMinutes: 8, verticalFeet: 1600, runs: 2 },
-  surface: { capacity: 700, rideMinutes: 2.5, verticalFeet: 300, runs: 2 },
-});
-
-export function inferLiftType(name) {
-  const text = String(name || '').toLowerCase();
-  if (/gondola|tram|aerial/.test(text)) return 'gondola';
-  if (/\bsix\b|6[- ]?pack|hex/.test(text)) return 'six_pack';
-  if (/express|quad|high[- ]?speed/.test(text)) return 'high_speed_quad';
-  if (/surface|tow|platter|t[- ]?bar|magic carpet|beginner|pony/.test(text)) return 'surface';
-  return 'fixed_grip';
-}
-
-function boxAround(lng, lat, halfLng, halfLat) {
-  const west = Number((lng - halfLng).toFixed(6));
-  const east = Number((lng + halfLng).toFixed(6));
-  const south = Number((lat - halfLat).toFixed(6));
-  const north = Number((lat + halfLat).toFixed(6));
-  return {
-    type: 'Polygon',
-    coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
-  };
-}
-
-function ringOf(geometry) {
-  const parsed = typeof geometry === 'string' ? parseJsonColumn(geometry, null) : geometry;
-  if (!parsed) return null;
-  const shape = parsed.type === 'Feature' ? parsed.geometry : parsed;
-  if (shape?.type === 'Polygon') return shape.coordinates?.[0] || null;
-  if (shape?.type === 'MultiPolygon') return shape.coordinates?.[0]?.[0] || null;
-  return null;
 }
 
 /** Draw a mountain area around a point so an admin never has to type polygons. */
@@ -83,49 +46,6 @@ export function buildAutoPerimeter(latitude, longitude, { radiusKm = DEFAULT_PER
   }
   points.push([...points[0]]);
   return { type: 'Polygon', coordinates: [points] };
-}
-
-/**
- * Place three lift zones inside any resort perimeter. The zones shrink and
- * shift until all three are inside the perimeter.
- */
-export function buildAutoLiftGeofences(perimeter, { index = 0, name = 'Lift' } = {}) {
-  const ring = ringOf(perimeter);
-  const center = geometryCenter(typeof perimeter === 'string' ? parseJsonColumn(perimeter, null) : perimeter);
-  if (!ring || ring.length < 3 || !center) {
-    throw httpError(400, `Could not place map zones for lift '${name}'.`);
-  }
-  const lngs = ring.map((point) => Number(point[0]));
-  const lats = ring.map((point) => Number(point[1]));
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const width = maxLng - minLng;
-  const height = maxLat - minLat;
-  const baseHalfLng = Math.max(0.0001, width * 0.05);
-  const baseHalfLat = Math.max(0.00008, height * 0.04);
-  const shifts = [0, 0.16, -0.16, 0.3, -0.3, 0.42, -0.42];
-  const shrinkFactors = [1, 0.75, 0.55, 0.4, 0.28, 0.2, 0.12];
-  for (const shrink of shrinkFactors) {
-    for (let step = 0; step < shifts.length; step += 1) {
-      const slot = index + step;
-      const lateral = shifts[slot % shifts.length] * width * 0.55;
-      const vertical = (slot % 2 === 0 ? -0.1 : 0.1) * height;
-      const cx = center[0] + lateral;
-      const cy = center[1] + vertical;
-      const halfLng = Math.max(0.00004, baseHalfLng * shrink);
-      const halfLat = Math.max(0.00003, baseHalfLat * shrink);
-      const zones = {
-        queue_entry_geofence: boxAround(cx, cy - halfLat * 2.2, halfLng, halfLat),
-        chair_load_geofence: boxAround(cx, cy, halfLng, halfLat),
-        top_unload_geofence: boxAround(cx, cy + halfLat * 3.4, halfLng, halfLat),
-      };
-      const allInside = Object.values(zones).every((zone) => geometryContainsGeometry(perimeter, zone));
-      if (allInside) return zones;
-    }
-  }
-  throw httpError(400, `Could not place map zones for lift '${name}' inside the resort area.`);
 }
 
 function parseCoordinateInput(body) {
@@ -201,9 +121,10 @@ export async function autoCreateLift(db, resortId, body = {}, { now = new Date()
   const liftType = body.lift_type && LIFT_TYPES.includes(body.lift_type) ? body.lift_type : inferLiftType(name);
   const defaults = liftDefaultsFor(liftType);
   const resortVertical = Math.max(0, (Number(resortRow.summit_elevation_ft) || 0) - (Number(resortRow.base_elevation_ft) || 0));
+  const useResortVertical = liftType !== 'magic_carpet' && liftType !== 'surface';
   const verticalFeet = body.vertical_feet !== undefined && body.vertical_feet !== ''
     ? Math.round(Number(body.vertical_feet))
-    : clamp(resortVertical > 0 ? resortVertical : defaults.verticalFeet, 100, 2600);
+    : clamp(useResortVertical && resortVertical > 0 ? resortVertical : defaults.verticalFeet, 100, 2600);
   const rideDefault = clamp((defaults.rideMinutes * verticalFeet) / defaults.verticalFeet, 1.5, 20);
   const rideTime = body.ride_time_minutes !== undefined && body.ride_time_minutes !== ''
     ? Number(body.ride_time_minutes)

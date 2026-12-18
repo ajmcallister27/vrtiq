@@ -232,9 +232,9 @@ export default function ResortEditorForm({
       </div>
 
       <div className="mt-4 rounded-2xl border border-line bg-canvas/50 p-3.5" data-testid="admin-resort-runs-settings">
-        <h3 className="font-display text-sm font-bold text-ink">Open runs from the resort website</h3>
+        <h3 className="font-display text-sm font-bold text-ink">Runs and lifts from the resort website</h3>
         <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
-          vrtIQ reads the resort trail report page and stores every run with the status and details the resort publishes. The server checks the page every 15 minutes, so phones make no extra requests.
+          vrtIQ reads the resort trail report page and stores every run and lift with the status and details the resort publishes. New lifts get map zones and starter wait curves. The server checks the page every 15 minutes, so phones make no extra requests.
         </p>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="text-xs font-bold text-ink">

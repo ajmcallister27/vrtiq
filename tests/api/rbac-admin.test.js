@@ -509,7 +509,7 @@ describe('admin access, snow insights, resort lifecycle, and lift status', () =>
     }
     const carpet = await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: 'Magic Carpet' });
     expect(carpet.status).toBe(201);
-    expect(carpet.body).toMatchObject({ lift_type: 'surface', status: 'closed', active_runs_count: 0, uphill_capacity_per_hour: 700 });
+    expect(carpet.body).toMatchObject({ lift_type: 'magic_carpet', status: 'closed', active_runs_count: 0, uphill_capacity_per_hour: 700 });
     expect(carpet.body.curves).toHaveLength(72);
     expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(superToken)).send({ name: '' })).status).toBe(400);
     expect((await request(app).post('/api/v1/admin/resorts/crystal-ridge/lifts/quick-add').set(auth(operatorToken)).send({ name: 'No Access' })).status).toBe(403);
