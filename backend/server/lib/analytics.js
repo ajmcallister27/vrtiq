@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { all, get, run } from './db.js';
 import { clamp, getLocalParts, nowIso, uuid } from './util.js';
 import { MOTION_SOURCES, MOTION_STATES, serializeLiftOperating, updateLiftOperatingState } from './liftStatus.js';
+import { MAX_RIDE_SECONDS, MIN_RIDE_SECONDS } from './liftRideTimes.js';
 
 export const PRESENCE_STATES = Object.freeze(['browsing', 'in_resort', 'in_queue', 'riding', 'skiing']);
 export const PRESENCE_MODES = Object.freeze(['location', 'fallback', 'browser']);
@@ -139,7 +140,22 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
 
   const visitorHash = hashVisitorKey(visitorKey, { secret, activityDate });
   const timestamp = nowIso(nowDate);
-  const existing = await get(db, 'SELECT first_seen_at, lift_id FROM app_presence WHERE visitor_hash = ?', visitorHash);
+  const existing = await get(db, 'SELECT first_seen_at, lift_id, resort_id, state, loaded_at FROM app_presence WHERE visitor_hash = ?', visitorHash);
+  // A ride ends when a rider who was on a chair reports skiing after unload.
+  // Store only the duration, lift, and timestamps; no visitor key or hash.
+  let recordedRide = null;
+  if (existing?.state === 'riding' && existing.lift_id && existing.resort_id && existing.loaded_at && state === 'skiing') {
+    const loadedMs = new Date(existing.loaded_at).getTime();
+    const rideSeconds = Math.round((nowDate.getTime() - loadedMs) / 1000);
+    if (Number.isFinite(loadedMs) && rideSeconds >= MIN_RIDE_SECONDS && rideSeconds <= MAX_RIDE_SECONDS) {
+      recordedRide = {
+        liftId: existing.lift_id,
+        resortId: existing.resort_id,
+        loadedAt: existing.loaded_at,
+        rideSeconds,
+      };
+    }
+  }
   // Motion comes only from a phone on the chair. Raw sensor values stay on the
   // phone; only the moving/stopped result is stored.
   const hasMotion = state === 'riding' && MOTION_STATES.includes(rawMotionState);
@@ -183,6 +199,22 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
     storedMotionSeconds
   );
 
+  if (recordedRide) {
+    await run(
+      db,
+      `INSERT INTO lift_ride_observations
+        (id, lift_id, resort_id, ride_seconds, loaded_at_utc, recorded_at_utc, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      uuid(),
+      recordedRide.liftId,
+      recordedRide.resortId,
+      recordedRide.rideSeconds,
+      recordedRide.loadedAt,
+      timestamp,
+      timestamp
+    );
+  }
+
   let liftOperating = null;
   const changedResortIds = new Set();
   const liftsToRefresh = new Set();
@@ -207,6 +239,7 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
     motion_source: storedMotionSource,
     motion_seconds: storedMotionSeconds,
     activity_date: activityDate,
+    recorded_ride_seconds: recordedRide?.rideSeconds ?? null,
     lift_status: liftOperating,
     changed_resort_ids: [...changedResortIds],
   };

@@ -24,7 +24,7 @@ describe('libSQL/Turso database driver', () => {
     const db = await openDatabase({ url: `file:${tempDbPath()}`, runMigrations: true });
     expect(db.dialect).toBe('libsql');
     const migrations = await all(db, 'SELECT filename FROM schema_migrations ORDER BY filename');
-    expect(migrations.map((row) => row.filename)).toEqual(['001_init.sql', '002_client_observation_id.sql', '003_snow_api.sql', '004_admin_analytics.sql', '005_lift_motion.sql', '006_open_lift_predictions.sql', '007_snow_measured.sql', '008_contact_messages.sql', '009_admin_access_connections.sql', '010_api_access.sql', '011_dual_queue_lines.sql', '012_resort_runs.sql', '013_queue_side_downhill_view.sql', '014_resort_lifts_and_magic_carpet.sql']);
+    expect(migrations.map((row) => row.filename)).toEqual(['001_init.sql', '002_client_observation_id.sql', '003_snow_api.sql', '004_admin_analytics.sql', '005_lift_motion.sql', '006_open_lift_predictions.sql', '007_snow_measured.sql', '008_contact_messages.sql', '009_admin_access_connections.sql', '010_api_access.sql', '011_dual_queue_lines.sql', '012_resort_runs.sql', '013_queue_side_downhill_view.sql', '014_resort_lifts_and_magic_carpet.sql', '015_lift_facts_and_ride_times.sql']);
     expect(await migrate(db)).toEqual([]);
 
     await run(db, 'INSERT INTO resorts (id, name, region, timezone, perimeter_polygon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', 'libsql-test', 'LibSQL Test', 'Test Region', 'UTC', '{}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');

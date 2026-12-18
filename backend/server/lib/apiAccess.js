@@ -15,8 +15,16 @@ export const APP_SESSION_HEADER = 'x-vrtiq-app-token';
 
 const FIRST_PARTY_ORIGIN = /^(?:https:\/\/(?:[a-z0-9-]+\.)?vrtiq\.com|https:\/\/vrtiq\.onrender\.com|(?:capacitor|ionic):\/\/localhost|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/i;
 
-export function isFirstPartyOrigin(origin) {
-  return Boolean(origin) && FIRST_PARTY_ORIGIN.test(String(origin));
+export function isFirstPartyOrigin(origin, requestHost = '') {
+  if (!origin) return false;
+  if (FIRST_PARTY_ORIGIN.test(String(origin))) return true;
+  try {
+    const originHost = new URL(String(origin)).host;
+    const host = String(requestHost).split(',')[0].trim();
+    return Boolean(originHost && host && originHost === host);
+  } catch {
+    return false;
+  }
 }
 
 export function issueAppToken(secret, ttlSeconds = APP_TOKEN_TTL_SECONDS) {
@@ -61,10 +69,20 @@ export function resetRateLimitsForTests() {
   buckets.clear();
 }
 
+function extraAllowedAppOrigins() {
+  return new Set(
+    String(process.env.APP_SESSION_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+}
+
 export function appSessionHandler() {
   return (req, res) => {
     const origin = String(req.headers.origin || '').trim();
-    if (!isFirstPartyOrigin(origin)) {
+    const requestHost = String(req.get('x-forwarded-host') || req.get('host') || '');
+    if (!isFirstPartyOrigin(origin, requestHost) && !extraAllowedAppOrigins().has(origin)) {
       return res.status(403).json({
         error: 'App sessions are issued only to first-party vrtIQ clients.',
         code: 'first_party_only',

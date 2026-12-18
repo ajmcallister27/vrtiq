@@ -5,6 +5,7 @@ import { hashPassword } from './lib/auth.js';
 import { generateDefaultCurves } from './lib/admin.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
 import { recomputeAllOperatingStates } from './lib/liftStatus.js';
+import { getLiftFacts } from './lib/liftFacts.js';
 import { getLocalParts, nowIso, uuid } from './lib/util.js';
 
 export const SEED_ACCOUNTS = {
@@ -61,38 +62,37 @@ function buildResortSeed() {
         {
           id: 'armstrong-express', name: 'Armstrong Express', lift_type: 'high_speed_quad', status: 'open',
           active_runs_count: 5, total_runs_count: 7, terrain_difficulty: ['green', 'blue', 'black'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1650, ride_time_minutes: 7.0,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1260, ride_time_minutes: 4.7,
           uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['sessel', 'chair-2'],
           baseLng: -121.426, baseLat: 47.4417, topLng: -121.424, topLat: 47.4522, peakWait: 19,
         },
         {
           id: 'chair-2', name: 'Chair 2 (Edelweiss)', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1050, ride_time_minutes: 9.0,
-          uphill_capacity_per_hour: 1200, adjacent_overflow_lift_ids: ['armstrong-express', 'international'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1100, ride_time_minutes: 6.0,
+          uphill_capacity_per_hour: 1395, adjacent_overflow_lift_ids: ['armstrong-express', 'international'],
           baseLng: -121.4305, baseLat: 47.4422, topLng: -121.43, topLat: 47.4508, peakWait: 13,
         },
         {
           id: 'international', name: 'International', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 3, total_runs_count: 4, terrain_difficulty: ['blue', 'black', 'double_black'],
-          snowboard_friendly: false,
-          traverse_warning: 'Long flat cat-track exit from the top — skate or unstrap.',
-          vertical_feet: 1400, ride_time_minutes: 10.5, uphill_capacity_per_hour: 900,
+          snowboard_friendly: true, traverse_warning: null,
+          vertical_feet: 1345, ride_time_minutes: 7.8, uphill_capacity_per_hour: 1356,
           adjacent_overflow_lift_ids: ['armstrong-express', 'sessel'],
           baseLng: -121.4215, baseLat: 47.4425, topLng: -121.4195, topLat: 47.453, peakWait: 11,
         },
         {
-          id: 'sessel', name: 'Sessel', lift_type: 'high_speed_quad', status: 'closed',
+          id: 'sessel', name: 'Sessel', lift_type: 'fixed_grip', status: 'closed',
           active_runs_count: 0, total_runs_count: 3, terrain_difficulty: ['green', 'blue'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1200, ride_time_minutes: 6.5,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 590, ride_time_minutes: 4.5,
           uphill_capacity_per_hour: 1800, adjacent_overflow_lift_ids: ['armstrong-express', 'chair-2'],
           baseLng: -121.4245, baseLat: 47.4428, topLng: -121.427, topLat: 47.4515, peakWait: 9,
         },
         {
-          id: 'st-bernard', name: 'St. Bernard', lift_type: 'surface', status: 'open',
+          id: 'st-bernard', name: 'St. Bernard', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 2, total_runs_count: 2, terrain_difficulty: ['green'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 300, ride_time_minutes: 2.5,
-          uphill_capacity_per_hour: 700, adjacent_overflow_lift_ids: ['armstrong-express', 'sessel'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 212, ride_time_minutes: 1.8,
+          uphill_capacity_per_hour: 1200, adjacent_overflow_lift_ids: ['armstrong-express', 'sessel'],
           baseLng: -121.4228, baseLat: 47.4429, topLng: -121.4235, topLat: 47.444, peakWait: 5,
         },
       ],
@@ -122,40 +122,39 @@ function buildResortSeed() {
       },
       lifts: [
         {
-          id: 'dodge-ridge', name: 'Dodge Ridge', lift_type: 'high_speed_quad', status: 'open',
+          id: 'dodge-ridge', name: 'Dodge Ridge', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 900, ride_time_minutes: 5.5,
-          uphill_capacity_per_hour: 2000, adjacent_overflow_lift_ids: ['julies', 'pacific-crest'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 575, ride_time_minutes: 8.3,
+          uphill_capacity_per_hour: 1400, adjacent_overflow_lift_ids: ['julies', 'pacific-crest'],
           baseLng: -121.4205, baseLat: 47.419, topLng: -121.418, topLat: 47.4285, peakWait: 13,
         },
         {
-          id: 'julies', name: "Julie's", lift_type: 'high_speed_quad', status: 'open',
+          id: 'julies', name: "Julie's", lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 5, total_runs_count: 6, terrain_difficulty: ['green', 'blue', 'black'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1000, ride_time_minutes: 6.0,
-          uphill_capacity_per_hour: 2200, adjacent_overflow_lift_ids: ['dodge-ridge', 'pacific-crest'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 287, ride_time_minutes: 3.5,
+          uphill_capacity_per_hour: 1400, adjacent_overflow_lift_ids: ['dodge-ridge', 'pacific-crest'],
           baseLng: -121.416, baseLat: 47.4195, topLng: -121.414, topLat: 47.4295, peakWait: 16,
         },
         {
           id: 'wildside', name: 'Wildside', lift_type: 'fixed_grip', status: 'wind_hold',
           active_runs_count: 0, total_runs_count: 3, terrain_difficulty: ['blue', 'black'],
-          snowboard_friendly: false,
-          traverse_warning: 'Narrow uphill traverse from the Wildside top — snowboarders may need to unstrap.',
-          vertical_feet: 800, ride_time_minutes: 7.0, uphill_capacity_per_hour: 1400,
+          snowboard_friendly: true, traverse_warning: null,
+          vertical_feet: 660, ride_time_minutes: 5.3, uphill_capacity_per_hour: 1943,
           adjacent_overflow_lift_ids: ['julies', 'pacific-crest'],
           baseLng: -121.4115, baseLat: 47.42, topLng: -121.409, topLat: 47.429, peakWait: 10,
         },
         {
-          id: 'pacific-crest', name: 'Pacific Crest', lift_type: 'high_speed_quad', status: 'open',
+          id: 'pacific-crest', name: 'Pacific Crest', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1100, ride_time_minutes: 6.0,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 695, ride_time_minutes: 7.7,
           uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['dodge-ridge', 'julies'],
           baseLng: -121.4145, baseLat: 47.4205, topLng: -121.4115, topLat: 47.43, peakWait: 14,
         },
         {
-          id: 'little-thunder', name: 'Little Thunder', lift_type: 'surface', status: 'hold',
+          id: 'little-thunder', name: 'Little Thunder', lift_type: 'fixed_grip', status: 'hold',
           active_runs_count: 0, total_runs_count: 2, terrain_difficulty: ['green'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 250, ride_time_minutes: 2.5,
-          uphill_capacity_per_hour: 700, adjacent_overflow_lift_ids: ['dodge-ridge'],
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 230, ride_time_minutes: 4.2,
+          uphill_capacity_per_hour: 2000, adjacent_overflow_lift_ids: ['dodge-ridge'],
           baseLng: -121.4185, baseLat: 47.4208, topLng: -121.419, topLat: 47.4222, peakWait: 5,
         },
       ],
@@ -187,21 +186,21 @@ function buildResortSeed() {
         {
           id: 'triple-60', name: 'Triple 60', lift_type: 'fixed_grip', status: 'open',
           active_runs_count: 3, total_runs_count: 4, terrain_difficulty: ['blue', 'black'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 780, ride_time_minutes: 5.5,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 693, ride_time_minutes: 4.9,
           uphill_capacity_per_hour: 1800, adjacent_overflow_lift_ids: ['central-express', 'silver-fir'],
           baseLng: -121.398, baseLat: 47.4185, topLng: -121.3945, topLat: 47.4245, peakWait: 12,
         },
         {
           id: 'central-express', name: 'Central Express', lift_type: 'high_speed_quad', status: 'open',
           active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue', 'terrain_park'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 950, ride_time_minutes: 5.0,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 945, ride_time_minutes: 4.3,
           uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['silver-fir', 'triple-60'],
           baseLng: -121.392, baseLat: 47.419, topLng: -121.388, topLat: 47.426, peakWait: 14,
         },
         {
           id: 'silver-fir', name: 'Silver Fir', lift_type: 'high_speed_quad', status: 'open',
           active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['blue', 'black'],
-          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1040, ride_time_minutes: 5.5,
+          snowboard_friendly: true, traverse_warning: null, vertical_feet: 1041, ride_time_minutes: 4.3,
           uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['central-express', 'triple-60'],
           baseLng: -121.386, baseLat: 47.419, topLng: -121.382, topLat: 47.427, peakWait: 13,
         },
@@ -248,28 +247,30 @@ async function seedOneResort(db, spec, now) {
   }
 
   for (const lift of spec.lifts) {
-    const geofences = makeLiftGeofences(lift);
-    if (!(await get(db, 'SELECT id FROM lifts WHERE id = ?', lift.id))) {
+    const facts = getLiftFacts({ id: lift.id, name: lift.name });
+    const liftData = facts ? { ...lift, ...facts } : lift;
+    const geofences = makeLiftGeofences(liftData);
+    if (!(await get(db, 'SELECT id FROM lifts WHERE id = ?', liftData.id))) {
       await run(
         db,
         `INSERT INTO lifts (id, resort_id, name, lift_type, status, declared_status, declared_at, status_reason, active_runs_count, total_runs_count, terrain_difficulty, snowboard_friendly, traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour, adjacent_overflow_lift_ids, queue_entry_geofence, chair_load_geofence, top_unload_geofence, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        lift.id,
+        liftData.id,
         spec.id,
-        lift.name,
-        lift.lift_type,
-        lift.status,
-        lift.status,
+        liftData.name,
+        liftData.lift_type,
+        liftData.status,
+        liftData.status,
         timestamp,
-        lift.active_runs_count,
-        lift.total_runs_count,
-        JSON.stringify(lift.terrain_difficulty),
-        lift.snowboard_friendly ? 1 : 0,
-        lift.traverse_warning,
-        lift.vertical_feet,
-        lift.ride_time_minutes,
-        lift.uphill_capacity_per_hour,
-        JSON.stringify(lift.adjacent_overflow_lift_ids),
+        liftData.active_runs_count,
+        liftData.total_runs_count,
+        JSON.stringify(liftData.terrain_difficulty),
+        liftData.snowboard_friendly ? 1 : 0,
+        liftData.traverse_warning,
+        liftData.vertical_feet,
+        liftData.ride_time_minutes,
+        liftData.uphill_capacity_per_hour,
+        JSON.stringify(liftData.adjacent_overflow_lift_ids),
         JSON.stringify(geofences.queue_entry_geofence),
         JSON.stringify(geofences.chair_load_geofence),
         JSON.stringify(geofences.top_unload_geofence),
@@ -277,14 +278,14 @@ async function seedOneResort(db, spec, now) {
         timestamp
       );
     }
-    const existingCurves = await get(db, 'SELECT COUNT(*) AS count FROM historical_wait_curves WHERE lift_id = ?', lift.id);
+    const existingCurves = await get(db, 'SELECT COUNT(*) AS count FROM historical_wait_curves WHERE lift_id = ?', liftData.id);
     if (!existingCurves || existingCurves.count === 0) {
-      const curves = generateDefaultCurves({ uphill_capacity_per_hour: lift.uphill_capacity_per_hour, vertical_feet: lift.vertical_feet }, { peakWait: lift.peakWait });
+      const curves = generateDefaultCurves({ uphill_capacity_per_hour: liftData.uphill_capacity_per_hour, vertical_feet: liftData.vertical_feet }, { peakWait: liftData.peakWait });
       const curveInserts = curves.map((curve) => ({
         sql: 'INSERT OR IGNORE INTO historical_wait_curves (id, lift_id, day_type, hour_local, baseline_wait_minutes, powder_day_multiplier) VALUES (?, ?, ?, ?, ?, ?)',
         params: [
-          `${lift.id}-${curve.day_type}-${curve.hour_local}`,
-          lift.id,
+          `${liftData.id}-${curve.day_type}-${curve.hour_local}`,
+          liftData.id,
           curve.day_type,
           curve.hour_local,
           curve.baseline_wait_minutes,

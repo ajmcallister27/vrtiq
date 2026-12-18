@@ -11,6 +11,13 @@ import { humanizeRunValue, runDifficultyBadge, runGroomedLabel } from '@/lib/run
 import { getQueueSideEntries, pickFasterQueueSide, QUEUE_SIDE_HINT } from '@/lib/queue';
 import { sortRuns } from '@/lib/sortLists';
 
+function formatRideMinutes(value) {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  const rounded = Math.round(minutes * 10) / 10;
+  return `${rounded} min`;
+}
+
 export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }) {
   const state = lift.state || {};
   const open = lift.status === 'open';
@@ -20,6 +27,10 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
   const fasterSide = queueSides.length >= 2 ? pickFasterQueueSide(lift) : null;
   const runsServed = sortRuns(Array.isArray(lift.runs_served) ? lift.runs_served : []);
   const capacity = Number(lift.report_lift?.capacity || 0);
+  const rideTime = lift.ride_time || {};
+  const officialRide = formatRideMinutes(rideTime.official_minutes ?? lift.ride_time_minutes);
+  const currentRide = formatRideMinutes(rideTime.current_minutes);
+  const rideSamples = Number(rideTime.sample_count) || 0;
 
   return (
     <article
@@ -69,7 +80,8 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
           <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
             <span>{LIFT_TYPE_LABELS[lift.lift_type] || 'Lift'}</span>
             <span>· {Number(lift.vertical_feet).toLocaleString()} ft</span>
-            <span>· {lift.ride_time_minutes} min ride</span>
+            <span>· {officialRide || `${lift.ride_time_minutes} min`} official</span>
+            {currentRide && <span>· {currentRide} current</span>}
           </span>
           <span data-testid={`provenance-${lift.id}`} className="inline-flex items-center gap-1 font-medium">
             <span className={`h-1.5 w-1.5 rounded-full ${state.data_mode === 'live' ? 'bg-walkontext' : state.data_mode === 'blended' ? 'bg-modtext' : 'bg-skytext'}`} />
@@ -143,10 +155,21 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
                 <ArrowDownToLine className="h-3 w-3" /> {Number(lift.vertical_feet).toLocaleString()} ft vertical
               </span>
               <span className="inline-flex items-center gap-1">
-                <Clock3 className="h-3 w-3" /> {lift.ride_time_minutes} min ride
+                <Clock3 className="h-3 w-3" /> {officialRide || `${lift.ride_time_minutes} min`} official
               </span>
               <span className="inline-flex items-center gap-1">
                 <Gauge className="h-3 w-3" /> {Number(lift.uphill_capacity_per_hour).toLocaleString()} riders/hr
+              </span>
+            </div>
+
+            <div data-testid={`ride-time-${lift.id}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-canvas px-3 py-2 text-[11px]">
+              <Clock3 className="h-3 w-3 shrink-0 text-skytext" />
+              <span className="font-semibold text-ink">Official {officialRide || '—'}</span>
+              <span className="text-muted">·</span>
+              <span data-testid={`ride-time-current-${lift.id}`} className="font-semibold text-ink">
+                {currentRide
+                  ? `Current ${currentRide} from ${rideSamples} app ride${rideSamples === 1 ? '' : 's'}`
+                  : 'Current — no app rides yet'}
               </span>
             </div>
 

@@ -62,14 +62,41 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
         expect(lift.state.forecast.snow_impact_minutes).toBe(0);
         expect(lift.queue_entry_geofence).toBeUndefined();
         expect(lift.downhill_arrivals).toBeUndefined();
+        expect(lift.ride_time).toEqual(expect.objectContaining({
+          official_minutes: lift.ride_time_minutes,
+          current_minutes: null,
+          sample_count: 0,
+          basis: 'median',
+        }));
       }
     }
     const alpen = body.resorts.find((r) => r.id === 'alpental');
     expect(alpen.lifts.find((l) => l.id === 'international')).toMatchObject({
-      snowboard_friendly: false,
-      traverse_warning: expect.stringContaining('cat-track'),
+      lift_type: 'fixed_grip',
+      snowboard_friendly: true,
+      traverse_warning: null,
+      vertical_feet: 1345,
+      ride_time_minutes: 7.8,
+      uphill_capacity_per_hour: 1356,
+      ride_time: {
+        official_minutes: 7.8,
+        current_minutes: null,
+        sample_count: 0,
+        basis: 'median',
+      },
     });
-    expect(alpen.lifts.find((l) => l.id === 'sessel').status).toBe('closed');
+    expect(alpen.lifts.find((l) => l.id === 'armstrong-express')).toMatchObject({
+      lift_type: 'high_speed_quad', vertical_feet: 1260, ride_time_minutes: 4.7, uphill_capacity_per_hour: 2400,
+    });
+    expect(alpen.lifts.find((l) => l.id === 'chair-2')).toMatchObject({
+      lift_type: 'fixed_grip', vertical_feet: 1100, ride_time_minutes: 6, uphill_capacity_per_hour: 1395,
+    });
+    expect(alpen.lifts.find((l) => l.id === 'sessel')).toMatchObject({
+      lift_type: 'fixed_grip', status: 'closed', vertical_feet: 590, ride_time_minutes: 4.5, uphill_capacity_per_hour: 1800,
+    });
+    expect(alpen.lifts.find((l) => l.id === 'st-bernard')).toMatchObject({
+      lift_type: 'fixed_grip', vertical_feet: 212, ride_time_minutes: 1.8, uphill_capacity_per_hour: 1200,
+    });
     // No demo wait readings are seeded, so every lift starts on the forecast.
     const modes = new Set(body.resorts.flatMap((r) => r.lifts.map((l) => l.state.data_mode)));
     expect(modes).toEqual(new Set(['predictive_forecast']));

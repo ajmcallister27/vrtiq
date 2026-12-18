@@ -84,6 +84,7 @@ Copy `.env.example` to `.env` for local use.
 | `CONTACT_EMAIL_TO` | `ajmcallister27@gmail.com` | Inbox that receives forwarded contact form messages |
 | `CONTACT_EMAIL_FROM` | `vrtIQ Contact <onboarding@resend.dev>` | Sender for forwarded contact form messages. Use an address on a verified Resend domain for production sending. |
 | `VRTIQ_APP_TOKEN_TTL_SECONDS` | `1800` | Lifetime of first-party app session tokens, in seconds |
+| `APP_SESSION_ALLOWED_ORIGINS` | empty | Extra comma-separated origins that may request app sessions, such as a preview host |
 | `VITE_APP_BASE` | `/` | Vite public base. `npm run build:landing` sets `/app/` so the app works at `https://vrtiq.com/app/`. |
 | `VITE_API_BASE_URL` | `/api/v1` | Frontend API base. Use `/api/v1` when the app is served by the same Express server; `npm run build:landing` and `npm run build:native` set `https://vrtiq.onrender.com/api/v1`. |
 
@@ -117,7 +118,7 @@ All `/api/v1` responses carry `X-Robots-Tag: noindex, nofollow`. Full details an
 
 Open routes:
 
-- `POST /api/v1/app/session` returns a 30-minute app token (`X-Vrtiq-App-Token`). Allowed only for first-party Origins: `*.vrtiq.com`, `vrtiq.onrender.com`, Capacitor local origins, and localhost / 127.0.0.1 development ports. Rate limited.
+- `POST /api/v1/app/session` returns a 30-minute app token (`X-Vrtiq-App-Token`). Allowed only for first-party Origins: same-origin requests, `*.vrtiq.com`, `vrtiq.onrender.com`, Capacitor local origins, and localhost / 127.0.0.1 development ports. Rate limited.
 - `POST /api/v1/contact` (`{ name, email, message }` saves a contact form message, rate limited, and forwards it by email when configured)
 - `POST /api/v1/integrations/rfid-throughput` (per-resort RFID key)
 - `/health`, `/health/live`, `/health/ready`

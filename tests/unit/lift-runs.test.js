@@ -7,6 +7,7 @@ import {
   servedLiftKeysForRun,
 } from '../../backend/server/lib/liftRuns.js';
 import { normalizeReportLiftType, parseReportPalLifts } from '../../backend/server/lib/runs.js';
+import { LIFT_FACTS, getLiftFacts } from '../../backend/server/lib/liftFacts.js';
 
 const LIVE_RUNS = {
   alpental: [
@@ -112,6 +113,30 @@ describe('lift-to-run mapping', () => {
     expect(matchExistingLift(existing, { name: 'Central Express' })?.id).toBe('central-express');
     expect(matchExistingLift(existing, { name: 'Alpental Magic' })).toBeNull();
     expect(normalizeLiftName('West Lower Carpet')).toBe('west lower carpet');
+  });
+
+  it('has curated facts for every live Summit lift and no unverified flat-exit warnings', () => {
+    for (const lifts of Object.values(LIVE_LIFTS)) {
+      for (const lift of lifts) {
+        const facts = getLiftFacts({ liftKey: lift.lift_key, name: lift.name });
+        expect(facts, lift.name).toBeTruthy();
+        expect(facts.traverse_warning).toBeNull();
+        expect(facts.snowboard_friendly).toBe(true);
+        expect(facts.vertical_feet).toBeGreaterThan(0);
+        expect(facts.ride_time_minutes).toBeGreaterThan(0);
+        expect(facts.uphill_capacity_per_hour).toBeGreaterThan(0);
+      }
+    }
+    expect(Object.keys(LIFT_FACTS)).toHaveLength(25);
+    expect(getLiftFacts({ id: 'chair-2', name: 'Chair 2 (Edelweiss)' })).toMatchObject({
+      lift_type: 'fixed_grip', vertical_feet: 1100, ride_time_minutes: 6, uphill_capacity_per_hour: 1395,
+    });
+    expect(getLiftFacts({ id: 'international', name: 'International' })).toMatchObject({
+      lift_type: 'fixed_grip', vertical_feet: 1345, ride_time_minutes: 7.8, traverse_warning: null,
+    });
+    expect(getLiftFacts({ id: 'wildside', name: 'Wildside' })).toMatchObject({
+      lift_type: 'fixed_grip', vertical_feet: 660, ride_time_minutes: 5.3, traverse_warning: null,
+    });
   });
 
   it('parses Magic Carpet lifts and maps ReportPal lift types', () => {

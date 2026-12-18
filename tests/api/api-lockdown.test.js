@@ -50,6 +50,24 @@ describe('API lockdown, app sessions, and issued API keys', () => {
     const evil = await request(app).post('/api/v1/app/session').set('Origin', 'https://evil.example');
     expect(evil.status).toBe(403);
 
+    const sameOrigin = await request(app)
+      .post('/api/v1/app/session')
+      .set('Host', 'preview.example')
+      .set('Origin', 'https://preview.example');
+    expect(sameOrigin.status).toBe(200);
+    expect(sameOrigin.body.token_type).toBe('app');
+
+    const previousAllowedOrigins = process.env.APP_SESSION_ALLOWED_ORIGINS;
+    process.env.APP_SESSION_ALLOWED_ORIGINS = 'https://preview.example';
+    try {
+      const allowed = await request(app).post('/api/v1/app/session').set('Origin', 'https://preview.example');
+      expect(allowed.status).toBe(200);
+      expect(allowed.body.token_type).toBe('app');
+    } finally {
+      if (previousAllowedOrigins === undefined) delete process.env.APP_SESSION_ALLOWED_ORIGINS;
+      else process.env.APP_SESSION_ALLOWED_ORIGINS = previousAllowedOrigins;
+    }
+
     for (const origin of ['https://vrtiq.com', 'https://vrtiq.onrender.com', 'https://localhost', 'capacitor://localhost']) {
       const session = await request(app).post('/api/v1/app/session').set('Origin', origin);
       expect(session.status, origin).toBe(200);

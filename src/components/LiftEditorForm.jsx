@@ -269,7 +269,7 @@ export default function LiftEditorForm({
           />
         </label>
         <label className="text-xs font-bold text-ink">
-          Ride time (minutes)
+          Official ride time (minutes)
           <input
             data-testid="admin-lift-edit-ride-time"
             type="number"
@@ -299,7 +299,7 @@ export default function LiftEditorForm({
             data-testid="admin-lift-edit-traverse-warning"
             value={form.traverse_warning}
             onChange={(event) => setField('traverse_warning', event.target.value)}
-            placeholder="e.g. Long flat cat-track exit from the top"
+            placeholder="e.g. Verified flat exit at the top"
             className="field mt-1"
           />
         </label>

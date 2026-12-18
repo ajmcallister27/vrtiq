@@ -144,6 +144,41 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(tester.loaded_at).toBe(loadAt);
     expect(activity.body.current_users.riding).toBe(1);
 
+    // Unload: the riding -> skiing transition stores one anonymous ride duration.
+    const unload = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
+      visitor_key: riderKey, resort_id: 'snoqualmie-west', state: 'skiing', mode: 'location',
+    });
+    expect(unload.status).toBe(200);
+    expect(unload.body).toMatchObject({ state: 'skiing' });
+    const rideRows = await all(db, "SELECT * FROM lift_ride_observations WHERE lift_id = 'dodge-ridge'");
+    expect(rideRows).toHaveLength(1);
+    expect(rideRows[0].ride_seconds).toBeGreaterThanOrEqual(30);
+    expect(rideRows[0].ride_seconds).toBeLessThan(120);
+    expect(unload.body.recorded_ride_seconds).toBe(rideRows[0].ride_seconds);
+    expect(JSON.stringify(rideRows)).not.toContain(riderKey);
+    const rideBoard = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'snoqualmie-west' });
+    expect(rideBoard.status).toBe(200);
+    const dodgeCard = rideBoard.body.resorts[0].lifts.find((lift) => lift.id === 'dodge-ridge');
+    expect(dodgeCard.ride_time).toMatchObject({
+      official_minutes: 8.3,
+      current_minutes: Math.round((rideRows[0].ride_seconds / 60) * 10) / 10,
+      sample_count: 1,
+      basis: 'median',
+    });
+
+    // A ride longer than an hour is ignored as an outlier.
+    const oldLoadAt = new Date(Date.now() - 2 * 3600_000).toISOString();
+    await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
+      visitor_key: riderKey, resort_id: 'snoqualmie-west', lift_id: 'dodge-ridge', state: 'riding',
+      loaded_at: oldLoadAt, mode: 'location',
+    });
+    const tooLong = await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({
+      visitor_key: riderKey, resort_id: 'snoqualmie-west', state: 'skiing', mode: 'location',
+    });
+    expect(tooLong.status).toBe(200);
+    expect(tooLong.body.recorded_ride_seconds).toBeNull();
+    expect(Number((await get(db, "SELECT COUNT(*) AS count FROM lift_ride_observations WHERE lift_id = 'dodge-ridge'")).count)).toBe(1);
+
     // Validation.
     expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ state: 'browsing' })).status).toBe(400);
     expect((await request(app).post('/api/v1/app/presence').set(appAccess(appToken)).send({ visitor_key: 'short', state: 'browsing' })).status).toBe(400);

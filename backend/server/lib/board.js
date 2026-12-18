@@ -6,6 +6,7 @@ import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
 import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed, terrainValuesForRuns } from './runs.js';
+import { RIDE_TIME_WINDOW_DAYS, summarizeRideTimes } from './liftRideTimes.js';
 
 export function hydrateResortRow(row) {
   if (!row) return null;
@@ -92,15 +93,23 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
   // Fetch lifts, snow, and all wait states for this resort together instead of
   // one wait-state query per lift. This keeps board refreshes fast on a remote
   // database and saves battery and data on the phone.
-  const [lifts, snow, stateRows, runs, reportLifts] = await Promise.all([
+  const rideCutoffIso = new Date(now.getTime() - RIDE_TIME_WINDOW_DAYS * 24 * 3600_000).toISOString();
+  const [lifts, snow, stateRows, runs, reportLifts, rideRows] = await Promise.all([
     Promise.resolve(all(db, 'SELECT * FROM lifts WHERE resort_id = ? ORDER BY name ASC', resort.id)).then((rows) => rows.map(hydrateLiftRow)),
     getLatestSnow(db, resort.id),
     all(db, 'SELECT ws.* FROM lift_wait_states ws JOIN lifts l ON l.id = ws.lift_id WHERE l.resort_id = ?', resort.id),
     getResortRunsPayload(db, resort.id),
     getResortLiftsPayload(db, resort.id),
+    all(db, 'SELECT lift_id, ride_seconds, recorded_at_utc FROM lift_ride_observations WHERE resort_id = ? AND recorded_at_utc >= ? ORDER BY recorded_at_utc DESC', resort.id, rideCutoffIso),
   ]);
   const statesByLift = new Map(stateRows.map((row) => [row.lift_id, row]));
   const reportByLiftId = new Map((reportLifts?.items || []).filter((item) => item.lift_id).map((item) => [item.lift_id, item]));
+  const rideRowsByLift = new Map();
+  for (const row of rideRows) {
+    const list = rideRowsByLift.get(row.lift_id);
+    if (list) list.push(row);
+    else rideRowsByLift.set(row.lift_id, [row]);
+  }
   const runItems = Array.isArray(runs?.items) ? runs.items : [];
   const local = getLocalParts(resort.timezone, now);
 
@@ -131,6 +140,10 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       traverse_warning: lift.traverse_warning,
       vertical_feet: lift.vertical_feet,
       ride_time_minutes: lift.ride_time_minutes,
+      ride_time: summarizeRideTimes(rideRowsByLift.get(lift.id) || [], {
+        officialMinutes: lift.ride_time_minutes,
+        now,
+      }),
       uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
       runs_served: servedRuns.map(serializeRunServed),
       report_lift: reportLift ? {

@@ -21,6 +21,7 @@ import {
   normalizeAreaKey,
   servedLiftKeysForRun,
 } from './liftRuns.js';
+import { getLiftFacts } from './liftFacts.js';
 
 export { normalizeAreaKey } from './liftRuns.js';
 
@@ -676,8 +677,9 @@ export async function syncResortRuns(db, resortOrId, {
       const matched = matchExistingLift(existingLifts, item);
       let liftId = matched?.id || null;
 
+      const facts = getLiftFacts({ liftKey: item.lift_key, name: item.name });
       if (matched) {
-        const nextType = item.lift_type || matched.lift_type;
+        const nextType = facts?.lift_type || item.lift_type || matched.lift_type;
         const nextActive = servedRuns.length > 0 ? servedRuns.filter((run) => run.status === 'open').length : matched.active_runs_count;
         const nextTotal = servedRuns.length > 0 ? servedRuns.length : matched.total_runs_count;
         const nextTerrain = terrain.length > 0 ? terrain : (parseJsonColumn(matched.terrain_difficulty, []) || []);
@@ -692,7 +694,13 @@ export async function syncResortRuns(db, resortOrId, {
           matched.id
         );
       } else {
-        const defaults = AUTO_LIFT_DEFAULTS[item.lift_type] || AUTO_LIFT_DEFAULTS.fixed_grip;
+        const defaults = AUTO_LIFT_DEFAULTS[facts?.lift_type || item.lift_type] || AUTO_LIFT_DEFAULTS.fixed_grip;
+        const liftType = facts?.lift_type || item.lift_type;
+        const verticalFeet = facts?.vertical_feet ?? defaults.verticalFeet;
+        const rideMinutes = facts?.ride_time_minutes ?? defaults.rideMinutes;
+        const capacity = facts?.uphill_capacity_per_hour ?? defaults.capacity;
+        const snowboardFriendly = facts ? (facts.snowboard_friendly ? 1 : 0) : 1;
+        const traverseWarning = facts?.traverse_warning ?? null;
         const status = appLiftStatus(item.status);
         const totalRuns = servedRuns.length > 0 ? servedRuns.length : defaults.runs;
         const activeRuns = servedRuns.length > 0
@@ -722,27 +730,29 @@ export async function syncResortRuns(db, resortOrId, {
                traverse_warning, vertical_feet, ride_time_minutes, uphill_capacity_per_hour,
                adjacent_overflow_lift_ids, next_lift_mode, queue_mode, queue_entry_geofence,
                chair_load_geofence, top_unload_geofence, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, 1, NULL, ?, ?, ?, '[]', 'auto', 'single', ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, ?, ?, ?, '[]', 'auto', 'single', ?, ?, ?, ?, ?)`,
             liftId,
             resort.id,
             item.name,
-            item.lift_type,
+            liftType,
             status,
             status,
             timestamp,
             activeRuns,
             totalRuns,
             JSON.stringify(terrain),
-            defaults.verticalFeet,
-            defaults.rideMinutes,
-            defaults.capacity,
+            snowboardFriendly,
+            traverseWarning,
+            verticalFeet,
+            rideMinutes,
+            capacity,
             JSON.stringify(zones.queue_entry_geofence),
             JSON.stringify(zones.chair_load_geofence),
             JSON.stringify(zones.top_unload_geofence),
             timestamp,
             timestamp
           );
-          const curves = generateDefaultCurves({ uphill_capacity_per_hour: defaults.capacity, vertical_feet: defaults.verticalFeet });
+          const curves = generateDefaultCurves({ uphill_capacity_per_hour: capacity, vertical_feet: verticalFeet });
           await batch(txDb, curves.map((curve) => ({
             sql: 'INSERT INTO historical_wait_curves (id, lift_id, day_type, hour_local, baseline_wait_minutes, powder_day_multiplier) VALUES (?, ?, ?, ?, ?, ?)',
             params: [uuid(), liftId, curve.day_type, curve.hour_local, curve.baseline_wait_minutes, curve.powder_day_multiplier],

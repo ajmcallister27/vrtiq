@@ -3,6 +3,7 @@ import {
   ABOVE_PREDICTION_MIN_MINUTES, ACCURACY_WITHIN_MINUTES, LARGE_OUTLIER_MINUTES,
   addDaysDateString, classifyWaitOutlier, hashVisitorKey, outlierFlagLabel, summarizeAccuracy,
 } from '../../backend/server/lib/analytics.js';
+import { summarizeRideTimes } from '../../backend/server/lib/liftRideTimes.js';
 
 describe('admin analytics helpers', () => {
   it('flags very long waits and waits far above the prediction', () => {
@@ -49,6 +50,33 @@ describe('admin analytics helpers', () => {
     expect(first).not.toContain('visitor-key-0001');
     expect(nextDay).not.toBe(first);
     expect(otherSecret).not.toBe(first);
+  });
+
+  it('summarizes current ride time as a recent median and keeps official time separate', () => {
+    const now = new Date('2026-12-18T18:00:00Z');
+    const rows = [
+      { ride_seconds: 300, recorded_at_utc: '2026-12-18T17:00:00Z' },
+      { ride_seconds: 360, recorded_at_utc: '2026-12-18T16:00:00Z' },
+      { ride_seconds: 420, recorded_at_utc: '2026-12-18T15:00:00Z' },
+      { ride_seconds: 10, recorded_at_utc: '2026-12-18T14:00:00Z' },
+      { ride_seconds: 4000, recorded_at_utc: '2026-12-18T13:00:00Z' },
+      { ride_seconds: 600, recorded_at_utc: '2026-10-01T13:00:00Z' },
+    ];
+    const summary = summarizeRideTimes(rows, { officialMinutes: 7.8, now });
+    expect(summary).toMatchObject({
+      official_minutes: 7.8,
+      current_minutes: 6,
+      sample_count: 3,
+      basis: 'median',
+      window_days: 30,
+      updated_at: '2026-12-18T17:00:00Z',
+    });
+    expect(summarizeRideTimes([], { officialMinutes: 4.7 })).toMatchObject({
+      official_minutes: 4.7,
+      current_minutes: null,
+      sample_count: 0,
+      basis: 'median',
+    });
   });
 
   it('adds days to local date strings across month and year boundaries', () => {

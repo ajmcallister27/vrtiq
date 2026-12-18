@@ -44,7 +44,7 @@ All small controls live on **Lift times**, so At a glance stays readable with gl
 
 Lift times is split into three tabs so the page stays light:
 
-- **Lifts:** the best-lift card with goals, pinned-lift alerts, and each favorite resort's lifts. Each resort section opens and closes. Resorts with open lifts come first. Open lifts come first by wait, and closed or on-hold lifts sit at the bottom in a compact card. A resort with no open lifts folds and moves to the bottom. Open lift cards show status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data. Lift details stay on the card; only the runs a lift serves stay folded under **Runs served** with open runs first. Pin lifts here to show them at a glance and set threshold alerts.
+- **Lifts:** the best-lift card with goals, pinned-lift alerts, and each favorite resort's lifts. Each resort section opens and closes. Resorts with open lifts come first. Open lifts come first by wait, and closed or on-hold lifts sit at the bottom in a compact card. A resort with no open lifts folds and moves to the bottom. Open lift cards show status, wait now, forecast arrival wait, official and current ride time, vertical feet, capacity, snow notes, and the confidence of the data. Lift details stay on the card; only the runs a lift serves stay folded under **Runs served** with open runs first. Pin lifts here to show them at a glance and set threshold alerts.
 - **Resorts:** your favorite resorts. Pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list. Resorts with open lifts come first, and resorts with no open lifts sit at the bottom. Each favorite resort stays folded until you open it, then shows its snow report and its **Runs & trails** panel.
 - **Settings:** voice cues and voice settings in one card, next-lift notifications, location and background timing, and install.
 - **Voice cues and notifications:** turn on spoken next-lift cues and local notifications, which tell you the next lift and the run to take. The Settings tab controls both, and the large button on At a glance turns both on or off.
@@ -110,6 +110,12 @@ A wait can be measured in two ways:
 - **Rider reports:** a wait reported from the app, including manual reports in the native app.
 
 Both become anonymous wait observations. Each observation contains only the lift ID, time, wait length in seconds, source, whether it was saved offline, and the queue side (left or right) for lifts with two lines. The forecast engine rejects waits under 15 seconds and over 7,200 seconds as outliers.
+
+### Lift details and ride time
+
+Vertical rise, uphill capacity, and official ride time come from published resort and lift data. Curated facts in `backend/server/lib/liftFacts.js` correct the initial seed and new scraped lifts. Flat-exit notes appear only when a resort or map source verifies them.
+
+Each lift card shows the official ride time and, when available, the current ride time from app rides. The app records an anonymous ride duration when a rider's presence moves from **riding** to **skiing** after unload. The current time is the median of the latest 30 app rides from the last 30 days. The median keeps one stopped chair or one unusually long ride from moving the number much. If there are no app rides yet, the card shows the official time and says so.
 
 ### Two-line lifts
 
