@@ -529,11 +529,20 @@ export async function getResortRunsPayload(db, resortOrId, { includeError = fals
  * Fetch the resort trail report and replace that resort's stored runs. On a
  * failure, old runs stay in place and the sync error is saved for admins.
  */
-const TERRAIN_ORDER = ['green', 'blue', 'black', 'double_black'];
+export const LIFT_TERRAIN_ORDER = ['green', 'blue', 'black', 'double_black', 'terrain_park'];
 
-function terrainFromRuns(runs) {
-  const present = new Set(runs.map((run) => run.difficulty).filter((value) => TERRAIN_ORDER.includes(value)));
-  return TERRAIN_ORDER.filter((value) => present.has(value));
+/** Terrain value a run contributes to the lift that serves it. */
+export function liftTerrainForRun(run) {
+  if (!run) return null;
+  if (LIFT_TERRAIN_ORDER.includes(run.difficulty)) return run.difficulty;
+  if (run.kind === 'terrain_park' || run.kind === 'pipe') return 'terrain_park';
+  return null;
+}
+
+/** Lift terrain values present in a set of runs, in board display order. */
+export function terrainValuesForRuns(runs) {
+  const present = new Set((runs || []).map(liftTerrainForRun).filter(Boolean));
+  return LIFT_TERRAIN_ORDER.filter((value) => present.has(value));
 }
 
 function uniqueLiftId(baseId, usedIds) {
@@ -663,7 +672,7 @@ export async function syncResortRuns(db, resortOrId, {
 
     for (const item of parsedLifts.lifts) {
       const servedRuns = parsedRuns.runs.filter((run) => (run.served_lift_keys || []).includes(item.lift_key));
-      const terrain = terrainFromRuns(servedRuns);
+      const terrain = terrainValuesForRuns(servedRuns);
       const matched = matchExistingLift(existingLifts, item);
       let liftId = matched?.id || null;
 

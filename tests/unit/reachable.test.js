@@ -82,6 +82,30 @@ describe('next-lift reachability helpers', () => {
     expect(short.primary).toBeNull();
   });
 
+  it('offline terrain goals pick reachable lifts by terrain', () => {
+    const terrainBoard = {
+      resorts: [{
+        id: 'r1', name: 'Resort One',
+        lifts: [
+          { id: 'green-lift', name: 'Green Lift', status: 'open', state: { predicted_arrival_wait_minutes: 8 }, terrain_difficulty: ['green'] },
+          { id: 'black-lift', name: 'Black Lift', status: 'open', state: { predicted_arrival_wait_minutes: 4 }, terrain_difficulty: ['black'] },
+          { id: 'double-lift', name: 'Double Lift', status: 'open', state: { predicted_arrival_wait_minutes: 6 }, terrain_difficulty: ['double_black'] },
+          { id: 'park-lift', name: 'Park Lift', status: 'open', state: { predicted_arrival_wait_minutes: 2 }, terrain_difficulty: ['terrain_park'] },
+        ],
+      }],
+    };
+    expect(pickBestOfflineLift({ board: terrainBoard, resortId: 'r1', goal: 'green_runs' }).primary.lift_id).toBe('green-lift');
+    expect(pickBestOfflineLift({ board: terrainBoard, resortId: 'r1', goal: 'black_runs' }).primary.lift_id).toBe('black-lift');
+    expect(pickBestOfflineLift({ board: terrainBoard, resortId: 'r1', goal: 'double_black_runs' }).primary.lift_id).toBe('double-lift');
+    expect(pickBestOfflineLift({ board: terrainBoard, resortId: 'r1', goal: 'terrain_park' }).primary.lift_id).toBe('park-lift');
+    const none = pickBestOfflineLift({
+      board: { resorts: [{ id: 'r1', name: 'Resort One', lifts: [terrainBoard.resorts[0].lifts[0]] }] },
+      resortId: 'r1', goal: 'terrain_park',
+    });
+    expect(none.primary).toBeNull();
+    expect(none.message).toBe('No open terrain-park lift is available right now.');
+  });
+
   it('routes through an accessible bridge lift when the shortest line is not directly accessible', () => {
     const zones = {
       lifts: [

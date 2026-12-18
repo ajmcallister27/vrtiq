@@ -193,7 +193,7 @@ function buildResortSeed() {
         },
         {
           id: 'central-express', name: 'Central Express', lift_type: 'high_speed_quad', status: 'open',
-          active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue'],
+          active_runs_count: 4, total_runs_count: 5, terrain_difficulty: ['green', 'blue', 'terrain_park'],
           snowboard_friendly: true, traverse_warning: null, vertical_feet: 950, ride_time_minutes: 5.0,
           uphill_capacity_per_hour: 2400, adjacent_overflow_lift_ids: ['silver-fir', 'triple-60'],
           baseLng: -121.392, baseLat: 47.419, topLng: -121.388, topLat: 47.426, peakWait: 14,

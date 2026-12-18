@@ -5,7 +5,7 @@ import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
-import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed, terrainValuesForRuns } from './runs.js';
 
 export function hydrateResortRow(row) {
   if (!row) return null;
@@ -114,9 +114,7 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
     const reportLift = reportByLiftId.get(lift.id) || null;
     const liftKey = reportLift?.lift_key || null;
     const servedRuns = liftKey ? runItems.filter((run) => (run.served_lift_keys || []).includes(liftKey)) : [];
-    const terrainOrder = ['green', 'blue', 'black', 'double_black'];
-    const terrainSet = new Set(servedRuns.map((run) => run.difficulty).filter((value) => terrainOrder.includes(value)));
-    const terrain = terrainOrder.filter((value) => terrainSet.has(value));
+    const terrain = terrainValuesForRuns(servedRuns);
     liftCards.push({
       id: lift.id,
       resort_id: lift.resort_id,

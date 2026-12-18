@@ -31,7 +31,7 @@ export function resetOnboardingForDemo() {
 export function getRoutingGoal() {
   try {
     const value = typeof localStorage !== 'undefined' ? localStorage.getItem(ROUTING_GOAL_KEY) : null;
-    return ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'].includes(value) ? value : 'balanced';
+    return ['most_vert', 'green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park', 'shortest_lines', 'balanced'].includes(value) ? value : 'balanced';
   } catch {
     return 'balanced';
   }

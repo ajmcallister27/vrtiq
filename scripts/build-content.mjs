@@ -924,7 +924,7 @@ const LOCAL_GUIDE_PAGES = [
       '## A simple Alpental plan',
       '',
       '1. Check the live board before you leave the lot.',
-      '2. Pick the goal that fits the day: balanced, most vert, blue runs, or shortest lines.',
+      '2. Pick the goal that fits the day: green runs, blue runs, black diamonds, double black diamonds, terrain park, most vert, shortest lines, or best overall.',
       '3. If the main base line is long, look at the next reachable chair instead of waiting.',
       '4. Recheck after lunch. Crowds move in waves, and a line that was 20 minutes at 10 a.m. can be gone by 1 p.m.',
       '',
@@ -1928,7 +1928,7 @@ function buildOpenApi() {
           properties: {
             resort_id: { type: 'string', description: 'Resort to route from. Required unless from_lift_id is present.' },
             from_lift_id: { type: 'string', description: 'Lift just ridden. Limits suggestions to reachable lifts.' },
-            goal: { type: 'string', enum: ['balanced', 'most_vert', 'blue_runs', 'shortest_lines'], default: 'balanced' },
+            goal: { type: 'string', enum: ['balanced', 'most_vert', 'green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park', 'shortest_lines'], default: 'balanced' },
             count: { type: 'integer', minimum: 1, maximum: 500, default: 1 },
             preview: { type: 'boolean', default: false, description: 'When true, returns a recommendation without saving rider counts.' },
           },

@@ -17,12 +17,34 @@ import {
   queueSideLabel,
 } from './queue.js';
 
-export const ROUTING_GOALS = ['most_vert', 'blue_runs', 'shortest_lines', 'balanced'];
+export const ROUTING_GOALS = ['most_vert', 'green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park', 'shortest_lines', 'balanced'];
 export const ACTIVE_ROUTE_WINDOW_MINUTES = 10;
+
+// Terrain goals filter lifts by the terrain they serve and rank the matches by
+// vertical pace, the same way blue_runs already does.
+export const GOAL_TERRAIN = Object.freeze({
+  green_runs: 'green',
+  blue_runs: 'blue',
+  black_runs: 'black',
+  double_black_runs: 'double_black',
+  terrain_park: 'terrain_park',
+});
+
+const TERRAIN_GOAL_LABELS = {
+  green_runs: 'green-terrain',
+  blue_runs: 'blue-terrain',
+  black_runs: 'black-terrain',
+  double_black_runs: 'double-black-terrain',
+  terrain_park: 'terrain-park',
+};
 
 export const GOAL_DESCRIPTIONS = {
   most_vert: 'Most vertical per minute of wait + ride',
+  green_runs: 'Green-rated terrain with the best vertical pace',
   blue_runs: 'Blue-rated terrain with the best vertical pace',
+  black_runs: 'Black-rated terrain with the best vertical pace',
+  double_black_runs: 'Double-black-rated terrain with the best vertical pace',
+  terrain_park: 'Terrain park terrain with the best vertical pace',
   shortest_lines: 'Open lifts with an under-5-minute projected wait',
   balanced: 'Best mix of vertical, wait, and uphill capacity',
 };
@@ -84,8 +106,9 @@ function baseCandidates(candidates, activeCounts = {}) {
 export function rankCandidates(candidates, goal = 'balanced', activeCounts = {}) {
   let pool = baseCandidates(candidates, activeCounts);
 
-  if (goal === 'blue_runs') {
-    pool = pool.filter((candidate) => candidate.terrain_difficulty.includes('blue'));
+  const terrainGoal = GOAL_TERRAIN[goal];
+  if (terrainGoal) {
+    pool = pool.filter((candidate) => candidate.terrain_difficulty.includes(terrainGoal));
   } else if (goal === 'shortest_lines') {
     pool = pool.filter((candidate) => candidate.predicted_arrival_wait_minutes < 5);
   }
@@ -99,7 +122,7 @@ export function rankCandidates(candidates, goal = 'balanced', activeCounts = {})
 
   const scored = pool.map((candidate) => {
     let score;
-    if (goal === 'most_vert' || goal === 'blue_runs') {
+    if (goal === 'most_vert' || terrainGoal) {
       score = candidate.vertical_efficiency;
     } else if (goal === 'shortest_lines') {
       score = 1 / (candidate.effective_wait_minutes + 1);
@@ -583,17 +606,18 @@ export async function recommendRoutes(db, { resortId = null, fromLiftId = null, 
     message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()}${sideHint} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   if (!primary) {
+    const terrainLabel = TERRAIN_GOAL_LABELS[goal] || null;
     if (fromLift) {
       message = goal === 'shortest_lines'
         ? `No open lift you can reach from ${fromLift.name} has a projected wait under 5 minutes right now. Try Balanced.`
-        : goal === 'blue_runs'
-          ? `No open blue-terrain lift you can reach from ${fromLift.name} is available right now.`
+        : terrainLabel
+          ? `No open ${terrainLabel} lift you can reach from ${fromLift.name} is available right now.`
           : `No open lift you can reach from ${fromLift.name} is available right now.`;
     } else {
       message = goal === 'shortest_lines'
         ? 'No open lift has a projected wait under 5 minutes right now. Try Balanced.'
-        : goal === 'blue_runs'
-          ? 'No open blue-terrain lift is available right now.'
+        : terrainLabel
+          ? `No open ${terrainLabel} lift is available right now.`
           : 'No open lifts are available right now.';
     }
   } else if (routeBridge && primary) {

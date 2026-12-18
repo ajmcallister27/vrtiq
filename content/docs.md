@@ -44,7 +44,7 @@ All small controls live on **Lift times**, so At a glance stays readable with gl
 Lift times holds the full board and every control:
 
 - **Mountains:** pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list.
-- **Goals:** choose **Balanced**, **Most vert**, **Blue runs**, or **Shortest lines** to change the best-lift recommendation.
+- **Goals:** choose **Balanced**, **Most vert**, **Green runs**, **Blue runs**, **Black diamonds**, **Double black diamonds**, **Terrain park**, or **Shortest lines** to change the best-lift recommendation.
 - **Lift cards:** see status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data.
 - **Pins and alerts:** pin lifts to show them at a glance and set threshold alerts.
 - **Voice cues and notifications:** turn on spoken next-lift cues and local notifications in the control cards.
@@ -59,8 +59,14 @@ Recommendations only include lifts that are open and reachable from where you ar
 | --- | --- |
 | Balanced | A mix of vertical pace, short wait, capacity, and ride efficiency |
 | Most vert | The most vertical feet per minute of wait plus ride time |
+| Green runs | Green-rated terrain with the best vertical pace |
 | Blue runs | Blue-rated terrain with the best vertical pace |
+| Black diamonds | Black-rated terrain with the best vertical pace |
+| Double black diamonds | Double-black-rated terrain with the best vertical pace |
+| Terrain park | Terrain park terrain with the best vertical pace |
 | Shortest lines | Open lifts with a projected arrival wait under five minutes |
+
+Terrain goals use the terrain each lift serves. A lift gets terrain park status from the terrain park runs it serves or from the lift editor.
 
 From a lift you just rode, vrtIQ only suggests lifts you can reach through the mountain's connection map. If the best goal lift is not directly reachable, the app suggests one open lift you can take first, and names the final goal. Rider recommendations are spread across lifts by capacity so the board does not send everyone to the same chair.
 

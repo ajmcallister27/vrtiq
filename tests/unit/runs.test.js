@@ -6,6 +6,7 @@ import {
   normalizeRunDifficulty,
   normalizeRunStatus,
   parseReportPalRuns,
+  terrainValuesForRuns,
 } from '../../backend/server/lib/runs.js';
 
 function samplePayload() {
@@ -131,5 +132,18 @@ describe('resort runs scraper helpers', () => {
     expect(parsed.runs.map((run) => run.name)).toEqual(['Big Bill']);
     expect(() => parseReportPalRuns(samplePayload(), { areaName: 'Nowhere' }))
       .toThrow(/Runs area 'Nowhere' was not found.*Alpental, Summit West/);
+  });
+});
+
+describe('lift terrain from served runs', () => {
+  it('includes terrain park runs and keeps display order', () => {
+    const runs = [
+      { kind: 'trail', difficulty: 'double_black' },
+      { kind: 'trail', difficulty: 'green' },
+      { kind: 'terrain_park', difficulty: 'terrain_park' },
+      { kind: 'pipe', difficulty: null },
+      { kind: 'trail', difficulty: null },
+    ];
+    expect(terrainValuesForRuns(runs)).toEqual(['green', 'double_black', 'terrain_park']);
   });
 });

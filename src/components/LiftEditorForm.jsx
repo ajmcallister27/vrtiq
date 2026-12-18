@@ -9,7 +9,7 @@ import { hasMinimumVertices } from '@/lib/mapGeometry';
 
 const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface', 'magic_carpet'];
 const STATUSES = ['open', 'hold', 'wind_hold', 'closed'];
-const TERRAIN = ['green', 'blue', 'black', 'double_black'];
+const TERRAIN = ['green', 'blue', 'black', 'double_black', 'terrain_park'];
 const ZONE_TABS = [
   { key: 'queue_entry_geofence', label: 'Queue line', color: '#D97706' },
   { key: 'chair_load_geofence', label: 'Chair load', color: '#7C3AED' },

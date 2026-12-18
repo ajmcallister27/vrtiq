@@ -249,11 +249,14 @@ describe('admin access levels and next-lift connections', () => {
 
     // Dodge Ridge has the shortest line across the resort but is not directly accessible.
     // A rider can take Julie's first (accessible from Wildside, and can reach Dodge Ridge).
+    // Admin lift edits recalculate every wait state at the resort, so set the
+    // test waits after the PUT request.
     await setWait('dodge-ridge', 1);
     await setWait('julies', 8);
     await setWait('triple-60', 12);
     await setWait('pacific-crest', 14);
     await setWait('central-express', 15);
+    await setWait('silver-fir', 14);
     const routed = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'shortest_lines', count: 1, preview: true,
     });
@@ -278,6 +281,9 @@ describe('admin access levels and next-lift connections', () => {
     await setWait('dodge-ridge', 1);
     await setWait('julies', 8);
     await setWait('triple-60', 12);
+    await setWait('pacific-crest', 14);
+    await setWait('central-express', 15);
+    await setWait('silver-fir', 14);
     const directRouted = await request(app).post('/api/v1/routing/recommend').set(appAccess(appToken)).send({
       from_lift_id: 'wildside', goal: 'shortest_lines', count: 1, preview: true,
     });

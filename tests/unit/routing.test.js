@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignRiders, computeEffectiveWait, expandQueueCandidates, mulberry32, rankCandidates,
+  GOAL_DESCRIPTIONS, GOAL_TERRAIN, ROUTING_GOALS,
 } from '../../backend/server/lib/routing.js';
 
 const lift = (id, overrides = {}) => ({
@@ -47,6 +48,28 @@ describe('daily goal ranking', () => {
     const ranked = rankCandidates(candidates, 'blue_runs');
     expect(ranked.map((c) => c.lift_id).sort()).toEqual(['a-vert', 'c-blue']);
     expect(ranked.every((c) => c.terrain_difficulty.includes('blue'))).toBe(true);
+  });
+
+  it('covers every terrain goal and keeps goal descriptions in sync', () => {
+    expect(ROUTING_GOALS).toEqual(expect.arrayContaining(['green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park']));
+    expect(Object.keys(GOAL_TERRAIN)).toEqual(expect.arrayContaining(['green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park']));
+    for (const goal of ROUTING_GOALS) expect(GOAL_DESCRIPTIONS[goal]).toBeTruthy();
+  });
+
+  it('terrain goals filter by the matching terrain and rank by vertical pace', () => {
+    const terrainLifts = [
+      lift('green-slow', { terrain_difficulty: ['green'], vertical_feet: 400, ride_time_minutes: 5, predicted_arrival_wait_minutes: 4 }),
+      lift('green-fast', { terrain_difficulty: ['green', 'blue'], vertical_feet: 900, ride_time_minutes: 5, predicted_arrival_wait_minutes: 4 }),
+      lift('black-one', { terrain_difficulty: ['black'], vertical_feet: 1200 }),
+      lift('double-one', { terrain_difficulty: ['double_black'], vertical_feet: 1400 }),
+      lift('park-one', { terrain_difficulty: ['terrain_park'], vertical_feet: 700 }),
+    ];
+    expect(rankCandidates(terrainLifts, 'green_runs').map((c) => c.lift_id)).toEqual(['green-fast', 'green-slow']);
+    expect(rankCandidates(terrainLifts, 'blue_runs').map((c) => c.lift_id)).toEqual(['green-fast']);
+    expect(rankCandidates(terrainLifts, 'black_runs').map((c) => c.lift_id)).toEqual(['black-one']);
+    expect(rankCandidates(terrainLifts, 'double_black_runs').map((c) => c.lift_id)).toEqual(['double-one']);
+    expect(rankCandidates(terrainLifts, 'terrain_park').map((c) => c.lift_id)).toEqual(['park-one']);
+    expect(rankCandidates([], 'terrain_park')).toEqual([]);
   });
 
   it('shortest_lines filters to projected waits under 5 minutes', () => {

@@ -34,7 +34,7 @@ import InstallPrompt from '@/components/InstallPrompt';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
 const SELECTED_KEY = 'vrtiq_selected_resorts';
-const GOALS = ['balanced', 'most_vert', 'blue_runs', 'shortest_lines'];
+const GOALS = ['balanced', 'most_vert', 'green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park', 'shortest_lines'];
 
 function readInitialSelection(searchParams) {
   const rawParam = searchParams.get('resorts') || searchParams.get('resort') || '';

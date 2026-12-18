@@ -144,6 +144,10 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await page.getByTestId('goal-most_vert').click();
   await expect(page.getByTestId('goal-most_vert')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();
+  for (const goal of ['green_runs', 'blue_runs', 'black_runs', 'double_black_runs', 'terrain_park']) {
+    await page.getByTestId(`goal-${goal}`).click();
+    await expect(page.getByTestId(`goal-${goal}`)).toHaveAttribute('aria-pressed', 'true');
+  }
   await page.getByTestId('goal-balanced').click();
   await expect(page.getByTestId('goal-balanced')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('recommendation-lift-name')).toBeVisible();

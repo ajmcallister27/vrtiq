@@ -64,8 +64,10 @@ export function TerrainBadges({ terrain = [] }) {
           ? 'bg-walkon text-walkontext'
           : item === 'blue'
             ? 'bg-skyfill text-skytext'
-            : 'bg-ink text-onink';
-        const symbol = item === 'green' ? '●' : item === 'blue' ? '■' : item === 'double_black' ? '◆◆' : '◆';
+            : item === 'terrain_park'
+              ? 'border border-skyborder bg-modfill text-modtext'
+              : 'bg-ink text-onink';
+        const symbol = item === 'green' ? '●' : item === 'blue' ? '■' : item === 'double_black' ? '◆◆' : item === 'terrain_park' ? '✦' : '◆';
         return (
           <span key={item} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold leading-none ${classes}`} title={item.replace('_', ' ')}>
             {symbol}

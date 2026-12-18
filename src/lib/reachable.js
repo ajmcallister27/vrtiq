@@ -45,13 +45,30 @@ function waitOf(lift) {
   return Number.isFinite(displayed) ? displayed : 99;
 }
 
+const GOAL_TERRAIN = {
+  green_runs: 'green',
+  blue_runs: 'blue',
+  black_runs: 'black',
+  double_black_runs: 'double_black',
+  terrain_park: 'terrain_park',
+};
+
+const TERRAIN_GOAL_LABELS = {
+  green_runs: 'green-terrain',
+  blue_runs: 'blue-terrain',
+  black_runs: 'black-terrain',
+  double_black_runs: 'double-black-terrain',
+  terrain_park: 'terrain-park',
+};
+
 function goalCandidates(candidates, goal) {
   if (goal === 'shortest_lines') {
     const fast = candidates.filter((item) => waitOf(item.lift) < 5);
     return fast.length > 0 ? fast : [];
   }
-  if (goal === 'blue_runs') {
-    return candidates.filter((item) => Array.isArray(item.lift.terrain_difficulty) && item.lift.terrain_difficulty.includes('blue'));
+  const terrain = GOAL_TERRAIN[goal];
+  if (terrain) {
+    return candidates.filter((item) => Array.isArray(item.lift.terrain_difficulty) && item.lift.terrain_difficulty.includes(terrain));
   }
   return candidates;
 }
@@ -135,16 +152,17 @@ export function pickBestOfflineLift({ zones = null, board = null, fromLiftId = n
     message = `Recommended ${primary.lift_name}: use the ${primary.queue_side_label.toLowerCase()}${sideHint} — ${primary.predicted_arrival_wait_minutes} min projected wait.`;
   }
   if (!primary) {
+    const terrainLabel = TERRAIN_GOAL_LABELS[goal] || null;
     if (fromLift) {
       message = goal === 'shortest_lines'
         ? `No open lift you can reach from ${fromLift.name} has a wait under 5 minutes right now.`
-        : goal === 'blue_runs'
-          ? `No open blue-terrain lift you can reach from ${fromLift.name} is available right now.`
+        : terrainLabel
+          ? `No open ${terrainLabel} lift you can reach from ${fromLift.name} is available right now.`
           : `No open lift you can reach from ${fromLift.name} is available right now.`;
     } else if (goal === 'shortest_lines') {
       message = 'No open lift has a projected wait under 5 minutes right now. Try Balanced.';
-    } else if (goal === 'blue_runs') {
-      message = 'No open blue-terrain lift is available right now.';
+    } else if (terrainLabel) {
+      message = `No open ${terrainLabel} lift is available right now.`;
     }
   } else if (bridge) {
     message = `Take ${bridge.lift.name} first, then go to ${primary.lift_name}. Your final goal is ${primary.lift_name}: ${primary.predicted_arrival_wait_minutes} min projected wait.`;

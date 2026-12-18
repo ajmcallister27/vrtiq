@@ -19,7 +19,7 @@ export { DAY_TYPES, generateDefaultCurves, geometryCenter } from './liftDefaults
 export const PASS_TIERS = ['independent', 'mid_tier', 'mega_pass'];
 export const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface', 'magic_carpet'];
 export const LIFT_STATUSES = ['open', 'closed', 'hold', 'wind_hold'];
-export const TERRAIN_DIFFICULTIES = ['green', 'blue', 'black', 'double_black'];
+export const TERRAIN_DIFFICULTIES = ['green', 'blue', 'black', 'double_black', 'terrain_park'];
 export const FEED_TYPES = ['manual', 'json_endpoint', 'html_scraper'];
 export const ROLES = ['super_admin', 'resort_operator'];
 export const ACCESS_LEVELS = ['super_admin', 'manager', 'operator', 'viewer'];

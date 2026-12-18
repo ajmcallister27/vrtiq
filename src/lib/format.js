@@ -21,6 +21,7 @@ export const TERRAIN_LABELS = {
   blue: 'Blue',
   black: 'Black',
   double_black: 'Double black',
+  terrain_park: 'Terrain park',
 };
 
 export const PASS_TIER_LABELS = {
@@ -31,7 +32,11 @@ export const PASS_TIER_LABELS = {
 
 export const GOAL_LABELS = {
   most_vert: 'Most vertical',
+  green_runs: 'Green runs',
   blue_runs: 'Blue runs',
+  black_runs: 'Black diamonds',
+  double_black_runs: 'Double black diamonds',
+  terrain_park: 'Terrain park',
   shortest_lines: 'Shortest lines',
   balanced: 'Best overall',
 };
@@ -168,6 +173,7 @@ export function terrainBadgeClass(terrain) {
   if (terrain === 'green') return 'bg-walkon text-walkontext border-line';
   if (terrain === 'blue') return 'bg-skyfill text-skytext border-skyborder';
   if (terrain === 'black') return 'bg-ink text-onink border-ink';
+  if (terrain === 'terrain_park') return 'bg-modfill text-modtext border-line';
   return 'bg-ink text-onink border-ink ring-1 ring-inset ring-onink/40';
 }
 
@@ -176,5 +182,6 @@ export function terrainSymbol(terrain) {
   if (terrain === 'blue') return '■';
   if (terrain === 'black') return '◆';
   if (terrain === 'double_black') return '◆◆';
+  if (terrain === 'terrain_park') return '✦';
   return '•';
 }
