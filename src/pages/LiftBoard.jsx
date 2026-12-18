@@ -32,6 +32,7 @@ import RunReport from '@/components/RunReport';
 import VoicePanel from '@/components/VoicePanel';
 import InstallPrompt from '@/components/InstallPrompt';
 import { buildLiftsById, runsToTakeForRecommendation } from '@/lib/runChoice';
+import { hasOpenLifts as resortHasOpenLifts, sortLifts, sortResorts } from '@/lib/sortLists';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
 const SELECTED_KEY = 'vrtiq_selected_resorts';
@@ -933,21 +934,22 @@ export default function LiftBoard() {
                     <p className="mt-1 text-sm text-muted">Open the Resorts tab to pick a favorite mountain.</p>
                   </div>
                 ) : (
-                  boardResorts.map((resort) => {
+                  sortResorts(boardResorts).map((resort) => {
                     const summary = summaryOf(resort);
-                    const lifts = Array.isArray(resort.lifts) ? resort.lifts : [];
-                    const hasOpenLifts = Number(summary.open_lifts_count) > 0;
+                    const lifts = sortLifts(Array.isArray(resort.lifts) ? resort.lifts : []);
+                    const hasOpenLifts = resortHasOpenLifts(resort);
                     return (
                       <details
                         key={resort.id}
-                        open
+                        open={hasOpenLifts}
                         data-testid={`resort-section-${resort.id}`}
-                        className="group mb-5 scroll-mt-24 overflow-hidden rounded-3xl border border-line bg-surface/60"
+                        data-closed={hasOpenLifts ? undefined : 'true'}
+                        className={`group scroll-mt-24 overflow-hidden rounded-3xl border border-line bg-surface/60 ${hasOpenLifts ? 'mb-5' : 'mb-3'}`}
                       >
-                        <summary className="flex cursor-pointer list-none items-start justify-between gap-3 p-4 transition hover:bg-canvas/50 [&::-webkit-details-marker]:hidden sm:p-5">
+                        <summary className={`flex cursor-pointer list-none items-start justify-between gap-3 transition hover:bg-canvas/50 [&::-webkit-details-marker]:hidden ${hasOpenLifts ? 'p-4 sm:p-5' : 'p-3 sm:p-4'}`}>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                              <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">{resort.name}</h2>
+                              <h2 className={`font-display font-bold text-ink ${hasOpenLifts ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'}`}>{resort.name}</h2>
                               {resortAverageWaitText(summary) ? (
                                 <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(summary.avg_wait_minutes)}`}>
                                   {resortAverageWaitText(summary)}
@@ -1074,20 +1076,21 @@ export default function LiftBoard() {
                     <p className="mt-1 text-sm text-muted">Search above to add a favorite mountain.</p>
                   </div>
                 ) : (
-                  boardResorts.map((resort) => {
+                  sortResorts(boardResorts).map((resort) => {
                     const summary = summaryOf(resort);
                     const lifts = Array.isArray(resort.lifts) ? resort.lifts : [];
-                    const hasOpenLifts = Number(summary.open_lifts_count) > 0;
+                    const hasOpenLifts = resortHasOpenLifts(resort);
                     return (
                       <details
                         key={resort.id}
                         data-testid={`favorite-resort-${resort.id}`}
-                        className="group card mb-3 scroll-mt-24 overflow-hidden"
+                        data-closed={hasOpenLifts ? undefined : 'true'}
+                        className={`group card mb-3 scroll-mt-24 overflow-hidden ${hasOpenLifts ? '' : 'bg-surface/70'}`}
                       >
-                        <summary className="flex cursor-pointer list-none items-start justify-between gap-3 p-4 transition hover:bg-canvas/50 [&::-webkit-details-marker]:hidden sm:p-5">
+                        <summary className={`flex cursor-pointer list-none items-start justify-between gap-3 transition hover:bg-canvas/50 [&::-webkit-details-marker]:hidden ${hasOpenLifts ? 'p-4 sm:p-5' : 'p-3 sm:p-4'}`}>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                              <h2 className="font-display text-lg font-bold text-ink sm:text-xl">{resort.name}</h2>
+                              <h2 className={`font-display font-bold text-ink ${hasOpenLifts ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'}`}>{resort.name}</h2>
                               {resortAverageWaitText(summary) ? (
                                 <span data-testid={`resort-avg-wait-${resort.id}`} className={`rounded-full px-2.5 py-1 text-xs font-bold ${waitBadgeClass(summary.avg_wait_minutes)}`}>
                                   {resortAverageWaitText(summary)}

@@ -150,6 +150,7 @@ export const api = {
     snowInsight: (resortId) => request('/admin/insights/snow', { query: resortId ? { resort_id: resortId } : undefined }),
     analytics: (resortId) => request('/admin/analytics', { query: resortId ? { resort_id: resortId } : undefined }),
     liftActivity: (liftId) => request(`/admin/lifts/${liftId}/activity`),
+    waitHistory: (liftId, params) => request(`/admin/lifts/${liftId}/wait-history`, { query: params }),
     refreshSnow: (resortId) => request('/admin/snow/refresh', { method: 'POST', body: { resort_id: resortId }, timeoutMs: 30000 }),
     syncRuns: (resortId) => request(`/admin/resorts/${resortId}/runs/sync`, { method: 'POST', timeoutMs: 30000 }),
     setLiftStatus: (liftId, payload) => request(`/admin/lifts/${liftId}/status`, { method: 'POST', body: payload }),

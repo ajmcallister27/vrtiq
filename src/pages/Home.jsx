@@ -13,6 +13,7 @@ import { getOnboardingMode, getRoutingGoal, setOnboardingMode } from '@/lib/onbo
 import { getPinnedLiftIds } from '@/lib/pins';
 import { GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
+import { liftStatusRank, sortLifts } from '@/lib/sortLists';
 import { buildAlertsTestCue, buildNextLiftCue } from '@/lib/cues';
 import {
   enableNotifications, getNotificationPermission, notificationsSupported, readNotificationsEnabled, writeNotificationsEnabled,
@@ -231,7 +232,10 @@ export default function Home() {
     for (const resort of board?.resorts || []) {
       for (const lift of resort.lifts || []) byId.set(lift.id, { lift, resort });
     }
-    return pinned.map((id) => byId.get(id)).filter(Boolean);
+    const rows = pinned.map((id) => byId.get(id)).filter(Boolean);
+    const sorted = sortLifts(rows.map((row) => row.lift));
+    const order = new Map(sorted.map((lift, index) => [lift.id, index]));
+    return rows.sort((a, b) => order.get(a.lift.id) - order.get(b.lift.id));
   }, [board, pinned]);
 
   const best = recommendation?.primary || null;
@@ -359,35 +363,65 @@ export default function Home() {
             No pinned lifts yet. Star a lift on Lift times to see it here at a glance.
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {pinnedRows.map(({ lift, resort }) => {
               const state = lift.state || {};
               const open = lift.status === 'open';
+              const compact = liftStatusRank(lift.status) > 0;
               const queueSides = open ? getQueueSideEntries(lift) : [];
               const fasterSide = queueSides.length >= 2 ? pickFasterQueueSide(lift) : null;
+              if (compact) {
+                // Closed and on-hold pins sit at the bottom in a compact row.
+                return (
+                  <div
+                    key={lift.id}
+                    data-testid={`glance-lift-${lift.id}`}
+                    data-compact="true"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/70 px-4 py-3 text-ink"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="break-words font-display text-xl font-bold leading-tight tracking-tight text-ink sm:text-2xl">
+                          {lift.name}
+                        </h2>
+                        <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
+                        <LiftMotionBadge motion={lift.motion} liftId={`glance-${lift.id}`} />
+                      </div>
+                      <div className="mt-1 text-xs font-semibold text-muted sm:text-sm">
+                        {resort.name} · {resort.region}
+                      </div>
+                    </div>
+                    <WaitBadge
+                      minutes={state.displayed_wait_minutes}
+                      status={lift.status}
+                      liftId={`glance-wait-${lift.id}`}
+                    />
+                  </div>
+                );
+              }
               return (
                 <div
                   key={lift.id}
                   data-testid={`glance-lift-${lift.id}`}
-                  className="flex flex-col gap-5 rounded-[2rem] border border-line bg-surface p-5 text-ink shadow-card sm:p-7 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between"
+                  className="flex flex-col gap-4 rounded-[2rem] border border-line bg-surface p-4 text-ink shadow-card sm:p-6 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="break-words font-display text-4xl font-bold leading-none tracking-tight text-ink sm:text-5xl">
+                      <h2 className="break-words font-display text-3xl font-bold leading-none tracking-tight text-ink sm:text-4xl">
                         {lift.name}
                       </h2>
                       <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
                       <LiftMotionBadge motion={lift.motion} liftId={`glance-${lift.id}`} />
                     </div>
-                    <div className="mt-3 text-base font-semibold text-muted sm:text-xl">
+                    <div className="mt-2 text-sm font-semibold text-muted sm:text-lg">
                       {resort.name} · {resort.region}
                     </div>
-                    <div className="mt-1 text-sm font-medium text-muted sm:text-base">
+                    <div className="mt-1 text-xs font-medium text-muted sm:text-sm">
                       {provenanceText(state)}
                     </div>
                     {queueSides.length >= 2 && (
                       <div data-testid={`glance-queue-lines-${lift.id}`} className="mt-2">
-                        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold sm:text-base">
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold sm:text-sm">
                           {queueSides.map((side) => (
                             <span key={side.side} className={`rounded-full px-3 py-1 ${fasterSide?.side === side.side ? 'bg-skyfill font-bold text-skytext' : 'border border-line bg-canvas text-muted'}`}>
                               {side.label} {side.predicted_wait_minutes} min
@@ -397,16 +431,16 @@ export default function Home() {
                             {fasterSide ? `Use the ${fasterSide.label.toLowerCase()}` : 'Lines look even'}
                           </span>
                         </div>
-                        <div data-testid={`glance-queue-hint-${lift.id}`} className="mt-1 text-xs font-medium text-muted">
+                        <div data-testid={`glance-queue-hint-${lift.id}`} className="mt-1 text-[11px] font-medium text-muted">
                           {QUEUE_SIDE_HINT}
                         </div>
                       </div>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-start lg:justify-end lg:gap-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-start lg:justify-end lg:gap-5">
                     <div className="text-left lg:text-right">
-                      <div className="text-xs font-bold uppercase tracking-wider text-muted sm:text-sm">At the bottom</div>
-                      <div className="font-display text-3xl font-bold tabular-nums text-ink sm:text-4xl">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-muted sm:text-xs">At the bottom</div>
+                      <div className="font-display text-2xl font-bold tabular-nums text-ink sm:text-3xl">
                         {open ? `about ${state.predicted_arrival_wait_minutes} min` : '—'}
                       </div>
                     </div>

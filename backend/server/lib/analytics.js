@@ -727,3 +727,330 @@ export async function getLiftActivity(db, { lift, resort, now = new Date() } = {
     recent_waits: recentWaits,
   };
 }
+
+export const WAIT_HISTORY_MAX_DAYS = 366;
+export const WAIT_HISTORY_MAX_POINTS = 4000;
+
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const CLOCK_PATTERN = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+const WAIT_SOURCE_LABELS = {
+  passive_geofence: 'App riders',
+  rfid_scan: 'RFID scans',
+  instructor_seed: 'Staff sample',
+  simulator: 'Test data',
+};
+
+function isValidDateOnly(value) {
+  if (typeof value !== 'string') return false;
+  const match = DATE_ONLY_PATTERN.exec(value.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseClockMinutes(value, fallback) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const match = CLOCK_PATTERN.exec(String(value).trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const second = match[3] ? Number(match[3]) : 0;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return null;
+  return hour * 60 + minute;
+}
+
+function formatClockMinutes(minutes) {
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function daysBetweenDates(fromDate, toDate) {
+  const fromMs = Date.parse(`${fromDate}T12:00:00Z`);
+  const toMs = Date.parse(`${toDate}T12:00:00Z`);
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+function timeZoneOffsetMs(timezone, ms) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone || 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms));
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const hour = Number(map.hour) === 24 ? 0 : Number(map.hour);
+  const asUtc = Date.UTC(Number(map.year), Number(map.month) - 1, Number(map.day), hour, Number(map.minute), Number(map.second));
+  return asUtc - ms;
+}
+
+/** Convert a local date and minute of day at the resort into a UTC Date. */
+export function localDateTimeToUtc(dateString, minutesOfDay, timezone) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const hour = Math.floor(minutesOfDay / 60);
+  const minute = minutesOfDay % 60;
+  const naiveUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  const tz = timezone || 'America/Los_Angeles';
+  let utcMs = naiveUtc - timeZoneOffsetMs(tz, naiveUtc);
+  utcMs = naiveUtc - timeZoneOffsetMs(tz, utcMs);
+  return new Date(utcMs);
+}
+
+function localDatePartsFor(timezone, value) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone || 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value));
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const hour = Number(map.hour) === 24 ? 0 : Number(map.hour);
+  const minute = Number(map.minute);
+  return {
+    dateString: `${map.year}-${map.month}-${map.day}`,
+    hour,
+    minute,
+    minutesOfDay: hour * 60 + minute,
+    time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+  };
+}
+
+function capHistoryPoints(items) {
+  if (items.length <= WAIT_HISTORY_MAX_POINTS) return { items, sampled: false };
+  const stride = Math.ceil(items.length / WAIT_HISTORY_MAX_POINTS);
+  const sampled = [];
+  for (let index = 0; index < items.length; index += stride) sampled.push(items[index]);
+  if (sampled[sampled.length - 1] !== items[items.length - 1]) sampled.push(items[items.length - 1]);
+  return { items: sampled, sampled: true };
+}
+
+/**
+ * Historical waits for one lift. The admin picks a local date range and a local
+ * time-of-day window. Returns measured waits from riders, forecasts, and hourly
+ * buckets for a detailed graph.
+ */
+export async function getLiftWaitHistory(db, {
+  lift,
+  resort,
+  from = null,
+  to = null,
+  startTime = null,
+  endTime = null,
+  now = new Date(),
+} = {}) {
+  if (!lift?.id) throw badRequest('A lift is required.');
+  const nowDate = new Date(now);
+  const timezone = resort?.timezone || 'America/Los_Angeles';
+  const todayDate = localDateFor(timezone, nowDate);
+  const fromDate = from === null || from === undefined || String(from).trim() === '' ? addDaysDateString(todayDate, -6) : String(from).trim();
+  const toDate = to === null || to === undefined || String(to).trim() === '' ? todayDate : String(to).trim();
+  if (!isValidDateOnly(fromDate)) throw badRequest('from must be a date in YYYY-MM-DD format.');
+  if (!isValidDateOnly(toDate)) throw badRequest('to must be a date in YYYY-MM-DD format.');
+  if (fromDate > toDate) throw badRequest('from must be on or before to.');
+  const spanDays = daysBetweenDates(fromDate, toDate) + 1;
+  if (spanDays > WAIT_HISTORY_MAX_DAYS) throw badRequest(`The date range can be at most ${WAIT_HISTORY_MAX_DAYS} days.`);
+  const startMinutes = parseClockMinutes(startTime, 0);
+  const endMinutes = parseClockMinutes(endTime, 23 * 60 + 59);
+  if (startMinutes === null) throw badRequest('start_time must be a time like 08:00.');
+  if (endMinutes === null) throw badRequest('end_time must be a time like 17:00.');
+  if (endMinutes < startMinutes) throw badRequest('end_time must be at or after start_time.');
+
+  const fromIso = localDateTimeToUtc(fromDate, startMinutes, timezone).toISOString();
+  const toExclusiveIso = new Date(localDateTimeToUtc(toDate, endMinutes, timezone).getTime() + 60_000).toISOString();
+  const lookbackIso = new Date(new Date(fromIso).getTime() - EVALUATION_WINDOW_MINUTES * 60_000).toISOString();
+
+  const observationRows = await all(
+    db,
+    `SELECT observation_id, observed_at_utc, wait_seconds, source
+       FROM anonymized_queue_observations
+      WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc < ?
+      ORDER BY observed_at_utc ASC`,
+    lift.id,
+    fromIso,
+    toExclusiveIso
+  );
+  const predictionRows = await all(
+    db,
+    `SELECT predicted_at_utc, displayed_wait_minutes
+       FROM wait_predictions
+      WHERE lift_id = ? AND predicted_at_utc >= ? AND predicted_at_utc < ?
+      ORDER BY predicted_at_utc ASC`,
+    lift.id,
+    lookbackIso,
+    toExclusiveIso
+  );
+  const evaluationRows = await all(
+    db,
+    `SELECT observation_id, predicted_wait_minutes, error_minutes, abs_error_minutes
+       FROM prediction_evaluations
+      WHERE lift_id = ? AND observed_at_utc >= ? AND observed_at_utc < ?`,
+    lift.id,
+    fromIso,
+    toExclusiveIso
+  );
+
+  const inWindow = (value) => {
+    const local = localDatePartsFor(timezone, value);
+    if (local.dateString < fromDate || local.dateString > toDate) return false;
+    return local.minutesOfDay >= startMinutes && local.minutesOfDay <= endMinutes;
+  };
+
+  const evaluationByObservation = new Map(evaluationRows.map((row) => [row.observation_id, row]));
+  const hourlyMap = new Map();
+  const bucketFor = (local) => {
+    const key = `${local.dateString}T${String(local.hour).padStart(2, '0')}`;
+    let bucket = hourlyMap.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        local_date: local.dateString,
+        hour: local.hour,
+        hour_start_utc: localDateTimeToUtc(local.dateString, local.hour * 60, timezone).toISOString(),
+        obsSum: 0,
+        obsCount: 0,
+        obsMax: 0,
+        predSum: 0,
+        predCount: 0,
+      };
+      hourlyMap.set(key, bucket);
+    }
+    return bucket;
+  };
+
+  const observations = [];
+  let outlierCount = 0;
+  for (const obs of observationRows) {
+    if (!inWindow(obs.observed_at_utc)) continue;
+    const local = localDatePartsFor(timezone, obs.observed_at_utc);
+    const evaluation = evaluationByObservation.get(obs.observation_id) || null;
+    const previousPrediction = evaluation ? null : findPredictionBefore(predictionRows, obs.observed_at_utc);
+    const predictedRaw = evaluation ? Number(evaluation.predicted_wait_minutes) : (previousPrediction ? Number(previousPrediction.displayed_wait_minutes) : null);
+    const predicted = predictedRaw !== null && Number.isFinite(predictedRaw) ? round1(predictedRaw) : null;
+    const waitMinutes = round1((Number(obs.wait_seconds) || 0) / 60);
+    const errorMinutes = evaluation
+      ? round1(Number(evaluation.error_minutes) || 0)
+      : (predicted === null ? null : round1(predicted - waitMinutes));
+    const absErrorMinutes = evaluation
+      ? round1(Number(evaluation.abs_error_minutes) || 0)
+      : (predicted === null ? null : round1(Math.abs(predicted - waitMinutes)));
+    const flag = classifyWaitOutlier({ waitSeconds: obs.wait_seconds, expectedMinutes: predicted });
+    if (flag) outlierCount += 1;
+    observations.push({
+      observed_at_utc: obs.observed_at_utc,
+      local_date: local.dateString,
+      local_time: local.time,
+      hour: local.hour,
+      wait_minutes: waitMinutes,
+      predicted_wait_minutes: predicted,
+      error_minutes: errorMinutes,
+      abs_error_minutes: absErrorMinutes,
+      outlier: Boolean(flag),
+      outlier_label: flag ? outlierFlagLabel(flag) : null,
+      source_label: WAIT_SOURCE_LABELS[obs.source] || 'App data',
+    });
+    const bucket = bucketFor(local);
+    bucket.obsSum += waitMinutes;
+    bucket.obsCount += 1;
+    bucket.obsMax = Math.max(bucket.obsMax, waitMinutes);
+  }
+
+  const predictions = [];
+  for (const row of predictionRows) {
+    if (!inWindow(row.predicted_at_utc)) continue;
+    const local = localDatePartsFor(timezone, row.predicted_at_utc);
+    const waitMinutes = round1(Number(row.displayed_wait_minutes) || 0);
+    predictions.push({
+      predicted_at_utc: row.predicted_at_utc,
+      local_date: local.dateString,
+      local_time: local.time,
+      hour: local.hour,
+      wait_minutes: waitMinutes,
+    });
+    const bucket = bucketFor(local);
+    bucket.predSum += waitMinutes;
+    bucket.predCount += 1;
+  }
+
+  const hourly = [...hourlyMap.values()]
+    .map((bucket) => ({
+      key: bucket.key,
+      local_date: bucket.local_date,
+      hour: bucket.hour,
+      hour_start_utc: bucket.hour_start_utc,
+      observations: bucket.obsCount,
+      avg_wait_minutes: bucket.obsCount > 0 ? round1(bucket.obsSum / bucket.obsCount) : null,
+      max_wait_minutes: bucket.obsCount > 0 ? round1(bucket.obsMax) : null,
+      predictions: bucket.predCount,
+      avg_predicted_minutes: bucket.predCount > 0 ? round1(bucket.predSum / bucket.predCount) : null,
+    }))
+    .sort((a, b) => new Date(a.hour_start_utc).getTime() - new Date(b.hour_start_utc).getTime());
+
+  let waitSum = 0;
+  let waitMin = Number.POSITIVE_INFINITY;
+  let waitMax = Number.NEGATIVE_INFINITY;
+  let errorSum = 0;
+  let errorCount = 0;
+  let withinCount = 0;
+  for (const item of observations) {
+    waitSum += item.wait_minutes;
+    waitMin = Math.min(waitMin, item.wait_minutes);
+    waitMax = Math.max(waitMax, item.wait_minutes);
+    if (item.abs_error_minutes !== null) {
+      errorSum += item.abs_error_minutes;
+      errorCount += 1;
+      if (item.abs_error_minutes <= ACCURACY_WITHIN_MINUTES) withinCount += 1;
+    }
+  }
+  const predictionSum = predictions.reduce((sum, item) => sum + item.wait_minutes, 0);
+  const obsCapped = capHistoryPoints(observations);
+  const predCapped = capHistoryPoints(predictions);
+  const hourlyCapped = capHistoryPoints(hourly);
+
+  return {
+    generated_at: nowIso(nowDate),
+    lift: {
+      id: lift.id,
+      name: lift.name,
+      resort_id: lift.resort_id,
+      resort_name: resort?.name || '',
+      status: lift.status || 'unknown',
+      timezone,
+    },
+    range: {
+      from_date: fromDate,
+      to_date: toDate,
+      start_time: formatClockMinutes(startMinutes),
+      end_time: formatClockMinutes(endMinutes),
+      from_utc: fromIso,
+      to_utc: toExclusiveIso,
+      days: spanDays,
+      timezone,
+    },
+    summary: {
+      observations: observations.length,
+      predictions: predictions.length,
+      evaluated: errorCount,
+      avg_wait_minutes: observations.length > 0 ? round1(waitSum / observations.length) : null,
+      min_wait_minutes: observations.length > 0 ? round1(waitMin) : null,
+      max_wait_minutes: observations.length > 0 ? round1(waitMax) : null,
+      avg_predicted_minutes: predictions.length > 0 ? round1(predictionSum / predictions.length) : null,
+      avg_abs_error_minutes: errorCount > 0 ? round1(errorSum / errorCount) : null,
+      within_3_min_pct: errorCount > 0 ? Math.round((withinCount / errorCount) * 100) : null,
+      outliers: outlierCount,
+    },
+    observations: obsCapped.items,
+    hourly: hourlyCapped.items,
+    predictions: predCapped.items,
+    sampled: obsCapped.sampled || predCapped.sampled || hourlyCapped.sampled,
+  };
+}

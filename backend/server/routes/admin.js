@@ -8,7 +8,7 @@ import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
 import { getLatestSnow, serializeSnow } from '../lib/board.js';
 import { buildSnowDemandInsights, loadResortSnowSamples, refreshResortSnow, triggerSnowRefresh } from '../lib/snow.js';
-import { buildAdminAnalytics, getLiftActivity } from '../lib/analytics.js';
+import { buildAdminAnalytics, getLiftActivity, getLiftWaitHistory } from '../lib/analytics.js';
 import { autoCreateLift, autoCreateResort } from '../lib/resortSetup.js';
 import {
   ACCESS_LEVELS,
@@ -126,6 +126,27 @@ export function createAdminRouter(db) {
       assertResortAccess(req.user, lift.resort_id);
       const resort = await getResortRow(lift.resort_id);
       res.json(await getLiftActivity(db, { lift, resort, now: new Date() }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Historical wait graph for one lift with a local date range and time range.
+  router.get('/lifts/:id/wait-history', async (req, res, next) => {
+    try {
+      const lift = await get(db, 'SELECT * FROM lifts WHERE id = ?', req.params.id);
+      if (!lift) throw httpError(404, 'Lift not found.');
+      assertResortAccess(req.user, lift.resort_id);
+      const resort = await getResortRow(lift.resort_id);
+      res.json(await getLiftWaitHistory(db, {
+        lift,
+        resort,
+        from: req.query.from,
+        to: req.query.to,
+        startTime: req.query.start_time,
+        endTime: req.query.end_time,
+        now: new Date(),
+      }));
     } catch (error) {
       next(error);
     }

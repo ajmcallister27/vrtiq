@@ -103,6 +103,10 @@ test('at a glance home and public board: onboarding, snow data on predictions, g
   await expect(page.getByTestId('recommendation-card')).toBeVisible();
   await expect(page.getByTestId('lift-card-armstrong-express')).toBeVisible();
   await expect(page.getByTestId('lift-card-dodge-ridge')).toBeVisible();
+  // Open lifts come first. Closed lifts sit at the bottom in a compact card.
+  const alpentalCardIds = await page.locator('[data-testid="resort-section-alpental"] [data-testid^="lift-card-"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-testid')));
+  expect(alpentalCardIds[alpentalCardIds.length - 1]).toBe('lift-card-sessel');
+  await expect(page.getByTestId('lift-card-sessel')).toHaveAttribute('data-compact', 'true');
   await expect(page.getByRole('heading', { level: 2, name: 'Alpental', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Summit at Snoqualmie-West', exact: true })).toBeVisible();
   await expect(page.getByTestId('comparison-banner')).toHaveCount(0);
@@ -612,6 +616,19 @@ test('admin: footer link, login required, no public demo credentials, snow graph
   await expect(page.getByTestId('lift-activity-chair-2')).toBeVisible();
   await expect(page.getByTestId('lift-activity-recent-chair-2')).toBeVisible();
 
+  // Historical wait graph: pick one lift, a date range, and a time range.
+  await expect(page.getByTestId('admin-wait-history')).toBeVisible();
+  await expect(page.getByTestId('admin-history-from')).toBeVisible();
+  await expect(page.getByTestId('admin-history-to')).toBeVisible();
+  await expect(page.getByTestId('admin-history-start')).toBeVisible();
+  await expect(page.getByTestId('admin-history-end')).toBeVisible();
+  await page.getByTestId('admin-history-lift').selectOption('chair-2');
+  await expect(page.getByTestId('admin-wait-history-chart').locator('svg').first()).toBeVisible();
+  await expect(page.getByTestId('admin-wait-history-empty')).toHaveCount(0);
+  await page.getByTestId('admin-history-from').fill('2030-01-01');
+  await page.getByTestId('admin-history-to').fill('2030-01-01');
+  await expect(page.getByTestId('admin-wait-history-empty')).toBeVisible();
+
   // Snow and lift data live on the Mountains & lifts page.
   await page.getByTestId('admin-nav-lifts').click();
   await expect(page).toHaveURL(/\/admin$/);
@@ -800,6 +817,7 @@ test('admin analytics is mobile friendly', async ({ browser }) => {
   await expect(page).toHaveURL(/\/admin\/analytics$/);
   await expect(page.getByTestId('admin-analytics')).toBeVisible();
   await expect(page.getByTestId('admin-usage-chart').locator('svg').first()).toBeVisible();
+  await expect(page.getByTestId('admin-wait-history')).toBeVisible();
   await expect(page.getByTestId('admin-outliers')).toBeVisible();
   await page.getByTestId('analytics-lift-toggle-armstrong-express').click();
   await expect(page.getByTestId('lift-activity-armstrong-express')).toBeVisible();

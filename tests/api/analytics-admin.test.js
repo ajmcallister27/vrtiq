@@ -276,4 +276,97 @@ describe('admin analytics: app use, prediction accuracy, live lift riders, outli
     expect(moving.body.lift_status).toMatchObject({ status: 'open', auto_status: false });
     expect(await countForLift()).toBe(3);
   });
+
+  it('returns a lift wait history for a picked date and time range', async () => {
+    // Fixed local times at Alpental (PST, UTC-8 on these dates).
+    const observations = [
+      { id: 'history-obs-1', at: '2024-02-10T18:00:00.000Z', seconds: 600, source: 'passive_geofence' }, // 10:00 local, 10 min
+      { id: 'history-obs-2', at: '2024-02-10T23:00:00.000Z', seconds: 1800, source: 'rfid_scan' }, // 15:00 local, 30 min
+      { id: 'history-obs-3', at: '2024-02-11T18:30:00.000Z', seconds: 900, source: 'passive_geofence' }, // 10:30 local, 15 min
+    ];
+    for (const item of observations) {
+      await run(
+        db,
+        'INSERT INTO anonymized_queue_observations (observation_id, lift_id, observed_at_utc, wait_seconds, source) VALUES (?, ?, ?, ?, ?)',
+        item.id, 'armstrong-express', item.at, item.seconds, item.source
+      );
+    }
+    const predictions = [
+      { id: 'history-pred-1', at: '2024-02-10T17:55:00.000Z', minutes: 12 }, // 09:55 local
+      { id: 'history-pred-2', at: '2024-02-10T22:55:00.000Z', minutes: 20 }, // 14:55 local
+      { id: 'history-pred-3', at: '2024-02-11T18:20:00.000Z', minutes: 11 }, // 10:20 local
+    ];
+    for (const item of predictions) {
+      await run(
+        db,
+        `INSERT INTO wait_predictions (id, resort_id, lift_id, predicted_at_utc, displayed_wait_minutes, forecast_wait_minutes, predicted_arrival_wait_minutes, data_mode, confidence_score, created_at)
+         VALUES (?, 'alpental', 'armstrong-express', ?, ?, ?, ?, 'predictive_forecast', 0.5, ?)`,
+        item.id, item.at, item.minutes, item.minutes, item.minutes, item.at
+      );
+    }
+
+    const baseRequest = () => request(app).get('/api/v1/admin/lifts/armstrong-express/wait-history').set(auth(superToken));
+    expect((await request(app).get('/api/v1/admin/lifts/armstrong-express/wait-history')).status).toBe(401);
+    expect((await request(app).get('/api/v1/admin/lifts/julies/wait-history').set(auth(operatorToken))).status).toBe(403);
+    expect((await request(app).get('/api/v1/admin/lifts/not-a-lift/wait-history').set(auth(superToken))).status).toBe(404);
+    expect((await request(app).get('/api/v1/admin/lifts/armstrong-express/wait-history').query({ from: '2024-02-10', to: '2024-02-11' }).set(auth(operatorToken))).status).toBe(200);
+
+    const full = await baseRequest().query({ from: '2024-02-10', to: '2024-02-11', start_time: '00:00', end_time: '23:59' });
+    expect(full.status).toBe(200);
+    expect(full.body.lift).toMatchObject({
+      id: 'armstrong-express', name: 'Armstrong Express', resort_id: 'alpental', timezone: 'America/Los_Angeles',
+    });
+    expect(full.body.range).toMatchObject({
+      from_date: '2024-02-10', to_date: '2024-02-11', start_time: '00:00', end_time: '23:59', from_utc: '2024-02-10T08:00:00.000Z', days: 2,
+    });
+    expect(full.body.summary).toMatchObject({
+      observations: 3,
+      predictions: 3,
+      evaluated: 3,
+      avg_wait_minutes: 18.3,
+      min_wait_minutes: 10,
+      max_wait_minutes: 30,
+      avg_abs_error_minutes: 5.3,
+      within_3_min_pct: 33,
+      outliers: 0,
+    });
+    expect(full.body.observations.map((item) => item.local_time)).toEqual(['10:00', '15:00', '10:30']);
+    expect(full.body.observations.map((item) => item.wait_minutes)).toEqual([10, 30, 15]);
+    expect(full.body.observations.map((item) => item.predicted_wait_minutes)).toEqual([12, 20, 11]);
+    expect(full.body.observations.map((item) => item.abs_error_minutes)).toEqual([2, 10, 4]);
+    expect(full.body.observations.map((item) => item.source_label)).toEqual(['App riders', 'RFID scans', 'App riders']);
+    expect(full.body.predictions.map((item) => item.wait_minutes)).toEqual([12, 20, 11]);
+    const feb10Hour10 = full.body.hourly.find((item) => item.local_date === '2024-02-10' && item.hour === 10);
+    expect(feb10Hour10).toMatchObject({ avg_wait_minutes: 10, max_wait_minutes: 10, observations: 1, hour_start_utc: '2024-02-10T18:00:00.000Z' });
+    const feb11Hour10 = full.body.hourly.find((item) => item.local_date === '2024-02-11' && item.hour === 10);
+    expect(feb11Hour10).toMatchObject({ avg_wait_minutes: 15, observations: 1, predictions: 1, avg_predicted_minutes: 11 });
+    expect(JSON.stringify(full.body)).not.toContain('passive_geofence');
+    expect(JSON.stringify(full.body)).not.toContain('rfid_scan');
+
+    const morning = await baseRequest().query({ from: '2024-02-10', to: '2024-02-11', start_time: '09:00', end_time: '12:00' });
+    expect(morning.status).toBe(200);
+    expect(morning.body.summary.observations).toBe(2);
+    expect(morning.body.observations.map((item) => item.local_time)).toEqual(['10:00', '10:30']);
+    expect(morning.body.summary.predictions).toBe(2);
+    expect(morning.body.predictions.map((item) => item.local_time)).toEqual(['09:55', '10:20']);
+
+    const oneDay = await baseRequest().query({ from: '2024-02-11', to: '2024-02-11' });
+    expect(oneDay.status).toBe(200);
+    expect(oneDay.body.summary.observations).toBe(1);
+    expect(oneDay.body.observations[0]).toMatchObject({ local_time: '10:30', wait_minutes: 15, predicted_wait_minutes: 11 });
+    expect(oneDay.body.summary.predictions).toBe(1);
+
+    const defaults = await baseRequest();
+    expect(defaults.status).toBe(200);
+    expect(defaults.body.range.start_time).toBe('00:00');
+    expect(defaults.body.range.end_time).toBe('23:59');
+    expect(defaults.body.range.days).toBe(7);
+
+    expect((await baseRequest().query({ from: '2024-13-40' })).status).toBe(400);
+    expect((await baseRequest().query({ to: 'not-a-date' })).status).toBe(400);
+    expect((await baseRequest().query({ from: '2024-02-12', to: '2024-02-10' })).status).toBe(400);
+    expect((await baseRequest().query({ start_time: '25:00' })).status).toBe(400);
+    expect((await baseRequest().query({ start_time: '17:00', end_time: '08:00' })).status).toBe(400);
+    expect((await baseRequest().query({ from: '2023-01-01', to: '2024-02-10' })).status).toBe(400);
+  });
 });

@@ -35,9 +35,9 @@ Internal documentation is built from [`content/docs.md`](../content/docs.md) int
 | --- | --- |
 | `main.jsx` | Entry point: preview storage, theme boot, manual service-worker registration |
 | `App.jsx` | Routes, lazy loading, providers, presence heartbeat, preview bridge, error boundary |
-| `pages/Home.jsx` | At a glance: best lift, pinned lifts, large alerts toggle with test voice line, offline state, large link to Lift times |
-| `pages/LiftBoard.jsx` | Lift times: Lifts, Resorts (favorite resorts), and Settings tabs; collapsible resorts; goals; route picks; voice/notification controls |
-| `pages/Admin.jsx` | Staff sign-in and split admin pages (mountains, analytics, contact, accounts + API keys, internal docs) |
+| `pages/Home.jsx` | At a glance: best lift, pinned lifts (open first, closed compact at the bottom), large alerts toggle with test voice line, offline state, large link to Lift times |
+| `pages/LiftBoard.jsx` | Lift times: Lifts, Resorts (favorite resorts), and Settings tabs; sorted lists (open first, closed compact at the bottom); collapsible resorts; goals; route picks; voice/notification controls |
+| `pages/Admin.jsx` | Staff sign-in and split admin pages (mountains, analytics with historical wait graph by lift, contact, accounts + API keys, internal docs) |
 | `lib/preview.js` | In-memory preview storage used by `?preview=1` |
 | `pages/Privacy.jsx`, `pages/Contact.jsx` | In-app policy and contact pages |
 | `pages/NotFound.jsx` | In-app unknown route message |
@@ -50,7 +50,7 @@ Internal documentation is built from [`content/docs.md`](../content/docs.md) int
 | `lib/offlineStore.js` | IndexedDB board cache and pending observation queue with localStorage fallback |
 | `lib/seo.js` | Per-route title, description, robots, and canonical updates for the SPA |
 | `lib/visibleTimer.js`, `lib/deviceState.js`, `lib/preview.js` | Visibility-only timers, device conditions, and landing demo storage |
-| `lib/format.js`, `lib/cues.js`, `lib/runChoice.js`, `lib/onboarding.js`, `lib/pins.js`, `lib/presence.js` | Formatting, cue wording, run-to-take choice, saved preferences, pins, and anonymous presence |
+| `lib/format.js`, `lib/cues.js`, `lib/runChoice.js`, `lib/sortLists.js`, `lib/onboarding.js`, `lib/pins.js`, `lib/presence.js` | Formatting, cue wording, run-to-take choice, list order, saved preferences, pins, and anonymous presence |
 | `lib/AuthContext.jsx`, `lib/ThemeContext.jsx`, `lib/toast.jsx` | Admin session, light/dark theme, and toast state |
 | `lib/voice.js`, `lib/notifications.js`, `lib/pwa.js`, `lib/backgroundLocation.js` | Device voices, local notifications, install flow, native background location |
 | `lib/locationBridge.js`, `lib/barometerBridge.js`, `lib/mapGeometry.js` | Native plugin bridges and admin map projection |
@@ -70,7 +70,7 @@ Internal documentation is built from [`content/docs.md`](../content/docs.md) int
 | `lib/board.js` | Board, resort list, and widget builders; parallel queries per resort |
 | `lib/forecast.js` | Wait prediction model, wait states, outlier limits, snow and arrival effects |
 | `lib/routing.js` | Goal scoring, anti-herding rider assignment, bridge and final-goal routing |
-| `lib/analytics.js` | Presence hashing, app-use counts, prediction accuracy, lift activity |
+| `lib/analytics.js` | Presence hashing, app-use counts, prediction accuracy, lift activity, and historical waits by lift |
 | `lib/ingest.js`, `lib/privacy.js` | Zero-PII observation sanitizing, audit rows, idempotent batch ingest |
 | `lib/liftStatus.js` | Operator and phone-motion lift status rules |
 | `lib/connections.js` | Accessible next-lift graph |

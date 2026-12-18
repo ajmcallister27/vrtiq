@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { ExternalLink, Mountain } from 'lucide-react';
 import { formatRelativeTime } from '@/lib/format';
 import { humanizeRunValue as humanize, runDifficultyBadge as difficultyBadge, runStatusClass as statusClass } from '@/lib/runs';
+import { sortRuns } from '@/lib/sortLists';
 
 const KIND_LABELS = {
   non_designated_trail: 'Non-designated trail',
@@ -69,7 +70,7 @@ export default function RunReport({ resort }) {
   };
   const openCount = items.filter((item) => item.status === 'open').length;
   const closedCount = items.length - openCount;
-  const sorted = [...items].sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1));
+  const sorted = sortRuns(items);
   const visible = sorted.filter((item) => {
     if (filter === 'open') return item.status === 'open';
     if (filter === 'closed') return item.status !== 'open';

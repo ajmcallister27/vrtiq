@@ -33,7 +33,7 @@ Open the app at [vrtiq.com/app](https://vrtiq.com/app/). It runs in any modern p
 At a glance is the simple home screen. It shows:
 
 - The **best lift now**, with the wait predicted for when you reach the bottom.
-- Your **pinned lifts**, with large waits and current status.
+- Your **pinned lifts**, open lifts first and closed or on-hold lifts at the bottom in a compact row.
 - The local time and any active offline or battery-saver notice.
 - One large **alerts** button. It turns voice cues and notifications on or off together. When you turn alerts on, it plays one test line: "This is what alerts will sound like."
 - One large button to **Lift times & controls**.
@@ -44,8 +44,8 @@ All small controls live on **Lift times**, so At a glance stays readable with gl
 
 Lift times is split into three tabs so the page stays light:
 
-- **Lifts:** the best-lift card with goals, pinned-lift alerts, and each favorite resort's lifts. Each resort section opens and closes. Lift cards show status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data. Lift details stay on the card; only the runs a lift serves stay folded under **Runs served**. Pin lifts here to show them at a glance and set threshold alerts.
-- **Resorts:** your favorite resorts. Pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list. Each favorite resort stays folded until you open it, then shows its snow report and its **Runs & trails** panel.
+- **Lifts:** the best-lift card with goals, pinned-lift alerts, and each favorite resort's lifts. Each resort section opens and closes. Resorts with open lifts come first. Open lifts come first by wait, and closed or on-hold lifts sit at the bottom in a compact card. A resort with no open lifts folds and moves to the bottom. Open lift cards show status, wait now, forecast arrival wait, ride time, vertical feet, capacity, snow notes, and the confidence of the data. Lift details stay on the card; only the runs a lift serves stay folded under **Runs served** with open runs first. Pin lifts here to show them at a glance and set threshold alerts.
+- **Resorts:** your favorite resorts. Pick resorts, compare average waits, open-lift counts, and new snow, and search the full mountain list. Resorts with open lifts come first, and resorts with no open lifts sit at the bottom. Each favorite resort stays folded until you open it, then shows its snow report and its **Runs & trails** panel.
 - **Settings:** voice cues and voice settings in one card, next-lift notifications, location and background timing, and install.
 - **Voice cues and notifications:** turn on spoken next-lift cues and local notifications, which tell you the next lift and the run to take. The Settings tab controls both, and the large button on At a glance turns both on or off.
 - **Location and background timing:** enable location, choose how to time waits, and open phone settings for background access.
@@ -121,7 +121,7 @@ Each line gets the same live, forecast, snow, staleness, and arrival surge rules
 
 The app shows the resort's own run and lift lists, not a second-hand estimate. The server scraper reads each resort's public trail report page and stores every run it lists: name, open or closed status, difficulty, grooming, night status, snowmaking, uphill status, type, length, comment, features, and any other fields the resort publishes. It also stores every lift: name, type, status, capacity, icons, comments, and extra fields. **Magic Carpet** is a first-class lift type, so carpets show their own label and work with wait timing, routing, and admin edits.
 
-On the **Resorts** tab of **Lift times**, each favorite resort opens to show a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run, plus the snow report. On the **Lifts** tab, each resort section opens and closes, and each lift card shows the wait, status, queue lines, snow effect, arrival estimate, lift stats, and data source right on the card. The runs that lift serves stay folded under **Runs served**, with each run's difficulty and **Groomed** or **Not groomed** tag.
+On the **Resorts** tab of **Lift times**, each favorite resort opens to show a **Runs & trails** panel with the open count, a link to the resort report, filters for all, open, and closed runs, and the full details for every run, plus the snow report. Closed runs sit at the bottom of the list. On the **Lifts** tab, open lifts sort first by wait and closed or on-hold lifts sit at the bottom in a compact card. Each open lift card shows the wait, status, queue lines, snow effect, arrival estimate, lift stats, and data source right on the card. The runs that lift serves stay folded under **Runs served** with open runs first, and each run shows its difficulty and **Groomed** or **Not groomed** tag.
 
 For the Summit at Snoqualmie mountains, the scraper reads the public Mountain Report page and uses its trail and lift data for Alpental, Summit West, and Summit Central. The resort report does not list which runs each lift serves, so the app uses the official Summit trail maps for that link. The server refreshes runs and lifts every 15 minutes and keeps the last good report if a refresh fails. New lifts from the website get map zones and starter wait curves. Admins can change the runs page URL and area name in the mountain editor, or sync runs and lifts on demand. Because the data rides on the normal board reply, phones make no extra requests and use no extra battery.
 
@@ -202,12 +202,14 @@ Mountain staff sign in at [vrtiq.com/app/admin](https://vrtiq.com/app/admin). Pu
 | Page | Who can use it | What it does |
 | --- | --- | --- |
 | Mountains & lifts | Managers, operators, viewers | Edit resort and lift details, status, map zones, geofences, next-lift connections, snow data, and RFID keys |
-| Analytics | Staff with the right access level | App use, prediction accuracy, live riders on a lift, chair motion, and flagged outliers |
+| Analytics | Staff with the right access level | App use, prediction accuracy, live riders on a lift, chair motion, historical wait times by lift, and flagged outliers |
 | Contact messages | Super admins | Read messages from the contact form |
 | Admin accounts | Super admins | Create managers, operators, and viewers, reset passwords, and issue API keys |
 | Docs & API | Super admins | Read this internal guide, the API spec, and manage approved API clients |
 
 Super admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.
+
+On the **Analytics** page, **Historical wait times by lift** shows measured waits from riders, hourly averages, and forecasts for one lift. Pick the lift, a date range, and a local time range. The detailed graph updates when the range changes, and summary tiles show the count of waits, average wait, peak wait, average error, and flagged outliers. The same data is at `GET /api/v1/admin/lifts/:id/wait-history` for signed-in staff with access to that mountain.
 
 ## For developers and approved clients
 

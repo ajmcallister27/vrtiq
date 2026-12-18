@@ -12,11 +12,13 @@ import { AuthGate } from '@/components/AuthGate';
 import SnowInsightChart from '@/components/SnowInsightChart';
 import UsageTrendChart from '@/components/UsageTrendChart';
 import LiftActivityPanel from '@/components/LiftActivityPanel';
+import LiftWaitHistoryPanel from '@/components/LiftWaitHistoryPanel';
 import ResortEditorForm from '@/components/ResortEditorForm';
 import LiftEditorForm from '@/components/LiftEditorForm';
 import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from '@/components/LiftConnectionPicker';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
+import { sortLifts } from '@/lib/sortLists';
 
 const STATUS_OPTIONS = [
   { value: 'open', label: 'Open' },
@@ -722,7 +724,7 @@ const ADMIN_PAGE_META = {
   },
   analytics: {
     title: 'Analytics',
-    subtitle: 'See app use, prediction accuracy, live riders, and flagged outliers.',
+    subtitle: 'See app use, historical wait times by lift, prediction accuracy, live riders, and flagged outliers.',
   },
   contact: {
     title: 'Contact messages',
@@ -1157,12 +1159,12 @@ function AdminHomeContent() {
     }
   };
 
-  const liftStats = Array.isArray(analytics?.lifts) ? analytics.lifts : [];
+  const liftStats = useMemo(() => sortLifts(Array.isArray(analytics?.lifts) ? analytics.lifts : []), [analytics]);
   const analyticsLiftById = useMemo(() => new Map(liftStats.map((item) => [item.id, item])), [liftStats]);
   const snow = insight?.snow || {};
   const current = insight?.current || {};
   const forecast = Array.isArray(insight?.forecast) ? insight.forecast : [];
-  const lifts = detail?.lifts || [];
+  const lifts = useMemo(() => sortLifts(detail?.lifts || []), [detail]);
   const openLiftsCount = lifts.filter((lift) => lift.status === 'open').length;
 
   const usage = analytics?.usage || {};
@@ -1544,6 +1546,15 @@ function AdminHomeContent() {
                 </div>
               </div>
             </section>
+          )}
+
+          {/* Historical wait times for one lift */}
+          {analytics && (
+            <LiftWaitHistoryPanel
+              key={analytics.resort?.id || selectedResortId}
+              resort={analytics.resort}
+              lifts={liftStats}
+            />
           )}
 
           {/* Flagged outliers */}
