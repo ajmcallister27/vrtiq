@@ -24,7 +24,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 - [ ] In the app, open **Lift times → Settings → Voice cues**, then open **Voice settings**, and confirm **Heart** is selected under **Neural voices · offline & unlimited** (the default). Tap **Test voice**; it plays the cue shown in the preview. No API key or account is needed.
 - [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with Heart. Device voices remain as a manual backup.
 - [ ] Keep the offline voice working: do not remove `public/voice/` from the build, and keep the `/app/` worker and its `vrtiq-voice-assets-v1` cache when editing the landing page cleanup scripts.
-- [ ] Open <https://vrtiq.com> on a phone and check the current app screenshots (At a glance, the live board comparison, and voice settings) and the **Open the app** buttons. Check that the live wait cards load and the layout fits a narrow screen.
+- [ ] Open <https://vrtiq.com> on a phone and check the current app screenshots (At a glance and the live board comparison), the desktop board in its browser frame, and the **Open the app** buttons. Check that the live wait cards load and the layout fits a narrow screen.
 
 ## 3. Test background lift timing and battery on a phone
 

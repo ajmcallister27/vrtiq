@@ -11,9 +11,9 @@
 **Screenshot order** (all six are in `store-assets/android/` at 1080×1920 and `store-assets/ios/` at 1320×2868):
 
 1. `screenshot-1-board.png` — Live board: **"See the line before you park."** Shows At a glance with the best lift now, live wait, pinned lift, alerts, and the Lift times link.
-2. `screenshot-2-forecast.png` — Arrival forecast: **"Know the wait before you ski to it."** Shows lift cards with a live reading, arrival wait, confidence, and official plus current ride times.
+2. `screenshot-2-forecast.png` — Arrival forecast: **"Know the wait before you ski to it."** Shows a forecast-labeled lift card beside a live reading, with arrival waits, confidence, and official plus current ride times.
 3. `screenshot-3-next-lift.png` — Next lift: **"The best chair you can reach."** Shows the mode picker open over At a glance with all eight goals.
-4. `screenshot-4-snow.png` — Snow and status: **"Snow, wind holds, open lifts. One look."** Shows the mountain comparison with average wait, open lifts, and new snow, plus callouts for snow and wind holds.
+4. `screenshot-4-snow.png` — Snow and status: **"Snow, wind holds, open lifts. One look."** Shows an open lift card with new snow and base depth, plus an on-hold lift and a wind-hold lift in the Lifts tab.
 5. `screenshot-5-voice.png` — Voice and hands-free: **"Hear the next call at the top."** Shows Voice settings with Heart selected, the loaded-and-ready status, the cue preview, and Heart and Michael Kokoro neural voices.
 6. `screenshot-6-offline.png` — Offline and privacy: **"No account. No ads. Works offline."** Shows At a glance with the Offline · saved pill and the saved pins still on screen.
 
