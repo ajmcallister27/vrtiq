@@ -253,7 +253,7 @@ Full instructions, exact copy, review notes, and fixes for error messages: `STOR
   - [ ] Tap **Turn alerts on** and allow notifications; check **Settings → Notifications → vrtIQ** if no prompt appears. On a real chair, allow Motion & Fitness if asked.
   - [ ] Open **Lift times → Settings → Voice cues → Voice settings**. Test **Heart** and **Michael** with **Test voice**. After it says ready, turn on airplane mode and test again; it must speak offline.
   - [ ] With airplane mode on, reopen the app; At a glance must show **Offline · saved**.
-  - [ ] Turn on location, lock the screen, and test near a resort/lift terminal (or use Xcode location simulation): the location indicator stays visible, waits sync, and battery use is reasonable. Pin a lift with the star and test a pinned-lift alert.
+  - [ ] Turn on location, lock the screen, and test near a resort/lift terminal. The location indicator stays visible, waits sync, and battery use is reasonable. Pin a lift with the star and test a pinned-lift alert. If you cannot visit a resort, use a simulated location in the iOS Simulator (**Features → Location → Custom Location**), but the Simulator cannot test real background behavior, barometer input, or battery use; test on a real iPhone before release.
 
 ### 5.3 Create the app record in App Store Connect
 
@@ -266,9 +266,10 @@ Full instructions, exact copy, review notes, and fixes for error messages: `STOR
   - [ ] **Age Rating:** Set Up Age Ratings → leave in-app controls/capabilities None; answer **No / None** to every content category; **Shared Location: No**; **Dating and Relationships: No**; **Unrestricted Web Access: No**. Result must be **4+**. Save.
 - [ ] Open **General → App Privacy** → **Get Started**:
   - [ ] Collects data? **Yes**
-  - [ ] Data types: tick **Usage Data → Other Usage Data** only. (Do not tick Location, Identifiers, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing/Search History, or other types.)
+  - [ ] Data types: tick **Usage Data → Other Usage Data** and **Identifiers → Device ID**. (Do not tick Location, User ID, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing/Search History, or other types.)
   - [ ] Other Usage Data: **Collected Yes**, **Linked to identity No**, **Used for tracking No**, purposes **App Functionality** and **Analytics**.
-  - [ ] **Privacy Policy URL:** `https://vrtiq.com/privacy.html`. Save/Publish.
+  - [ ] Device ID (the random app key; server keeps only a daily hash): **Collected Yes**, **Linked to identity No**, **Used for tracking No**, purposes **App Functionality** and **Analytics**.
+  - [ ] **Privacy Policy URL:** `https://vrtiq.com/privacy.html`. Save/Publish. (`ios/App/App/PrivacyInfo.xcprivacy` already declares these same two data types.)
 - [ ] Open **General → Pricing and Availability**: Price **Free**; Availability **United States** only (remove "All countries or regions" if selected). Save.
 
 ### 5.4 Fill the 1.0.0 version page

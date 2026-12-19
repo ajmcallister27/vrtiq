@@ -60,10 +60,11 @@ The screens show the real app UI captured with seeded sample waits and snow, and
 
 - Account: none. No sign-up, name, email, contacts, photos, or payment info.
 - Purchases: none. No ads, no in-app purchases, no third-party analytics or crash SDKs.
-- Data collection: **Yes** — Usage Data → **Other Usage Data** only (anonymous lift IDs, wait times, chair motion summaries, app state, and the random app key that the server hashes daily). **Not linked to the user**, **not used for tracking**, purposes **App Functionality** and **Analytics**.
+- Data collection: **Yes** — Usage Data → **Other Usage Data** (anonymous lift IDs, wait times, chair motion summaries, app state) and Identifiers → **Device ID** (the random app key the phone creates; the server keeps only a daily rotating hash). For both: **not linked to the user**, **not used for tracking**, purposes **App Functionality** and **Analytics**.
 - Location: **not collected**. Raw GPS coordinates, barometer readings, and altitude stay on the phone and are never sent to the server.
-- Identifiers, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing History, Search History: do not select.
+- User ID, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing History, Search History: do not select.
 - Tracking: none. Do not enable App Tracking Transparency unless an ad SDK is added later.
+- The iOS privacy manifest `ios/App/App/PrivacyInfo.xcprivacy` declares the same two data types (Other Usage Data and Device ID; not linked, not tracking, App Functionality and Analytics). Keep it in sync with the App Privacy answers.
 
 ## Google Play
 

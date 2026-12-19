@@ -305,7 +305,7 @@ Open the app in Play Console. In the left menu, go to **Monitor and improve → 
 8. **Sensitive app permissions → Location permissions:** this app declares `ACCESS_BACKGROUND_LOCATION` and `ACCESS_FINE_LOCATION` in `android/app/src/main/AndroidManifest.xml`, so Google Play requires declarations and a video.
    - **Background location declaration:** in App content, click **Start** in **Sensitive app permissions**, then **Location permissions**. Select the background location option (**Yes**, the app accesses location in the background). Choose the one feature/use case closest to "automatic lift wait timing" (for example **Geofencing** or **App functionality**, or type it if the form allows). Paste this description:
 
-     > vrtIQ is a ski lift wait-time app. Riders turn on automatic timing from Location settings. With background location permission, the app detects when the phone enters and leaves a ski lift terminal area so it can start and stop the wait timer automatically while the phone is in a pocket, the screen is locked, or the app is closed. Low-power checks run about every 60 seconds outside ski areas and switch to 10-second checks near lift terminals, and checks pause when the phone is still. Raw GPS coordinates are processed on the phone, never uploaded, and never stored on our servers. No ads or analytics use location.
+     > vrtIQ is a ski lift wait-time app. Riders turn on automatic timing from Location settings. With background location permission, the app detects when the phone enters and leaves a ski lift terminal area so it can start and stop the wait timer automatically while the phone is in a pocket, the screen is locked, or the app is closed. Low-power checks run about every 60 seconds outside ski areas and switch to 10-second checks near lift terminals. Raw GPS coordinates are processed on the phone, never uploaded, and never stored on our servers. No ads or analytics use location.
 
    - **Video for the location declarations:** record a new video on an Android phone with the debug or Play test build. Google recommends 30 seconds or shorter and a YouTube link. The video must show the in-app disclosure, the Android permission prompts, and the location feature working in the background. Use this script:
      1. First, clear the app's storage (phone **Settings → Apps → vrtIQ → Storage & cache → Clear storage**) so the first-run disclosure appears, and allow notifications for vrtIQ (Android 13+: **Settings → Apps → vrtIQ → Notifications → Allow notifications**).
@@ -542,15 +542,21 @@ You must create the app record before you can upload a build.
      - Click **Save**. The age rating should be **4+**. If it is higher, reopen the questionnaire and check that every answer is No/None.
 4. Set **App Privacy**: in the left sidebar under **General**, click **App Privacy** → **Get Started** (or **Edit**):
    - **Do you or your third-party partners collect data from this app?** **Yes**.
-   - **Data types:** open **Usage Data** and tick **Other Usage Data** only. Do not tick Location, Identifiers, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing History, Search History, or any other type.
-   - For **Other Usage Data**, answer:
+   - **Data types:** open **Usage Data** and tick **Other Usage Data**. Then open **Identifiers** and tick **Device ID**. Do not tick Location, User ID, Diagnostics, Contacts, Contact Info, Health & Fitness, Purchases, Browsing History, Search History, or any other type.
+   - For **Other Usage Data** (anonymous lift IDs, wait times, chair motion summaries, and app state), answer:
      - **Collected:** Yes.
-     - **Linked to the user's identity:** **No** (there is no account; the phone's random app key is turned into a daily rotating hash on the server).
+     - **Linked to the user's identity:** **No** (there is no account).
+     - **Used for tracking purposes:** **No**.
+     - **Purposes:** tick **App Functionality** and **Analytics**.
+   - For **Device ID** (the random app key the phone creates and sends), answer:
+     - **Collected:** Yes.
+     - **Linked to the user's identity:** **No** (the server keeps only a daily rotating hash, never the raw key, and there is no account).
      - **Used for tracking purposes:** **No**.
      - **Purposes:** tick **App Functionality** and **Analytics**.
    - **Privacy Policy URL:** paste `https://vrtiq.com/privacy.html`.
    - Click **Save** / **Publish**.
-   - What this covers: anonymous lift IDs, wait times, chair motion summaries (moving/stopped, source, duration), app state, and the random app key. Raw GPS coordinates, road/location history, barometer readings, and altitude stay on the phone and are never sent. There are no ads, no third-party analytics or crash SDKs, and no tracking. If you later add any SDK or account feature, update App Privacy before uploading.
+   - The app's privacy manifest (`ios/App/App/PrivacyInfo.xcprivacy`) already declares the same two data types (Other Usage Data and Device ID; not linked, not used for tracking, App Functionality and Analytics). Keep it in sync if you add or remove data later.
+   - What this covers: Other Usage Data covers anonymous lift IDs, wait times, chair motion summaries (moving/stopped, source, duration), and app state. Device ID covers the random app key the phone creates so the server can count app use with a daily rotating hash. Raw GPS coordinates, road/location history, barometer readings, and altitude stay on the phone and are never sent. There are no ads, no third-party analytics or crash SDKs, and no tracking. If you later add any SDK or account feature, update App Privacy before uploading.
 5. Set **Pricing and Availability**: in the left sidebar under **General**, open **Pricing and Availability**.
    - **Price:** choose **Free** (or $0.00). Do not add in-app purchases.
    - **Availability:** click **Edit** next to Availability (or **Countries or Regions**), clear "All countries or regions" if it is selected, tick **United States** (you can add more countries later), and save. Limiting the first launch to the United States keeps tax and European trader rules simpler; vrtIQ covers two US ski areas.
@@ -642,7 +648,7 @@ In the left sidebar under **iOS App**, click **1.0.0 Prepare for Submission** (o
 
 ### 5.7 Submit for review and release
 
-1. In App Store Connect → your app → **iOS App → 1.0.0**, confirm every section is complete: screenshots (six, medium Dynamic Island slot), description, keywords, support URL, copyright, the newest Build selected (Build `1`, or `2` and higher if you uploaded fixes), App Privacy, App Information (category, content rights, 4+ age rating), and free price/United States availability.
+1. In App Store Connect → your app → **iOS App → 1.0.0**, confirm every section is complete: screenshots (six, medium Dynamic Island slot), description, keywords, support URL, copyright, the newest Build selected (Build `1`, or `2` and higher if you uploaded fixes), App Privacy (Other Usage Data and Device ID), App Information (category, content rights, 4+ age rating), and free price/United States availability.
 2. Click **Add for Review** at the top right, then click **Submit to App Review** in the submission page. Answer the export compliance question if it appears (standard HTTPS only; `ITSAppUsesNonExemptEncryption` is already false). Confirm the submission.
 3. Watch the app status and email. Review usually takes 24–48 hours or a few days. Status moves through **Waiting for Review → In Review → Pending Developer Release** (with manual release) or **Ready for Sale** / **Rejected**.
 4. If Apple rejects the app, open **Resolution Center** in App Store Connect and read the exact guideline and message. Fix the issue, reply in Resolution Center with what you changed, and resubmit. If you changed the app, upload a new build with a higher **Build** number and select it on the version page. Common first-app issues are missing background-location explanation (use the Notes above and add a demo video if asked), screenshots that do not match the app, or App Privacy answers that do not match the privacy policy.
@@ -674,7 +680,7 @@ In the left sidebar under **iOS App**, click **1.0.0 Prepare for Submission** (o
 
 | Item | Path / URL |
 | --- | --- |
-| Landing page source | `landing/index.html`, `landing/styles.css`, `landing/app.js`, `landing/emulator.js` |
+| Landing page source | `landing/index.html`, `landing/styles.css`, `landing/app.js`, `landing/contact.js` |
 | Landing images and app screenshots | `landing/assets/` |
 | Privacy policy | `landing/privacy.html` → `https://vrtiq.com/privacy.html` |
 | App at `/app/` | `npm run build:landing` → `landing/app/` (generated in CI) |
@@ -700,5 +706,5 @@ In the left sidebar under **iOS App**, click **1.0.0 Prepare for Submission** (o
 - **Offline voice:** the `/app/` PWA and local builds were tested with real Kokoro synthesis (Heart and Michael), including a new cue while offline after the first load. On the web app the first load needs a connection; native builds bundle the voice. The first load is ~89 MB. Test on physical phones before release.
 - **Background timing:** native plugin options compile and unit tests cover the option choices and sample filtering, but the workspace has no Android emulator or iPhone. Real background and battery behavior must be tested on physical devices.
 - **Android:** debug APK and unsigned release AAB are built from this repo; rebuild after the plugin patch. They were not installed or run on an emulator or device in this Linux workspace. Google Play target API 36 (required since 31 August 2026), the 12-tester / 14-day closed test for new personal accounts, background location declarations, the new Minimum Scope precise-location declaration, and the foreground service declaration were checked against Google Play help pages on 19 December 2026. Google can change its forms; follow the current prompts in Play Console and keep the privacy answers matching `landing/privacy.html` and the real build.
-- **iPhone:** the project syncs and checks pass, and the target is set to iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Xcode cannot run on Linux. Xcode 26 or later with the iOS 26 SDK is required for uploads until April 2027, when Xcode 27 / iOS 27 SDK becomes the minimum; the project's iOS 15.0 deployment target meets Apple's current minimum. The six App Store screenshots are 1206×2622 (the required iPhone Dynamic Island medium-display size, checked against Apple's App Store Connect help on 19 December 2026). Build, TestFlight, and review require a Mac and a paid Apple account.
+- **iPhone:** the project syncs and checks pass, and the target is set to iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Xcode cannot run on Linux. Xcode 26 or later with the iOS 26 SDK is required for uploads until April 2027, when Xcode 27 / iOS 27 SDK becomes the minimum; the project's iOS 15.0 deployment target meets Apple's current minimum. The six App Store screenshots are 1206×2622 (the required iPhone Dynamic Island medium-display size, checked against Apple's App Store Connect help on 19 December 2026). The privacy manifest `ios/App/App/PrivacyInfo.xcprivacy` declares Other Usage Data and Device ID, matching the App Privacy answers. Build, TestFlight, and review require a Mac and a paid Apple account.
 - **Store policies:** Google Play and Apple change forms and rules from time to time. Follow the current prompts in each console and make the privacy answers match `landing/privacy.html` and the real build.

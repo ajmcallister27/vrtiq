@@ -155,7 +155,7 @@ Observation payloads are sanitized at the ingest boundary. Only lift-level field
 
 ## Native shells
 
-The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, the barometer plugin, Android location and foreground-service permissions, and iOS location and motion usage descriptions with the `location` background mode. The iOS app includes `PrivacyInfo.xcprivacy` with required-reason API declarations and no tracking or collected data. Android backup and device transfer are disabled with `data_extraction_rules.xml` so staff sessions and queued reports stay on the phone. Icons and splash screens use the vrtIQ mountain logo. Store-ready screenshots, a feature graphic, and app icons live in `store-assets/`.
+The `android/` and `ios/` projects are Capacitor 8 shells. They include the background-geolocation plugin, the barometer plugin, Android location and foreground-service permissions, and iOS location and motion usage descriptions with the `location` background mode. The iOS app includes `PrivacyInfo.xcprivacy` with required-reason API declarations, no tracking, and two collected data types that match the App Privacy answers: Other Usage Data and Device ID (both not linked and not used for tracking, for App Functionality and Analytics). Android backup and device transfer are disabled with `data_extraction_rules.xml` so staff sessions and queued reports stay on the phone. Icons and splash screens use the vrtIQ mountain logo. Store-ready screenshots, a feature graphic, and app icons live in `store-assets/`.
 
 ```bash
 npm run build:native   # builds with VITE_API_BASE_URL=https://vrtiq.onrender.com/api/v1
