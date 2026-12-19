@@ -21,10 +21,10 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 - [ ] Push to `master` and wait for the GitHub Pages workflow **Deploy landing page and app to Pages** to finish. It builds the app at `/app/` and publishes it with the landing page.
 - [ ] Open <https://vrtiq.com> and check the **Open the app** buttons go to `https://vrtiq.com/app/` and the browser frame shows `vrtiq.com/app`.
 - [ ] Open <https://vrtiq.com/app/>, then open `/app/manifest.webmanifest` and confirm `scope` and `start_url` are `/app/`. Old links like <https://vrtiq.com/admin> should redirect to `/app/admin`.
-- [ ] In the app, open **Voice cues** and confirm **Heart — Neural voice · offline & unlimited** is selected by default. Tap **Test voice**; it plays the cue shown in the preview. No API key or account is needed.
+- [ ] In the app, open **Lift times → Settings → Voice cues**, then open **Voice settings**, and confirm **Heart** is selected under **Neural voices · offline & unlimited** (the default). Tap **Test voice**; it plays the cue shown in the preview. No API key or account is needed.
 - [ ] After that first test, switch the phone to airplane mode, reopen the installed app, and test a cue again. It should still speak with Heart. Device voices remain as a manual backup.
 - [ ] Keep the offline voice working: do not remove `public/voice/` from the build, and keep the `/app/` worker and its `vrtiq-voice-assets-v1` cache when editing the landing page cleanup scripts.
-- [ ] Open the **Try it** section on <https://vrtiq.com> and test the live app in the iPhone 15 Pro, Pixel 8, Galaxy S24, and iPhone SE frames, including dark mode, offline mode, and battery saver.
+- [ ] Open <https://vrtiq.com> on a phone and check the current app screenshots (At a glance, the live board comparison, and voice settings) and the **Open the app** buttons. Check that the live wait cards load and the layout fits a narrow screen.
 
 ## 3. Test background lift timing and battery on a phone
 
@@ -85,7 +85,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
   - [ ] Full description based on the landing copy.
   - [ ] App icon: `store-assets/play-icon-512.png`.
   - [ ] Feature graphic: `store-assets/play-feature-graphic-1024x500.png`.
-  - [ ] Phone screenshots: `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
+  - [ ] Phone screenshots: `store-assets/android/screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png` (1080×1920; each has a visible sample-data label).
   - [ ] Category **Sports** (or Weather); contact email `ajmcallister27@gmail.com`; support page `https://vrtiq.com/contact.html`; website `https://vrtiq.com`; privacy policy `https://vrtiq.com/privacy.html`.
 - [ ] Upload the signed AAB to **Testing → Internal testing**, add your email, install from the Play link, and test on a real device.
 - [ ] For a new personal developer account, run the required closed test with testers for 14 days (check the current tester count in Play Console).
@@ -113,7 +113,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 - [ ] Fill the app record:
   - [ ] Privacy policy URL: `https://vrtiq.com/privacy.html`; category Sports; age rating questionnaire.
   - [ ] App Privacy answers that match the policy (no location or raw sensor data collected; anonymous usage reports if declared are not linked to the user and not used for tracking).
-  - [ ] Screenshots: `store-assets/ios/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
+  - [ ] Screenshots: `store-assets/ios/screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png` (1320×2868; each has a visible sample-data label).
   - [ ] Subtitle `Skip the lift line`; description based on the landing copy; keywords `ski, lift, wait time, snow, snowboard, resort, line, forecast`.
   - [ ] Support URL: `https://vrtiq.com/contact.html`; support email: `ajmcallister27@gmail.com`.
   - [ ] Review notes explaining background location and that no login is needed.

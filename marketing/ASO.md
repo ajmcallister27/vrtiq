@@ -8,16 +8,16 @@
 
 **Primary search terms riders use:** lift wait times, lift lines, lift status, Alpental, Snoqualmie, Summit at Snoqualmie, ski report, snow report, ski app, Snoqualmie Pass, West.
 
-**Screenshot order:**
+**Screenshot order** (all six are in `store-assets/android/` at 1080×1920 and `store-assets/ios/` at 1320×2868):
 
-1. Live board: **"See the line before you park."** Show the real Alpental and West board.
-2. Arrival forecast: **"Wait now vs. wait when you arrive."** Show a lift card with both numbers and the measured/forecast label.
-3. Next lift: **"The best chair you can actually reach."** Show the glance screen or next-lift recommendation.
-4. Snow and status: **"Snow, wind holds, and open lifts at a glance."** Show snow summary and an on-hold lift.
-5. Voice and hands-free: **"Hear the next call at the top of the chair."** Show the voice panel and mention Kokoro voices.
-6. Offline and privacy: **"No account. No ads. Last board works offline."** Show the offline state.
+1. `screenshot-1-board.png` — Live board: **"See the line before you park."** Shows At a glance with the best lift now, live wait, pinned lift, alerts, and the Lift times link.
+2. `screenshot-2-forecast.png` — Arrival forecast: **"Know the wait before you ski to it."** Shows lift cards with a live reading, arrival wait, confidence, and official plus current ride times.
+3. `screenshot-3-next-lift.png` — Next lift: **"The best chair you can reach."** Shows the mode picker open over At a glance with all eight goals.
+4. `screenshot-4-snow.png` — Snow and status: **"Snow, wind holds, open lifts. One look."** Shows the mountain comparison with average wait, open lifts, and new snow, plus callouts for snow and wind holds.
+5. `screenshot-5-voice.png` — Voice and hands-free: **"Hear the next call at the top."** Shows Voice settings with Heart selected, the loaded-and-ready status, the cue preview, and Heart and Michael Kokoro neural voices.
+6. `screenshot-6-offline.png` — Offline and privacy: **"No account. No ads. Works offline."** Shows At a glance with the Offline · saved pill and the saved pins still on screen.
 
-Use real app screenshots from `landing/assets/app-board-phone.webp` or a fresh device capture. Apple and Google both reject screenshots that misrepresent the app. Do not show fake wait numbers in store images unless they are labeled as sample data.
+The screens show the real app UI captured with seeded sample waits and snow, and every image has a visible "Sample data · not live conditions" label. Apple and Google both reject screenshots that misrepresent the app. Keep the sample-data label on any recapture that uses seeded data, and do not show fake wait numbers without it. The landing page uses current app captures in `landing/assets/app-glance-phone.webp`, `app-board-phone.webp`, and `app-board-wide.webp`.
 
 ## Apple App Store
 
@@ -88,7 +88,7 @@ Use real app screenshots from `landing/assets/app-board-phone.webp` or a fresh d
 
 **Data safety form:** Answer from the final native build, not from this document. The app has no account. Location and motion are optional; confirm whether any data leaves the device and whether it is ephemeral. Keep the Play Data safety form and the in-app privacy page consistent.
 
-**Store listing assets still needed:** feature graphic 1024×500, phone screenshots (minimum 2, use 4–6), 512×512 icon, short video if available. The existing `landing/pwa-512x512.png` is a candidate icon; review it at small sizes.
+**Store listing assets:** ready in `store-assets/`. Includes the feature graphic (`play-feature-graphic-1024x500.png`), six Android phone screenshots (1080×1920), six iOS phone screenshots (1320×2868), Play icon (`play-icon-512.png`, 512×512), and App Store icon (`app-icon-1024.png`, 1024×1024). A short video is optional. Recapture the screenshots after any large UI change, and keep the sample-data label when the waits are seeded.
 
 ## PWA listing (available now)
 
@@ -104,7 +104,7 @@ Until the native builds ship, use the installable web app as the "app" in every 
 - [ ] Produce signed iOS and Android builds (see the native build script and Capacitor config).
 - [ ] Test on a real phone: install, location opt-in, fallback without location, offline cache, voice audio.
 - [ ] Confirm the Privacy Policy and Contact links work inside the app and on the web.
-- [ ] Prepare the store screenshots in the order above with real data.
+- [x] Prepare the store screenshots in the order above with real app screens and a visible sample-data label.
 - [ ] Create the App Store Connect and Play Console listings with the copy here.
 - [ ] Complete App Privacy and Data safety forms from the actual build.
 - [ ] Submit for review. Expect at least one round of questions; respond with the demo notes above.
@@ -112,7 +112,7 @@ Until the native builds ship, use the installable web app as the "app" in every 
 
 ## Do not do
 
-- Do not use resort logos, trail maps, or names in the app icon or store screenshots.
+- Do not use resort logos or trail maps, and do not put resort names in the app icon or in screenshot headline copy. The real app UI shows the resorts it covers.
 - Do not put "official" or resort names in the app title. Use resort names in the subtitle and description only to describe coverage.
 - Do not buy keyword-stuffed descriptions or fake reviews. Both stores penalize it.
 - Do not claim "real-time" if waits are inferred or forecast. "Live waits" refers to the board state; keep the measured/forecast distinction visible in the app and listing.

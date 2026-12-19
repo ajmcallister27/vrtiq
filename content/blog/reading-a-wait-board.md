@@ -6,7 +6,7 @@ updated: 2026-12-05
 category: Reading data
 tags: averages, forecasts, data literacy
 cover: /assets/app-board-wide.webp
-coverAlt: The vrtIQ lift board on a wide screen showing mountain cards with open lifts, average waits, and new snow
+coverAlt: The vrtIQ lift board on a wide screen showing Armstrong Express as the best lift with live waits, arrival forecasts, ride times, and snow at Alpental
 coverWidth: 1440
 coverHeight: 1000
 ---

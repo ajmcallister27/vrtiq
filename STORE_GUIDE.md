@@ -12,7 +12,7 @@ This guide covers the steps that need your accounts or a Mac. Everything that co
 | Background lift timing and battery | Code ready; test on phones | Native shells use the patched background-geolocation plugin: slow balanced checks outside resorts, 10 s / 20 m accurate checks near terminals, automatic pause when stationary on iOS, and paused/slowed polling in the app when hidden or in battery saver. Render and GitHub Pages hosts need no new keys. |
 | Android app | Debug APK and unsigned release AAB previously built | Rebuild after these changes (`npm ci`, `npm run build:native`, `npx cap sync android`, `./gradlew assembleDebug`). A store upload needs your signing key. Device/emulator testing and Play Console steps remain. |
 | iPhone app | Xcode project synced and checked here | Cannot compile on Linux. Build and archive on a Mac with Xcode, then test background timing on a real iPhone. |
-| Store graphics and screenshots | Ready | `store-assets/` has Play icon, feature graphic, Android screenshots (1080×1920), iOS screenshots (1320×2868), and App Store icon (1024×1024). |
+| Store graphics and screenshots | Ready | `store-assets/` has Play icon, feature graphic, six Android screenshots (1080×1920), six iOS screenshots (1320×2868), and App Store icon (1024×1024). Screenshots show the current app with labeled sample data. |
 | Contact form | Code ready, email key needed | `https://vrtiq.com/contact.html` saves messages for the super admin dashboard. Set `RESEND_API_KEY` in Render to forward them to `ajmcallister27@gmail.com`. See `TODO.md` section 1. |
 | Privacy policy for stores | Ready | `https://vrtiq.com/privacy.html` (source: `landing/privacy.html`). |
 
@@ -52,7 +52,7 @@ The default voice is bundled with the app; there is nothing to buy, connect, or 
 - **Privacy:** cue text is processed on the device and is not sent to a server or a voice provider. There is no server voice route and no API key.
 - **Preload and caching:** the chosen neural voice loads after the first screen settles on Wi-Fi. The automatic download is skipped on battery saver, data saver, slow or cellular connections, hidden pages, and the landing page demo; tapping **Start voice cues** or **Test voice** still loads it. The start cue and the current next-lift cue are made in advance, and made cue clips are kept on the device (IndexedDB plus browser and service worker caches), so later opens and repeated cues play at once. The first load takes longer while the model loads and makes those first clips. Native apps bundle the files locally. The app falls back to the device voice if the neural voice fails or cannot load.
 - **Size:** the voice is about 89 MB on first use; it is cached once and works offline after that. Keep `public/voice/` in the build and keep the `vrtiq-voice-assets-v1` cache when editing the landing cleanup scripts.
-- **Test in the app:** open **Voice settings** inside the **Voice cues** card on Lift times. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. There is one play button, **Test voice**. It plays the cue shown in the preview (the current board cue, or the no-open-lift message when no lift fits). When the card says the voice is loaded and ready, **Start voice cues**, **Test voice**, and live cues play at once. On the web app, after the first load switch off the network and test again.
+- **Test in the app:** open **Lift times → Settings → Voice cues**, then open **Voice settings**. The picker shows **Heart** and **Michael** under **Neural voices · offline & unlimited** first, with **Device voices** below. There is one play button, **Test voice**. It plays the cue shown in the preview (the current board cue, or the no-open-lift message when no lift fits). When the card says the voice is loaded and ready, **Start voice cues**, **Test voice**, and live cues play at once. On the web app, after the first load switch off the network and test again.
 
 ---
 
@@ -153,7 +153,7 @@ Before every release: bump `versionCode` and `versionName` in `android/app/build
    - Short description: `Live ski lift waits, snow, and the best next lift before you drop in.`
    - Full description: use the landing copy. Mention live waits, forecasts, snow, At a glance, the realistic offline voice, offline board, and that location stays on-device. Do not promise features that are not in the build.
    - App icon: `store-assets/play-icon-512.png`; feature graphic: `store-assets/play-feature-graphic-1024x500.png`.
-   - Phone screenshots: `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png`.
+   - Phone screenshots: all six files in `store-assets/android/` (`screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png`; 1080×1920, sample data labeled).
    - Category **Sports** (or Weather); contact `ajmcallister27@gmail.com`; support `https://vrtiq.com/contact.html`; website `https://vrtiq.com`; privacy policy `https://vrtiq.com/privacy.html`.
 5. **Testing and release:** upload the signed AAB to **Testing → Internal testing** first. New personal developer accounts must run a closed test with the required testers for 14 days (check Play Console for the current count). When eligible, apply for production, create a release, roll out, and send for review. Answer background-location questions with the video and privacy policy.
 
@@ -191,7 +191,7 @@ npx cap open ios
 4. **Create the app record:** iOS, name `vrtIQ` (or `vrtIQ — Lift Wait Times`), English (U.S.), bundle ID `com.vrtiq.app`, SKU `vrtiq-ios-001`.
 5. **App information:** privacy policy URL `https://vrtiq.com/privacy.html`; category Sports; age rating questionnaire; app icon is in the build (`store-assets/app-icon-1024.png` for reference).
 6. **App Privacy:** raw location and sensor data are processed on-device and not collected. Anonymous wait reports and the daily rotating app key, if reported, should match the policy (not linked to the user, not used for tracking, no advertising, no data sold).
-7. **Screenshots:** `store-assets/ios/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png` (1320×2868).
+7. **Screenshots:** all six files in `store-assets/ios/` (`screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png`; 1320×2868, sample data labeled).
 8. **Version information:** subtitle `Skip the lift line`; description based on the landing copy (mention offline neural voice cues, live waits, forecasts, snow, At a glance, offline board); keywords `ski, lift, wait time, snow, snowboard, resort, line, forecast`; support URL `https://vrtiq.com/contact.html`; support email `ajmcallister27@gmail.com`.
 9. **App Review notes:** explain background location: "vrtIQ uses background location only after permission to keep low-power lift-terminal checks while riding so wait times are timed without manual reports. Location uses coarse checks outside resorts and pauses when stationary. Raw location never leaves the phone. No login is needed." Mention that data may show "No open lifts" when lifts are closed.
 10. **Submit for review.** Answer any background-location or privacy questions with the clarification and updated build if needed.
@@ -215,8 +215,8 @@ npx cap open ios
 | Android release AAB | `android/app/build/outputs/bundle/release/app-release.aab` |
 | iOS Xcode project | `ios/App/App.xcodeproj` |
 | Store graphics | `store-assets/play-icon-512.png`, `store-assets/play-feature-graphic-1024x500.png`, `store-assets/app-icon-1024.png` |
-| Play screenshots | `store-assets/android/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png` |
-| App Store screenshots | `store-assets/ios/screenshot-1-board.png`, `screenshot-2-glance.png`, `screenshot-3-voice.png` |
+| Play screenshots | `store-assets/android/`: `screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png` |
+| App Store screenshots | `store-assets/ios/`: `screenshot-1-board.png`, `screenshot-2-forecast.png`, `screenshot-3-next-lift.png`, `screenshot-4-snow.png`, `screenshot-5-voice.png`, `screenshot-6-offline.png` |
 
 ## 7. Known limits and remaining checks
 
