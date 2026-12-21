@@ -5,7 +5,7 @@ import { Loader2, Save, Trash2, X } from 'lucide-react';
 import GeofenceMapEditor from './GeofenceMapEditor';
 import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from './LiftConnectionPicker';
 import { LIFT_TYPE_LABELS, STATUS_LABELS, TERRAIN_LABELS } from '@/lib/format';
-import { hasMinimumVertices } from '@/lib/mapGeometry';
+import { LIFT_ZONE_BOX_SIZES_METERS, hasMinimumVertices } from '@/lib/mapGeometry';
 
 const LIFT_TYPES = ['high_speed_quad', 'six_pack', 'fixed_grip', 'gondola', 'surface', 'magic_carpet'];
 const STATUSES = ['open', 'hold', 'wind_hold', 'closed'];
@@ -99,7 +99,7 @@ export default function LiftEditorForm({
 
   const layers = useMemo(() => [
     { key: 'perimeter', label: 'Mountain area', color: '#0284C7', value: perimeter, editable: false, dashed: true, fillOpacity: 0.04 },
-    ...ZONE_TABS.map((zone) => ({ key: zone.key, label: zone.label, color: zone.color, value: zones[zone.key], editable: true })),
+    ...ZONE_TABS.map((zone) => ({ key: zone.key, label: zone.label, color: zone.color, value: zones[zone.key], editable: true, boxSize: LIFT_ZONE_BOX_SIZES_METERS[zone.key] })),
   ], [perimeter, zones]);
 
   const handleSubmit = (event) => {
@@ -355,7 +355,7 @@ export default function LiftEditorForm({
         <div className="mb-2">
           <h4 className="font-display text-sm font-bold text-ink">Lift zones on the map</h4>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            Pick a zone, then drag its dots. Tap + on a line to add a point. Keep all three zones inside the blue mountain area.
+            Pick a zone, then drag its dots, or type a coordinate above the map to make a box of the standard size around it. Tap + on a line to add a point. Keep all three zones inside the blue mountain area.
           </p>
         </div>
         <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Choose a lift zone to edit">

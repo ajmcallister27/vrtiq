@@ -3,10 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, Trash2 } from 'lucide-react';
 import {
+  MAX_LAT,
   TILE_SIZE,
+  boxPolygonAround,
   clamp,
   fitViewToPoints,
   midpoint,
+  polygonCenter,
   polygonVertices,
   project,
   unproject,
@@ -15,15 +18,119 @@ import {
 
 const DEFAULT_VIEW = { center: { lng: -121.42, lat: 47.44 }, zoom: 14 };
 
+function formatBoxSize(size) {
+  const formatMeters = (value) => (value >= 1000 ? `${Number((value / 1000).toFixed(2))} km` : `${value} m`);
+  return `${formatMeters(size.width)} × ${formatMeters(size.height)}`;
+}
+
+/**
+ * Type a center latitude and longitude and make a standard-size box around
+ * it. The box replaces the active layer's outline; the admin can still drag
+ * its points on the map.
+ */
+function CoordinateBoxForm({ layerLabel, value, boxSize, onCreate, testId }) {
+  const [center] = useState(() => polygonCenter(value));
+  const [lat, setLat] = useState(center ? String(center.lat) : '');
+  const [lng, setLng] = useState(center ? String(center.lng) : '');
+  const [error, setError] = useState(null);
+  const sizeText = formatBoxSize(boxSize);
+
+  const createBox = () => {
+    setError(null);
+    const latText = lat.trim();
+    const lngText = lng.trim();
+    const latNumber = Number(latText);
+    const lngNumber = Number(lngText);
+    if (!latText || !lngText || !Number.isFinite(latNumber) || !Number.isFinite(lngNumber)) {
+      setError('Enter latitude and longitude as decimal numbers, for example 47.4417 and -121.4260.');
+      return;
+    }
+    if (latNumber < -MAX_LAT || latNumber > MAX_LAT) {
+      setError(`Latitude must be between ${-MAX_LAT} and ${MAX_LAT}.`);
+      return;
+    }
+    if (lngNumber < -180 || lngNumber > 180) {
+      setError('Longitude must be between -180 and 180.');
+      return;
+    }
+    const polygon = boxPolygonAround(lngNumber, latNumber, boxSize.width, boxSize.height);
+    if (!polygon) {
+      setError('Could not make a box from those coordinates.');
+      return;
+    }
+    onCreate(polygon);
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      createBox();
+    }
+  };
+
+  return (
+    <div data-testid={`${testId}-coord`} className="mb-2 rounded-2xl border border-line bg-canvas/60 p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <h4 className="font-display text-xs font-bold text-ink">Type a coordinate to make a box</h4>
+        <span data-testid={`${testId}-coord-size`} className="text-[11px] font-semibold text-muted">Box size: {sizeText}</span>
+      </div>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+        Type the center of the {layerLabel.toLowerCase()}. vrtIQ makes a {sizeText} box around it. Drag the points after if you need to change the shape.
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+        <label className="text-[11px] font-bold text-ink">
+          Latitude
+          <input
+            data-testid={`${testId}-coord-lat`}
+            value={lat}
+            onChange={(event) => setLat(event.target.value)}
+            onKeyDown={handleKeyDown}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="47.44170"
+            className="field mt-1"
+          />
+        </label>
+        <label className="text-[11px] font-bold text-ink">
+          Longitude
+          <input
+            data-testid={`${testId}-coord-lng`}
+            value={lng}
+            onChange={(event) => setLng(event.target.value)}
+            onKeyDown={handleKeyDown}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="-121.42600"
+            className="field mt-1"
+          />
+        </label>
+        <button
+          type="button"
+          data-testid={`${testId}-coord-create`}
+          onClick={createBox}
+          className="btn-secondary col-span-2 !min-h-[40px] !px-4 !py-2 sm:col-span-1"
+        >
+          Create box
+        </button>
+      </div>
+      {error && (
+        <p role="alert" data-testid={`${testId}-coord-error`} className="mt-2 text-[11px] font-semibold text-peaktext">{error}</p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Lightweight OpenStreetMap tile map with editable GeoJSON polygons.
  *
  * - Drag a vertex dot to move it.
  * - Tap the + dot on an edge to add a point there.
  * - Select a point and use "Remove point" (or Backspace/Delete) to delete it.
+ * - Type a center latitude and longitude to make a standard-size box around it
+ *   when the active layer has a `boxSize`.
  * - Drag the map to move around; use the zoom and fit buttons.
  *
- * `layers` is a list of { key, label, color, value, editable, dashed }.
+ * `layers` is a list of { key, label, color, value, editable, dashed, boxSize }.
  * Only the layer whose key matches `activeKey` shows editing handles.
  */
 export default function GeofenceMapEditor({
@@ -231,6 +338,15 @@ export default function GeofenceMapEditor({
     setSelectedIndex(null);
   };
 
+  const handleCreateBox = (geometry) => {
+    if (!activeLayer) return;
+    onChange?.(activeLayer.key, geometry);
+    if (size.width > 0 && size.height > 0) {
+      setView(fitViewToPoints(polygonVertices(geometry), size.width, size.height, { padding: 30, fallbackZoom: 17 }));
+    }
+    setSelectedIndex(null);
+  };
+
   const pathFor = (points) => points
     .map((point, index) => {
       const screen = toScreen(point[0], point[1]);
@@ -243,6 +359,16 @@ export default function GeofenceMapEditor({
 
   return (
     <div data-testid={testId}>
+      {activeLayer && activeLayer.boxSize && (
+        <CoordinateBoxForm
+          key={`${activeLayer.key}-${fitKey}`}
+          layerLabel={activeLayer.label || 'area'}
+          value={activeLayer.value}
+          boxSize={activeLayer.boxSize}
+          onCreate={handleCreateBox}
+          testId={testId}
+        />
+      )}
       <div
         ref={containerRef}
         className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-line bg-canvas ${heightClass}`}
@@ -419,7 +545,7 @@ export default function GeofenceMapEditor({
         <span className="text-[11px] font-medium text-muted">
           {selectedPoint
             ? `Point ${selectedIndex + 1}: ${selectedPoint[1].toFixed(5)}, ${selectedPoint[0].toFixed(5)}`
-            : `Drag a dot to move it. Tap + on a line to add a point. ${activePoints.length} points.`}
+            : `Drag a dot to move it. Tap + on a line to add a point. Or type a coordinate above to make a box. ${activePoints.length} points.`}
         </span>
         <button
           type="button"

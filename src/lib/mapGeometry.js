@@ -7,6 +7,19 @@ export const MIN_ZOOM = 3;
 export const MAX_ZOOM = 18;
 export const MAX_LAT = 85.05112878;
 
+const METERS_PER_DEGREE_LAT = 110540;
+const METERS_PER_DEGREE_LNG_EQUATOR = 111320;
+
+// Standard geofence box sizes in meters, used when an admin types a center
+// coordinate. Lift zones match the starter zones in the seed data. The
+// mountain area matches the 1.1 km radius used for auto-created mountains.
+export const RESORT_BOX_SIZE_METERS = Object.freeze({ width: 2200, height: 2200 });
+export const LIFT_ZONE_BOX_SIZES_METERS = Object.freeze({
+  queue_entry_geofence: Object.freeze({ width: 70, height: 55 }),
+  chair_load_geofence: Object.freeze({ width: 55, height: 50 }),
+  top_unload_geofence: Object.freeze({ width: 150, height: 130 }),
+});
+
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -45,6 +58,25 @@ export function verticesToPolygon(vertices) {
     .filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
   if (points.length === 0) return null;
   return { type: 'Polygon', coordinates: [[...points, [...points[0]]]] };
+}
+
+/** Build a closed GeoJSON box centered on lng, lat with a width and height in meters. */
+export function boxPolygonAround(lng, lat, widthMeters, heightMeters) {
+  if ([lng, lat, widthMeters, heightMeters].some((value) => value === '' || value === null || value === undefined)) return null;
+  const x = Number(lng);
+  const y = Number(lat);
+  const width = Number(widthMeters);
+  const height = Number(heightMeters);
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null;
+  if (x < -180 || x > 180 || y < -MAX_LAT || y > MAX_LAT) return null;
+  const halfLat = (height / 2) / METERS_PER_DEGREE_LAT;
+  const halfLng = (width / 2) / (METERS_PER_DEGREE_LNG_EQUATOR * Math.max(0.1, Math.cos((y * Math.PI) / 180)));
+  const south = roundCoord(clamp(y - halfLat, -MAX_LAT, MAX_LAT));
+  const north = roundCoord(clamp(y + halfLat, -MAX_LAT, MAX_LAT));
+  const west = roundCoord(clamp(x - halfLng, -180, 180));
+  const east = roundCoord(clamp(x + halfLng, -180, 180));
+  if (south === north || west === east) return null;
+  return verticesToPolygon([[west, south], [east, south], [east, north], [west, north]]);
 }
 
 /** Project lng/lat to world pixel coordinates at a zoom level. */
@@ -123,6 +155,16 @@ export function midpoint(a, b) {
 
 export function vertexCount(geometry) {
   return polygonVertices(geometry).length;
+}
+
+/** Bounding-box center of a geometry, or null when it has no usable points. */
+export function polygonCenter(geometry) {
+  const bounds = boundsOfPoints(polygonVertices(geometry));
+  if (!bounds) return null;
+  return {
+    lng: roundCoord((bounds.minLng + bounds.maxLng) / 2),
+    lat: roundCoord((bounds.minLat + bounds.maxLat) / 2),
+  };
 }
 
 /** True when a geometry has at least three usable outer vertices. */

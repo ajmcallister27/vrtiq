@@ -1,7 +1,7 @@
 ---
 title: vrtIQ documentation
 description: Internal guide to the vrtIQ app, wait forecasts, admin tools, and restricted API access for approved clients.
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 vrtIQ is a free, pass-agnostic lift-wait app for skiers and snowboarders. It shows live lift waits, predicts the wait when you reach the bottom, adds snow and weather context, and suggests a reachable next lift for the kind of day you want. Riders do not make an account.
@@ -214,6 +214,8 @@ Mountain staff sign in at [vrtiq.com/app/admin](https://vrtiq.com/app/admin). Pu
 | Docs & API | Super admins | Read this internal guide, the API spec, and manage approved API clients |
 
 Super admins manage every mountain. Managers manage their assigned mountain. Operators can update operational data. Viewers have read-only access.
+
+In the mountain and lift editors, you can type coordinates instead of dragging on the map. Type the center latitude and longitude and select **Create box**. vrtIQ draws a closed box of the standard size around that point. The mountain area box is 2.2 km × 2.2 km. Lift zone boxes are 70 m × 55 m for the queue line, 55 m × 50 m for chair load, and 150 m × 130 m for top unload. Pick the lift zone first, then type its center coordinate. The map stays on screen, and you can drag the points after to change the shape.
 
 On the **Analytics** page, **Historical wait times by lift** shows measured waits from riders, hourly averages, and forecasts for one lift. Pick the lift, a date range, and a local time range. The detailed graph updates when the range changes, and summary tiles show the count of waits, average wait, peak wait, average error, and flagged outliers. The same data is at `GET /api/v1/admin/lifts/:id/wait-history` for signed-in staff with access to that mountain.
 

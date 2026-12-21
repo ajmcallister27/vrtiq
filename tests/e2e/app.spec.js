@@ -1137,13 +1137,19 @@ test('admin: edit and delete resorts and lifts, including geofences on the map',
   })).json();
   const starterLift = detailBefore.lifts[0];
 
-  // Edit the mountain fields and add a point to the mountain area on the map.
+  // Edit the mountain fields, add a point to the mountain area on the map, then
+  // type a coordinate to replace the mountain area with a standard box.
   await page.getByTestId('admin-edit-resort-toggle').click();
   await expect(page.getByTestId('admin-resort-editor')).toBeVisible();
   await expect(page.getByTestId('resort-map')).toBeVisible();
   await expect(page.getByTestId('resort-map-vertex-perimeter-0')).toBeVisible();
+  await expect(page.getByTestId('resort-map-coord-size')).toContainText('2.2 km × 2.2 km');
   await page.getByTestId('resort-map-add-perimeter-0').click();
   await expect(page.locator('[data-testid^="resort-map-vertex-perimeter-"]')).toHaveCount(9);
+  await page.getByTestId('resort-map-coord-lat').fill('47.7505');
+  await page.getByTestId('resort-map-coord-lng').fill('-121.3505');
+  await page.getByTestId('resort-map-coord-create').click();
+  await expect(page.locator('[data-testid^="resort-map-vertex-perimeter-"]')).toHaveCount(4);
   await page.getByTestId('admin-resort-edit-region').fill('Map Test Range, WA');
   await page.getByTestId('admin-resort-edit-base').fill('3500');
   const resortSavePromise = page.waitForResponse((response) => response.url().includes('/api/v1/admin/resorts/map-edit-peak') && response.request().method() === 'PUT');
@@ -1153,18 +1159,30 @@ test('admin: edit and delete resorts and lifts, including geofences on the map',
   const resortSaved = await resortSave.json();
   expect(resortSaved.resort.region).toBe('Map Test Range, WA');
   expect(resortSaved.resort.base_elevation_ft).toBe(3500);
-  expect(resortSaved.resort.perimeter_polygon.coordinates[0]).toHaveLength(10);
+  expect(resortSaved.resort.perimeter_polygon.coordinates[0]).toHaveLength(5);
+  const perimeterRing = resortSaved.resort.perimeter_polygon.coordinates[0].slice(0, 4);
+  const perimeterLat = perimeterRing.reduce((sum, [, lat]) => sum + lat, 0) / 4;
+  const perimeterLng = perimeterRing.reduce((sum, [lng]) => sum + lng, 0) / 4;
+  expect(perimeterLat).toBeCloseTo(47.7505, 4);
+  expect(perimeterLng).toBeCloseTo(-121.3505, 4);
   await expect(page.getByTestId('admin-resort-editor')).toHaveCount(0);
   await expect(page.getByTestId('admin-notice')).toContainText('Mountain details saved');
 
-  // Edit the lift fields, add a queue-zone point, and drag a chair-load point on the map.
+  // Edit the lift fields, add a queue-zone point, replace the queue zone with a
+  // standard box from a typed coordinate, and drag a chair-load point on the map.
   await page.getByTestId(`admin-edit-lift-${starterLift.id}`).click();
   await expect(page.getByTestId('admin-lift-editor')).toBeVisible();
   await expect(page.getByTestId('lift-map')).toBeVisible();
   await expect(page.getByTestId('lift-map-vertex-queue_entry_geofence-0')).toBeVisible();
+  await expect(page.getByTestId('lift-map-coord-size')).toContainText('70 m × 55 m');
   await page.getByTestId('lift-map-add-queue_entry_geofence-0').click();
   await expect(page.locator('[data-testid^="lift-map-vertex-queue_entry_geofence-"]')).toHaveCount(5);
+  await page.getByTestId('lift-map-coord-lat').fill('47.7550');
+  await page.getByTestId('lift-map-coord-lng').fill('-121.3550');
+  await page.getByTestId('lift-map-coord-create').click();
+  await expect(page.locator('[data-testid^="lift-map-vertex-queue_entry_geofence-"]')).toHaveCount(4);
   await page.getByTestId('lift-map-tab-chair_load_geofence').click();
+  await expect(page.getByTestId('lift-map-coord-size')).toContainText('55 m × 50 m');
   const chairVertex = page.getByTestId('lift-map-vertex-chair_load_geofence-0');
   await expect(chairVertex).toBeVisible();
   const vertexBox = await chairVertex.boundingBox();
@@ -1186,7 +1204,12 @@ test('admin: edit and delete resorts and lifts, including geofences on the map',
     name: 'Map Edit Express', uphill_capacity_per_hour: 2100, status: 'open', active_runs_count: 4,
   });
   expect(liftSaved.terrain_difficulty).toContain('blue');
-  expect(liftSaved.queue_entry_geofence.coordinates[0]).toHaveLength(6);
+  expect(liftSaved.queue_entry_geofence.coordinates[0]).toHaveLength(5);
+  const queueRing = liftSaved.queue_entry_geofence.coordinates[0].slice(0, 4);
+  const queueLat = queueRing.reduce((sum, [, lat]) => sum + lat, 0) / 4;
+  const queueLng = queueRing.reduce((sum, [lng]) => sum + lng, 0) / 4;
+  expect(queueLat).toBeCloseTo(47.755, 4);
+  expect(queueLng).toBeCloseTo(-121.355, 4);
   expect(JSON.stringify(liftSaved.chair_load_geofence)).not.toBe(JSON.stringify(starterLift.chair_load_geofence));
   await expect(page.getByTestId('admin-lift-editor')).toHaveCount(0);
   await expect(page.getByTestId('admin-notice')).toContainText('Saved Map Edit Express');

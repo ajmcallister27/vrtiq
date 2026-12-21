@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Loader2, Save, Trash2, X } from 'lucide-react';
 import GeofenceMapEditor from './GeofenceMapEditor';
 import { PASS_TIER_LABELS } from '@/lib/format';
-import { hasMinimumVertices } from '@/lib/mapGeometry';
+import { RESORT_BOX_SIZE_METERS, hasMinimumVertices } from '@/lib/mapGeometry';
 
 const PASS_TIERS = ['independent', 'mid_tier', 'mega_pass'];
 const LIFT_ZONE_KEYS = ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence'];
@@ -39,7 +39,7 @@ export default function ResortEditorForm({
   const setField = (key, value) => setForm((previous) => ({ ...previous, [key]: value }));
 
   const layers = useMemo(() => {
-    const list = [{ key: 'perimeter', label: 'Mountain area', color: '#0284C7', value: perimeter, editable: true }];
+    const list = [{ key: 'perimeter', label: 'Mountain area', color: '#0284C7', value: perimeter, editable: true, boxSize: RESORT_BOX_SIZE_METERS }];
     for (const lift of lifts) {
       for (const zoneKey of LIFT_ZONE_KEYS) {
         if (lift[zoneKey]) {
@@ -124,7 +124,7 @@ export default function ResortEditorForm({
           <div>
             <h2 className="font-display text-base font-bold text-ink">Edit {resort.name}</h2>
             <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
-              Change the mountain details and drag the blue points on the map to set the mountain area. Amber boxes show lift zones.
+              Change the mountain details and set the mountain area on the map. Drag the blue points, or type a coordinate to make a box. Amber boxes show lift zones.
             </p>
           </div>
         </div>
@@ -218,7 +218,7 @@ export default function ResortEditorForm({
         <div className="mb-2">
           <h3 className="font-display text-sm font-bold text-ink">Mountain area on the map</h3>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            Drag a dot to move it. Tap + on a line to add a point. Tap a dot, then Remove point to delete it. Keep every lift zone (amber) inside the blue area.
+            Drag a dot to move it, or type a coordinate above the map to make a box. Tap + on a line to add a point. Tap a dot, then Remove point to delete it. Keep every lift zone (amber) inside the blue area.
           </p>
         </div>
         <GeofenceMapEditor
