@@ -33,10 +33,10 @@ export function TrackingProvider({ children }) {
   const [onboardingMode, setOnboardingModeState] = useState(getOnboardingMode);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState(null);
-  const [snapshot, setSnapshot] = useState({ state: STATES.OUTSIDE_RESORT, resort_id: null, lift_id: null });
+  const [snapshot, setSnapshot] = useState({ state: STATES.OUTSIDE_RESORT, resort_id: null, lift_id: null, needs_accurate_location: false });
   const [events, setEvents] = useState([]);
   const [motion, setMotion] = useState(emptyMotionSnapshot);
-  const stopRef = useRef(null);
+  const [engineReady, setEngineReady] = useState(false);
   const zonesRef = useRef({ resorts: [], lifts: [] });
   const sampleRef = useRef(null);
   const motionRef = useRef(emptyMotionSnapshot());
@@ -79,6 +79,7 @@ export function TrackingProvider({ children }) {
         && previous.queue_entry_utc === next.queue_entry_utc
         && previous.load_utc === next.load_utc
         && previous.last_wait_seconds === next.last_wait_seconds
+        && previous.needs_accurate_location === next.needs_accurate_location
         ? previous
         : next;
     });
@@ -238,27 +239,26 @@ export function TrackingProvider({ children }) {
   }, [onboardingMode, rideLiftId, publishMotion]);
 
   // Coarse location outside resorts, accurate location near and inside resorts.
-  // This changes only when crossing the resort perimeter, so the watcher rarely
-  // restarts and stays low-power on the drive and at home.
+  // The engine asks for accurate fixes when a coarse fix lands near a resort.
   const needsAccurateLocation = onboardingMode === 'location'
-    && snapshot.state !== STATES.OUTSIDE_RESORT;
+    && (snapshot.state !== STATES.OUTSIDE_RESORT || snapshot.needs_accurate_location === true);
 
+  // Load zones and create the geofence engine once for each location session.
+  // Changing GPS accuracy later must keep this engine so the resort, lift
+  // timers, and wait estimate do not reset.
   useEffect(() => {
     let cancelled = false;
-    const stop = () => {
-      if (stopRef.current) {
-        try { stopRef.current(); } catch { /* ignore */ }
-        stopRef.current = null;
-      }
-    };
     if (onboardingMode !== 'location') {
-      stop();
       sampleRef.current = null;
+      zonesRef.current = { resorts: [], lifts: [] };
+      setEngineReady(false);
+      setSnapshot({ state: STATES.OUTSIDE_RESORT, resort_id: null, lift_id: null, needs_accurate_location: false });
       setStatus(onboardingMode === 'fallback' ? 'manual' : 'idle');
       setError(null);
       return undefined;
     }
 
+    setEngineReady(false);
     setStatus('starting');
     setError(null);
     (async () => {
@@ -269,14 +269,35 @@ export function TrackingProvider({ children }) {
         const engine = new GeofenceEngine({ resorts: zones.resorts, lifts: zones.lifts });
         sampleRef.current = engine;
         setSnapshot(engine.getSnapshot());
-        const stopStream = await startLowPowerPositionStream(handleSample, (streamError) => {
+        setEngineReady(true);
+      } catch (zonesError) {
+        if (cancelled) return;
+        sampleRef.current = null;
+        setStatus('error');
+        setError(zonesError.message || 'Could not start passive location detection.');
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [onboardingMode]);
+
+  // Start the position stream, and restart only the stream when the accuracy
+  // tier changes. The status stays active while the stream swaps so the UI
+  // does not flash.
+  useEffect(() => {
+    if (onboardingMode !== 'location' || !engineReady) return undefined;
+    let cancelled = false;
+    let stopStream = null;
+    (async () => {
+      try {
+        const stop = await startLowPowerPositionStream(handleSample, (streamError) => {
           if (!cancelled) setError(streamError.message);
         }, { highAccuracy: needsAccurateLocation });
         if (cancelled) {
-          stopStream?.();
+          try { await stop?.(); } catch { /* ignore */ }
           return;
         }
-        stopRef.current = stopStream;
+        stopStream = stop;
         setStatus('active');
       } catch (streamError) {
         if (!cancelled) {
@@ -288,9 +309,12 @@ export function TrackingProvider({ children }) {
 
     return () => {
       cancelled = true;
-      stop();
+      if (stopStream) {
+        try { stopStream(); } catch { /* ignore */ }
+        stopStream = null;
+      }
     };
-  }, [onboardingMode, handleSample, needsAccurateLocation]);
+  }, [onboardingMode, engineReady, needsAccurateLocation, handleSample]);
 
   const value = useMemo(() => ({
     onboardingMode,

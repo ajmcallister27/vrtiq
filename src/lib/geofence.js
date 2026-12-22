@@ -16,6 +16,23 @@ export const UPHILL_ALTITUDE_GAIN_METERS = 5;
 export const UPHILL_SPEED_MPS = 1.5;
 export const QUEUE_SIDE_MIN_LATERAL_METERS = 1.5;
 
+// Resort detection hysteresis. A session ends, or moves to another resort,
+// only after reliable fixes stay outside the current mountain (or clearly
+// closer to another resort's lifts) for the full grace period. This stops GPS
+// jitter and overlapping mountain areas from flickering the resort.
+export const RESORT_EXIT_GRACE_MS = 30_000;
+export const RESORT_SWITCH_GRACE_MS = 30_000;
+export const RESORT_SWITCH_MARGIN_METERS = 250;
+
+// Network and cell fixes can be hundreds of metres off. A low-accuracy fix can
+// ask for an accurate fix near a resort, but it never chooses the resort or
+// ends a session.
+export const RESORT_FIX_ACCURACY_METERS = 200;
+export const RESORT_NEAR_MARGIN_METERS = 250;
+export const RESORT_NEAR_MAX_MARGIN_METERS = 5000;
+
+const LIFT_ZONE_KEYS = ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence'];
+
 function parseGeometry(input) {
   if (!input) return null;
   if (typeof input === 'string') {
@@ -209,11 +226,14 @@ function normalizeSample(sample) {
   if (!Number.isFinite(timestampMs)) return null;
   const rawAltitude = sample.altitude ?? sample.altitudeM ?? sample.elevationM;
   const altitude = rawAltitude === null || rawAltitude === undefined || rawAltitude === '' ? null : Number(rawAltitude);
+  const rawAccuracy = sample.accuracy ?? sample.accuracyM;
+  const accuracy = rawAccuracy === null || rawAccuracy === undefined || rawAccuracy === '' ? null : Number(rawAccuracy);
   const speed = Number(sample.speedMps ?? sample.speed);
   return {
     lat,
     lng,
     altitude: Number.isFinite(altitude) ? altitude : null,
+    accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
     speedMps: Number.isFinite(speed) ? Math.max(0, speed) : null,
     timestampMs,
   };
@@ -239,6 +259,21 @@ export class GeofenceEngine {
     this.lifts = lifts || [];
     this.resortById = new Map(this.resorts.map((resort) => [resort.id, resort]));
     this.liftById = new Map(this.lifts.map((lift) => [lift.id, lift]));
+    // Cache lift-zone centers and perimeter bounds for resort selection.
+    this.resortLiftCentroids = new Map();
+    this.resortBounds = new Map();
+    for (const resort of this.resorts) {
+      this.resortBounds.set(resort.id, geometryBounds(resort.perimeter_polygon));
+      const centroids = [];
+      for (const lift of this.lifts) {
+        if (lift.resort_id !== resort.id) continue;
+        for (const key of LIFT_ZONE_KEYS) {
+          const centroid = geometryCentroid(lift[key]);
+          if (centroid) centroids.push(centroid);
+        }
+      }
+      this.resortLiftCentroids.set(resort.id, centroids);
+    }
     this.resetAll();
   }
 
@@ -254,6 +289,9 @@ export class GeofenceEngine {
     this.loadUtc = null;
     this.lastWaitSeconds = null;
     this.lastSample = null;
+    this.pendingOutsideSinceMs = null;
+    this.pendingSwitch = null;
+    this.needsAccurateLocation = false;
   }
 
   clearRideTimer() {
@@ -275,7 +313,68 @@ export class GeofenceEngine {
       load_utc: this.loadUtc,
       queue_side: this.queueSide,
       last_wait_seconds: this.lastWaitSeconds,
+      needs_accurate_location: this.needsAccurateLocation,
     };
+  }
+
+  /** Distance from a point to the nearest lift zone in a resort (metres). */
+  resortEvidenceDistance(resort, lng, lat) {
+    if (!resort) return Infinity;
+    const centroids = this.resortLiftCentroids.get(resort.id) || [];
+    const targets = centroids.length > 0 ? centroids : [geometryCentroid(resort.perimeter_polygon)].filter(Boolean);
+    let nearest = Infinity;
+    for (const target of targets) {
+      nearest = Math.min(nearest, distanceMeters({ lat, lng }, target));
+    }
+    return nearest;
+  }
+
+  /** Among resorts whose perimeter holds the point, pick the one whose lifts are nearest. */
+  pickBestResort(resorts, sample) {
+    let best = null;
+    let bestDistance = Infinity;
+    for (const resort of resorts) {
+      const distance = this.resortEvidenceDistance(resort, sample.lng, sample.lat);
+      if (!best || distance < bestDistance) {
+        best = resort;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  /** True when the point or its accuracy circle is inside or near a resort area. */
+  isNearResortBounds(sample) {
+    const accuracy = Number.isFinite(sample.accuracy) ? sample.accuracy : 0;
+    const margin = Math.max(RESORT_NEAR_MARGIN_METERS, Math.min(accuracy, RESORT_NEAR_MAX_MARGIN_METERS));
+    const latMargin = margin / 110540;
+    const lngMargin = margin / (111320 * Math.max(0.1, Math.cos((sample.lat * Math.PI) / 180)));
+    for (const resort of this.resorts) {
+      const bounds = this.resortBounds.get(resort.id);
+      if (!bounds) continue;
+      if (sample.lng >= bounds.minLng - lngMargin && sample.lng <= bounds.maxLng + lngMargin
+        && sample.lat >= bounds.minLat - latMargin && sample.lat <= bounds.maxLat + latMargin) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Pick the open lift whose queue zone is nearest when queue zones overlap. */
+  nearestQueueLift(resortLifts, sample) {
+    let best = null;
+    let bestDistance = Infinity;
+    const point = { lat: sample.lat, lng: sample.lng };
+    for (const lift of resortLifts) {
+      if (lift.status !== 'open' || !pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence)) continue;
+      const center = geometryCentroid(lift.queue_entry_geofence);
+      const distance = center ? distanceMeters(point, center) : 0;
+      if (!best || distance < bestDistance) {
+        best = lift;
+        bestDistance = distance;
+      }
+    }
+    return best;
   }
 
   process(rawSample) {
@@ -289,8 +388,10 @@ export class GeofenceEngine {
       events.push({ type: 'state_transition', from: this.state, to, at: timestampIso, ...extra });
       this.state = to;
     };
+    const nearResort = this.isNearResortBounds(sample);
     const finish = () => {
       this.lastSample = sample;
+      this.needsAccurateLocation = this.state !== STATES.OUTSIDE_RESORT || nearResort;
       return {
         state: this.state,
         previousState,
@@ -339,55 +440,108 @@ export class GeofenceEngine {
       return finish();
     }
 
-    // Find the active resort perimeter (prefer the current resort if overlapping).
-    let resort = null;
-    if (this.currentResortId) {
-      const current = this.resortById.get(this.currentResortId);
-      if (current && pointInPolygon(sample.lng, sample.lat, current.perimeter_polygon)) resort = current;
-    }
-    if (!resort) {
-      resort = this.resorts.find((item) => pointInPolygon(sample.lng, sample.lat, item.perimeter_polygon)) || null;
-    }
-
-    if (!resort) {
-      if (this.state !== STATES.OUTSIDE_RESORT) {
-        if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
-          const lift = this.liftById.get(this.currentLiftId);
-          events.push({
-            type: 'queue_exited_false_positive',
-            lift_id: lift?.id || this.currentLiftId,
-            lift_name: lift?.name || this.currentLiftId,
-            resort_id: this.currentResortId,
-            elapsed_seconds: this.queueEntryAtMs ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : 0,
-            queue_entry_utc: this.queueEntryUtc,
-            reason: 'left_resort_without_loading',
-            at: timestampIso,
-          });
-        }
-        transition(STATES.OUTSIDE_RESORT, { resort_id: this.currentResortId });
-        events.push({ type: 'resort_exited', resort_id: this.currentResortId, at: timestampIso });
-        this.clearRideTimer();
-        this.currentResortId = null;
-      }
-      return finish();
-    }
-
-    if (this.currentResortId !== resort.id) {
+    const insideResorts = this.resorts.filter((item) => pointInPolygon(sample.lng, sample.lat, item.perimeter_polygon));
+    const reliableFix = sample.accuracy === null || sample.accuracy <= RESORT_FIX_ACCURACY_METERS;
+    const currentResort = this.currentResortId ? this.resortById.get(this.currentResortId) || null : null;
+    const currentInside = Boolean(currentResort && insideResorts.some((item) => item.id === currentResort.id));
+    const enterResort = (nextResort) => {
       // Entering a resort perimeter auto-starts a new session.
       this.clearRideTimer();
-      this.currentResortId = resort.id;
+      this.pendingOutsideSinceMs = null;
+      this.pendingSwitch = null;
+      this.currentResortId = nextResort.id;
       this.state = STATES.OUTSIDE_RESORT;
-      transition(STATES.IN_RESORT, { resort_id: resort.id });
+      transition(STATES.IN_RESORT, { resort_id: nextResort.id });
       events.push({
         type: 'session_started',
-        resort_id: resort.id,
-        resort_name: resort.name,
+        resort_id: nextResort.id,
+        resort_name: nextResort.name,
         at: timestampIso,
       });
-    } else if (this.state === STATES.OUTSIDE_RESORT) {
-      transition(STATES.IN_RESORT, { resort_id: resort.id });
+    };
+    const exitResort = () => {
+      if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
+        const lift = this.liftById.get(this.currentLiftId);
+        events.push({
+          type: 'queue_exited_false_positive',
+          lift_id: lift?.id || this.currentLiftId,
+          lift_name: lift?.name || this.currentLiftId,
+          resort_id: this.currentResortId,
+          elapsed_seconds: this.queueEntryAtMs ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : 0,
+          queue_entry_utc: this.queueEntryUtc,
+          reason: 'left_resort_without_loading',
+          at: timestampIso,
+        });
+      }
+      transition(STATES.OUTSIDE_RESORT, { resort_id: this.currentResortId });
+      events.push({ type: 'resort_exited', resort_id: this.currentResortId, at: timestampIso });
+      this.clearRideTimer();
+      this.currentResortId = null;
+      this.pendingOutsideSinceMs = null;
+      this.pendingSwitch = null;
+    };
+
+    if (this.currentResortId) {
+      // Low-accuracy fixes never move or end a session. Keep the current
+      // mountain and wait for a reliable fix.
+      if (!reliableFix) return finish();
+
+      if (currentInside) {
+        // Stay on the current resort while a sample is inside its perimeter.
+        // In an overlap, move only when another resort's lifts are clearly
+        // closer, and only after that stays true for the switch grace period.
+        const nearest = this.pickBestResort(insideResorts, sample);
+        const nearestDistance = nearest ? this.resortEvidenceDistance(nearest, sample.lng, sample.lat) : Infinity;
+        const currentDistance = this.resortEvidenceDistance(currentResort, sample.lng, sample.lat);
+        this.pendingOutsideSinceMs = null;
+        if (nearest && nearest.id !== currentResort.id && nearestDistance + RESORT_SWITCH_MARGIN_METERS < currentDistance) {
+          const sameTarget = this.pendingSwitch?.resortId === nearest.id;
+          const sinceMs = sameTarget ? this.pendingSwitch.sinceMs : sample.timestampMs;
+          if (sample.timestampMs - sinceMs < RESORT_SWITCH_GRACE_MS) {
+            this.pendingSwitch = { resortId: nearest.id, sinceMs };
+            return finish();
+          }
+          enterResort(nearest);
+        } else {
+          this.pendingSwitch = null;
+        }
+      } else if (insideResorts.length > 0) {
+        // The point is inside another resort's area. Switch only after
+        // reliable fixes stay there for the full grace period.
+        const target = this.pickBestResort(insideResorts, sample);
+        const sameTarget = this.pendingSwitch?.resortId === target.id;
+        const sinceMs = sameTarget ? this.pendingSwitch.sinceMs : sample.timestampMs;
+        this.pendingOutsideSinceMs = null;
+        if (sample.timestampMs - sinceMs < RESORT_SWITCH_GRACE_MS) {
+          this.pendingSwitch = { resortId: target.id, sinceMs };
+          return finish();
+        }
+        enterResort(target);
+      } else {
+        // The point is outside every resort. Keep the session during the
+        // grace period so one bad fix does not turn the estimate off.
+        const sinceMs = this.pendingOutsideSinceMs ?? sample.timestampMs;
+        this.pendingSwitch = null;
+        if (sample.timestampMs - sinceMs < RESORT_EXIT_GRACE_MS) {
+          this.pendingOutsideSinceMs = sinceMs;
+          return finish();
+        }
+        exitResort();
+        return finish();
+      }
+    } else {
+      this.pendingOutsideSinceMs = null;
+      this.pendingSwitch = null;
+      if (insideResorts.length === 0 || !reliableFix) {
+        // Outside all resorts, or only a coarse fix suggests a resort. A
+        // coarse fix flags needs_accurate_location so the stream switches to
+        // GPS; the next reliable fix chooses the resort.
+        return finish();
+      }
+      enterResort(this.pickBestResort(insideResorts, sample));
     }
 
+    const resort = this.resortById.get(this.currentResortId);
     const resortLifts = this.lifts.filter((lift) => lift.resort_id === resort.id);
 
     // Active queue timer: load, stay, or false-positive exit.
@@ -452,6 +606,8 @@ export class GeofenceEngine {
             this.loadUtc = timestampIso;
             this.lastWaitSeconds = waitSeconds;
             const observedSide = this.queueSide;
+            this.pendingOutsideSinceMs = null;
+            this.pendingSwitch = null;
             transition(STATES.RIDING_LIFT, { lift_id: lift.id });
             events.push({
               type: 'wait_observation',
@@ -494,7 +650,7 @@ export class GeofenceEngine {
     // Entering an open lift's queue corral starts a timer. Closed and held
     // lifts are ignored so their empty corrals never start queue timers.
     if (this.state !== STATES.IN_QUEUE) {
-      const queueLift = resortLifts.find((lift) => lift.status === 'open' && pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence));
+      const queueLift = this.nearestQueueLift(resortLifts, sample);
       if (queueLift) {
         this.currentLiftId = queueLift.id;
         this.queueEntryAtMs = sample.timestampMs;

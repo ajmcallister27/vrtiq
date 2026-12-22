@@ -1,9 +1,9 @@
 // Lift times: split into Lifts, Resorts (favorite resorts), and Settings tabs so the page stays light.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
-  Activity, BellOff, BellRing, ChevronDown, CloudSnow, List, Loader2, LocateFixed, MapPin, RefreshCw,
+  BellOff, BellRing, ChevronDown, CloudSnow, List, Loader2, LocateFixed, MapPin, RefreshCw,
   Search, Settings2, SlidersHorizontal, Star, Volume2, VolumeX, X, Route, BatteryWarning, WifiOff, Radio,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -552,10 +552,6 @@ export default function LiftBoard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/" className="btn-secondary !min-h-[44px] !px-3.5 !py-2" data-testid="lifts-home-link">
-              <Activity className="h-4 w-4" />
-              At a glance
-            </Link>
             <button
               type="button"
               data-testid="refresh-board"

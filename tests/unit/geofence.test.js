@@ -29,8 +29,36 @@ const TOP = { lng: -121.429, lat: 47.455 };
 const BASE_ALT = 950;
 const T0 = Date.UTC(2026, 0, 10, 15, 0, 0);
 
-function sample(point, offsetSeconds, altitude = BASE_ALT, speedMps = 0) {
-  return { lng: point.lng, lat: point.lat, altitude, timestamp: T0 + offsetSeconds * 1000, speedMps };
+function sample(point, offsetSeconds, altitude = BASE_ALT, speedMps = 0, accuracy = null) {
+  return { lng: point.lng, lat: point.lat, altitude, timestamp: T0 + offsetSeconds * 1000, speedMps, accuracy };
+}
+
+function makeOverlappingWorld() {
+  const alpha = {
+    id: 'alpha',
+    name: 'Alpha Peak',
+    perimeter_polygon: squarePolygonAround(-121.43, 47.445, 0.02, 0.015),
+  };
+  const beta = {
+    id: 'beta',
+    name: 'Beta Basin',
+    perimeter_polygon: squarePolygonAround(-121.425, 47.445, 0.02, 0.015),
+  };
+  const lifts = [
+    {
+      id: 'alpha-lift', resort_id: 'alpha', name: 'Alpha Lift', status: 'open',
+      queue_entry_geofence: squarePolygonAround(-121.435, 47.45, 0.0005, 0.0003),
+      chair_load_geofence: squarePolygonAround(-121.434, 47.45, 0.0004, 0.0002),
+      top_unload_geofence: squarePolygonAround(-121.434, 47.455, 0.001, 0.0006),
+    },
+    {
+      id: 'beta-lift', resort_id: 'beta', name: 'Beta Lift', status: 'open',
+      queue_entry_geofence: squarePolygonAround(-121.42, 47.44, 0.0005, 0.0003),
+      chair_load_geofence: squarePolygonAround(-121.419, 47.44, 0.0004, 0.0002),
+      top_unload_geofence: squarePolygonAround(-121.419, 47.445, 0.001, 0.0006),
+    },
+  ];
+  return { engine: new GeofenceEngine({ resorts: [alpha, beta], lifts }) };
 }
 
 describe('GeoJSON point-in-polygon helpers', () => {
@@ -136,16 +164,97 @@ describe('3-zone geofence state machine', () => {
     }
   });
 
-  it('discards the timer when leaving the resort without loading', () => {
+  it('discards the timer after a steady exit from the resort without loading', () => {
     const { engine } = makeWorld();
     engine.process(sample(ENTRY, 0));
     engine.process(sample(QUEUE, 5));
-    const left = engine.process(sample({ lng: -121.5, lat: 47.5 }, 80));
+    // One fix outside the perimeter is held as jitter during the grace period.
+    const held = engine.process(sample({ lng: -121.5, lat: 47.5 }, 80));
+    expect(held.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(held.snapshot.resort_id).toBe('test-resort');
+    expect(held.events.some((e) => e.type === 'resort_exited')).toBe(false);
+    // Still outside after the grace period: the session ends and the timer is discarded.
+    const left = engine.process(sample({ lng: -121.5, lat: 47.5 }, 115));
     expect(left.snapshot.state).toBe(STATES.OUTSIDE_RESORT);
+    expect(left.snapshot.resort_id).toBeNull();
     const falsePositive = left.events.find((e) => e.type === 'queue_exited_false_positive');
     expect(falsePositive.reason).toBe('left_resort_without_loading');
-    expect(falsePositive.elapsed_seconds).toBe(75);
+    expect(falsePositive.elapsed_seconds).toBe(110);
     expect(left.events.some((e) => e.type === 'wait_observation')).toBe(false);
+  });
+
+  it('holds the resort through brief exits and ignores low-accuracy fixes during a session', () => {
+    const { engine } = makeWorld();
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 15));
+    const brief = engine.process(sample({ lng: -121.5, lat: 47.5 }, 10, BASE_ALT, 0, 15));
+    expect(brief.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(brief.snapshot.resort_id).toBe('test-resort');
+    expect(brief.events.some((e) => e.type === 'resort_exited')).toBe(false);
+    // Back inside resets the exit timer.
+    engine.process(sample(ENTRY, 20, BASE_ALT, 0, 15));
+    const briefAgain = engine.process(sample({ lng: -121.5, lat: 47.5 }, 30, BASE_ALT, 0, 15));
+    expect(briefAgain.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(briefAgain.snapshot.resort_id).toBe('test-resort');
+    const backAgain = engine.process(sample(ENTRY, 40, BASE_ALT, 0, 15));
+    expect(backAgain.snapshot.state).toBe(STATES.IN_RESORT);
+    // A very coarse fix outside does not count toward the grace period.
+    const noisy = engine.process(sample({ lng: -121.5, lat: 47.5 }, 80, BASE_ALT, 0, 1500));
+    expect(noisy.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(noisy.snapshot.resort_id).toBe('test-resort');
+    expect(noisy.snapshot.needs_accurate_location).toBe(true);
+    const stillInside = engine.process(sample(ENTRY, 90, BASE_ALT, 0, 15));
+    expect(stillInside.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(stillInside.events.some((e) => e.type === 'resort_exited')).toBe(false);
+  });
+
+  it('waits for an accurate fix before entering a resort and asks for GPS near a resort', () => {
+    const { engine } = makeWorld();
+    const coarse = engine.process(sample(ENTRY, 0, BASE_ALT, 0, 1200));
+    expect(coarse.snapshot.state).toBe(STATES.OUTSIDE_RESORT);
+    expect(coarse.snapshot.resort_id).toBeNull();
+    expect(coarse.snapshot.needs_accurate_location).toBe(true);
+    expect(coarse.events.some((e) => e.type === 'session_started')).toBe(false);
+    const accurate = engine.process(sample(ENTRY, 10, BASE_ALT, 0, 12));
+    expect(accurate.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(accurate.snapshot.resort_id).toBe('test-resort');
+    expect(accurate.snapshot.needs_accurate_location).toBe(true);
+  });
+
+  it('asks for accurate location near a resort but not far away', () => {
+    const { engine } = makeWorld();
+    // The perimeter's north edge is at lat 47.46. This point is about 110 m north of it.
+    const near = engine.process(sample({ lng: -121.43, lat: 47.461 }, 0, BASE_ALT, 0, 40));
+    expect(near.snapshot.state).toBe(STATES.OUTSIDE_RESORT);
+    expect(near.snapshot.resort_id).toBeNull();
+    expect(near.snapshot.needs_accurate_location).toBe(true);
+    const far = engine.process(sample({ lng: -121.5, lat: 47.5 }, 10, BASE_ALT, 0, 40));
+    expect(far.snapshot.state).toBe(STATES.OUTSIDE_RESORT);
+    expect(far.snapshot.needs_accurate_location).toBe(false);
+  });
+
+  it('picks the nearest lift when open lift queue zones overlap', () => {
+    const { resort } = makeWorld();
+    const first = {
+      id: 'first-lift', resort_id: 'test-resort', name: 'First Lift', status: 'open',
+      queue_entry_geofence: squarePolygonAround(-121.431, 47.441, 0.0025, 0.0005),
+      chair_load_geofence: squarePolygonAround(-121.431, 47.4413, 0.0004, 0.0002),
+      top_unload_geofence: squarePolygonAround(-121.431, 47.452, 0.001, 0.0006),
+    };
+    const second = {
+      id: 'second-lift', resort_id: 'test-resort', name: 'Second Lift', status: 'open',
+      queue_entry_geofence: squarePolygonAround(-121.429, 47.441, 0.0025, 0.0005),
+      chair_load_geofence: squarePolygonAround(-121.429, 47.4413, 0.0004, 0.0002),
+      top_unload_geofence: squarePolygonAround(-121.429, 47.452, 0.001, 0.0006),
+    };
+    // Inside both queue zones, but nearer the second lift's center.
+    const point = { lng: -121.4292, lat: 47.4411 };
+    expect(pointInPolygon(point.lng, point.lat, first.queue_entry_geofence)).toBe(true);
+    expect(pointInPolygon(point.lng, point.lat, second.queue_entry_geofence)).toBe(true);
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [first, second] });
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 15));
+    const queued = engine.process(sample(point, 5, BASE_ALT, 0, 15));
+    expect(queued.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(queued.snapshot.lift_id).toBe('second-lift');
   });
 
   it('requires uphill confirmation: stays in queue without altitude gain or uphill velocity, confirms later with altitude gain', () => {
@@ -205,6 +314,46 @@ describe('3-zone geofence state machine', () => {
       expect(result.snapshot.state).toBe(STATES.RIDING_LIFT);
       expect(result.events.find((e) => e.type === 'wait_observation').wait_seconds).toBe(wait);
     }
+  });
+});
+
+describe('resort stability with overlapping areas', () => {
+  const ALPHA_BASE = { lng: -121.4352, lat: 47.4501 };
+  const BETA_BASE = { lng: -121.4202, lat: 47.4401 };
+
+  it('chooses the resort whose lifts are nearest when resort areas overlap', () => {
+    const { engine } = makeOverlappingWorld();
+    const entered = engine.process(sample(BETA_BASE, 0, BASE_ALT, 0, 15));
+    expect(entered.snapshot.resort_id).toBe('beta');
+    expect(entered.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(entered.snapshot.lift_id).toBe('beta-lift');
+    expect(entered.events.find((e) => e.type === 'session_started')).toMatchObject({ resort_id: 'beta' });
+  });
+
+  it('keeps the current resort when fixes briefly sit near the other resort', () => {
+    const { engine } = makeOverlappingWorld();
+    // Alpha's base is also inside Beta's larger perimeter.
+    const entered = engine.process(sample(ALPHA_BASE, 0, BASE_ALT, 0, 15));
+    expect(entered.snapshot.resort_id).toBe('alpha');
+    const jitter = engine.process(sample(BETA_BASE, 10, BASE_ALT, 0, 15));
+    expect(jitter.snapshot.resort_id).toBe('alpha');
+    const back = engine.process(sample(ALPHA_BASE, 20, BASE_ALT, 0, 15));
+    expect(back.snapshot.resort_id).toBe('alpha');
+    expect(back.events.some((e) => e.type === 'session_started')).toBe(false);
+  });
+
+  it('switches to a clearly closer overlapping resort only after the grace period', () => {
+    const { engine } = makeOverlappingWorld();
+    engine.process(sample(ALPHA_BASE, 0, BASE_ALT, 0, 15));
+    const first = engine.process(sample(BETA_BASE, 10, BASE_ALT, 0, 15));
+    expect(first.snapshot.resort_id).toBe('alpha');
+    const stillHeld = engine.process(sample(BETA_BASE, 35, BASE_ALT, 0, 15));
+    expect(stillHeld.snapshot.resort_id).toBe('alpha');
+    const switched = engine.process(sample(BETA_BASE, 45, BASE_ALT, 0, 15));
+    expect(switched.snapshot.resort_id).toBe('beta');
+    expect(switched.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(switched.snapshot.lift_id).toBe('beta-lift');
+    expect(switched.events.find((e) => e.type === 'session_started')).toMatchObject({ resort_id: 'beta' });
   });
 });
 
