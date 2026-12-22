@@ -43,7 +43,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 
 ## 4. Android: build, test, and publish to Google Play
 
-Full instructions, exact copy, video script, and fixes for error messages: `STORE_GUIDE.md` section 4. Do these steps in order. On Windows use PowerShell (not Git Bash) and `.\gradlew.bat` wherever the guide shows `./gradlew`. To open PowerShell in a folder, right-click the folder in File Explorer and click **Open in Terminal**. If a command such as `keytool`, `jarsigner`, or `adb` is not recognized in PowerShell, see the troubleshooting table in `STORE_GUIDE.md` 4.12.
+Full instructions, exact copy, video script, and fixes for error messages: `STORE_GUIDE.md` section 4. Do these steps in order. You need only **Node.js** and **Android Studio**. Do not install Java yourself; Android Studio includes its own Java, and the commands below call it directly. On Windows use **PowerShell** (not Git Bash) and `.\gradlew.bat` wherever the guide shows `./gradlew`. To open PowerShell in a folder, right-click the folder in File Explorer and click **Open in Terminal**. The Windows command blocks below use `$jdk` for the Java 21 folder (see 4.1). If a command such as `keytool`, `jarsigner`, or `adb` is not recognized in PowerShell, see `STORE_GUIDE.md` 4.12.
 
 ### 4.1 Install the tools and check them
 
@@ -52,10 +52,21 @@ Full instructions, exact copy, video script, and fixes for error messages: `STOR
   - [ ] **SDK Platforms** tab: tick **Android 16.0 ("Baklava")**, API Level **36**.
   - [ ] **SDK Tools** tab: tick **Android SDK Build-Tools 36.0.0** (or newest 36.x), **Android SDK Platform-Tools**, and **Android SDK Command-line Tools (latest)**. On Windows tick **Google USB Driver** too. Click **Apply**.
 - [ ] Install **Node.js 24 (LTS)** from <https://nodejs.org/en/download> (Node 24.22.1 is known to work; the project requires Node 24, not 22 or 26). Close and reopen the terminal, then run `node -v`; it must print `v24.` followed by a version.
-- [ ] Install **Eclipse Temurin JDK 21** from <https://adoptium.net/temurin/releases/?version=21> (on Windows tick **Set JAVA_HOME variable** and **Add to PATH**). Close and reopen the terminal, then run `java -version`; it must show version `21`.
+- [ ] **Do not install Java separately.** Android Studio includes its own Java. This project needs **Java 21**. The newest Android Studio includes Java 25, which this project's Gradle (8.14.3) cannot run on, so download Java 21 inside Android Studio once: **File → Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK → Download JDK** → **Version: 21**, **Vendor: Eclipse Temurin** → click **Download**. Keep the default location (`C:\Users\YOURNAME\.jdks`). If the project is already open in Android Studio, pick the downloaded JDK 21 in **Gradle JDK** and click **Sync**. If you cannot see **Gradle JDK** until a project is open, open the `android` folder as in 4.2, then download and pick Java 21.
 - [ ] On your Android phone: **Settings → About phone** → tap **Build number** 7 times (Samsung: **About phone → Software information → Build number**). Then **Settings → System → Developer options** → turn **USB debugging** on.
 - [ ] Connect the phone by USB, unlock it, tick **Always allow from this computer**, and tap **Allow**. Set the phone's USB mode to **File transfer** if a notification asks.
 - [ ] In the project folder, run `npm ci`. It installs packages and applies the background-location patch.
+- [ ] **Check the Java 21 commands in PowerShell.** Open PowerShell in the project folder and paste all of these lines:
+
+  ```powershell
+  $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
+  if (-not $jdks) { throw "JDK 21 not found in $HOME\.jdks. In Android Studio: Settings > Build, Execution, Deployment > Build Tools > Gradle > Gradle JDK > Download JDK, choose version 21, and click Download." }
+  $jdk = ($jdks | Select-Object -First 1).FullName
+  $env:JAVA_HOME = $jdk
+  & "$jdk\bin\java.exe" -version
+  ```
+
+  The last line must show `21.` (for example `openjdk version "21.0.10"`). If PowerShell says JDK 21 was not found, open `C:\Users\YOURNAME\.jdks` in File Explorer, find the Java 21 folder (it contains a `bin` folder), and set `$jdk` to that full path: `$jdk = "C:\Users\YOURNAME\.jdks\FOLDER-NAME"`, then `$env:JAVA_HOME = $jdk`. In a new PowerShell window, paste the first four lines again before you run `gradlew.bat`, `keytool`, or `jarsigner`. The Windows command blocks below include these lines, so you can paste each block as it is.
 
 ### 4.2 Build the test app and install it on your phone
 
@@ -67,9 +78,28 @@ Full instructions, exact copy, video script, and fixes for error messages: `STOR
   npx cap sync android
   ```
 
-- [ ] In Android Studio click **Open**, select the **`android`** folder inside the project (not the repo root), and wait for Gradle sync to finish. This creates `android/local.properties` with your SDK path. If it offers to install missing SDK parts, accept. (Or create `android/local.properties` with `sdk.dir=C:/Users/YOURNAME/AppData/Local/Android/Sdk` on Windows or `sdk.dir=/Users/YOURNAME/Library/Android/sdk` on macOS.)
-- [ ] Build the debug APK. From the project folder run `cd android`, then `./gradlew assembleDebug` (Windows: `.\gradlew.bat assembleDebug`). Wait 5–15 minutes on the first build. Confirm `BUILD SUCCESSFUL` and that `android/app/build/outputs/apk/debug/app-debug.apk` exists.
-- [ ] Go back to the project folder (`cd ..`). Run `adb devices` and check that your phone is listed with `device` at the end (not `unauthorized`; if `adb` is not recognized, use the full path from `STORE_GUIDE.md` 4.2). Run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`; it must end with `Success`. (Or select your phone in Android Studio and click **Run ▶**.)
+- [ ] In Android Studio click **Open**, select the **`android`** folder inside the project (not the repo root), and wait for Gradle sync to finish. This creates `android/local.properties` with your SDK path. If it offers to install missing SDK parts, accept. If sync fails with a Java version error, set **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** to the downloaded **21** JDK (`temurin-21...`) and click **Sync** again. (Or create `android/local.properties` with `sdk.dir=C:/Users/YOURNAME/AppData/Local/Android/Sdk` on Windows or `sdk.dir=/Users/YOURNAME/Library/Android/sdk` on macOS.)
+- [ ] Build the debug APK. **Windows PowerShell:** from the project folder, paste all of these lines:
+
+  ```powershell
+  $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
+  if (-not $jdks) { throw "JDK 21 not found. Do the Java 21 download in step 4.1 first." }
+  $jdk = ($jdks | Select-Object -First 1).FullName
+  $env:JAVA_HOME = $jdk
+  cd android
+  .\gradlew.bat assembleDebug
+  ```
+
+  **macOS/Linux:** set `JAVA_HOME` to the JDK 21 you downloaded in 4.1, run `cd android`, then `./gradlew assembleDebug`. Wait 5–15 minutes on the first build. Confirm `BUILD SUCCESSFUL` and that `android/app/build/outputs/apk/debug/app-debug.apk` exists.
+- [ ] Open PowerShell in the project folder (if you are still in the `android` folder from the last step, run `cd ..` first). **Windows PowerShell:**
+
+  ```powershell
+  $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+  & $adb devices
+  & $adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+  ```
+
+  Check that your phone is listed with `device` at the end (not `unauthorized`). `adb install` must end with `Success`. If `adb` is not found, use the `platform-tools\adb.exe` path inside your SDK folder. (Or select your phone in Android Studio and click **Run ▶**.)
 - [ ] Open **vrtIQ** on the phone and test:
   - [ ] First screen shows **"Let vrtIQ time lift waits for you."** and the **"Allow location all the time"** panel. Tap **Continue without location** and check the live board loads (needs internet on first load).
   - [ ] Check At a glance, **Lift times & controls**, the Lifts tab (open, on-hold, wind-hold, closed cards), snow cards, the mode picker, and Resorts comparison.
@@ -82,23 +112,21 @@ Full instructions, exact copy, video script, and fixes for error messages: `STOR
 
 ### 4.3 Create your upload key (once)
 
-- [ ] Create the keystore outside the repo. Windows PowerShell:
+- [ ] Create the keystore outside the repo. **Windows PowerShell** (paste all lines):
 
   ```powershell
   New-Item -ItemType Directory -Force "$HOME\keys" | Out-Null
-  keytool -genkeypair -v -keystore "$HOME\keys\vrtiq-upload.jks" -alias vrtiq -keyalg RSA -keysize 2048 -validity 10000
+  $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
+  if (-not $jdks) { throw "JDK 21 not found. Do the Java 21 download in step 4.1 first." }
+  $jdk = ($jdks | Select-Object -First 1).FullName
+  & "$jdk\bin\keytool.exe" -genkeypair -v -keystore "$HOME\keys\vrtiq-upload.jks" -alias vrtiq -keyalg RSA -keysize 2048 -validity 10000
   ```
 
-  macOS/Linux:
-
-  ```bash
-  mkdir -p ~/keys
-  keytool -genkeypair -v -keystore ~/keys/vrtiq-upload.jks -alias vrtiq -keyalg RSA -keysize 2048 -validity 10000
-  ```
+  macOS/Linux: run `mkdir -p ~/keys`, then use `keytool` from the JDK 21 you downloaded in 4.1 (for example `"$JAVA_HOME/bin/keytool" -genkeypair -v -keystore ~/keys/vrtiq-upload.jks -alias vrtiq -keyalg RSA -keysize 2048 -validity 10000`).
 
   Answer the prompts: choose a strong keystore password and re-enter it; type your name; enter your details or press Enter to accept `Unknown` for organization, city, and state/province; type your two-letter country code (for example `US`); type `yes` to confirm; at **Enter key password for &lt;vrtiq&gt;** press **Enter** to use the same password.
 - [ ] Back up `vrtiq-upload.jks` and both passwords in two safe places outside the repository. Never commit or share them. If you lose the upload key, you must ask Google Play to reset it.
-- [ ] Create or edit `~/.gradle/gradle.properties` (Windows: `C:\Users\YOURNAME\.gradle\gradle.properties`; macOS/Linux: `~/.gradle/gradle.properties` — **not** in the repo). Paste:
+- [ ] Create or edit `~/.gradle/gradle.properties` (Windows: `C:\Users\YOURNAME\.gradle\gradle.properties`; macOS/Linux: `~/.gradle/gradle.properties` — **not** in the repo). In Windows PowerShell run `New-Item -ItemType Directory -Force "$HOME\.gradle" | Out-Null` and `notepad "$HOME\.gradle\gradle.properties"`. Paste:
 
   ```properties
   VRTIQ_ANDROID_KEYSTORE=C:/Users/YOURNAME/keys/vrtiq-upload.jks
@@ -112,17 +140,28 @@ Full instructions, exact copy, video script, and fixes for error messages: `STOR
 ### 4.4 Build the signed release bundle
 
 - [ ] Check `android/app/build.gradle`: `versionCode 1`, `versionName "1.0.0"` for the first release. Every future bundle uploaded to Google Play must use a higher `versionCode`.
-- [ ] From the project folder run:
+- [ ] **Windows PowerShell:** from the project folder, paste all of these lines:
 
-  ```bash
+  ```powershell
   npm run build:native
   npx cap sync android
+  $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
+  if (-not $jdks) { throw "JDK 21 not found. Do the Java 21 download in step 4.1 first." }
+  $jdk = ($jdks | Select-Object -First 1).FullName
+  $env:JAVA_HOME = $jdk
   cd android
-  ./gradlew bundleRelease
+  .\gradlew.bat bundleRelease
   ```
 
-  Windows: run `.\gradlew.bat bundleRelease` in the `android` folder instead of `./gradlew bundleRelease`.
-- [ ] Confirm `android/app/build/outputs/bundle/release/app-release.aab` exists. From the `android` folder run `jarsigner -verify app/build/outputs/bundle/release/app-release.aab`; it must print **`jar verified.`** If it is unsigned, fix `~/.gradle/gradle.properties` and rebuild (see `STORE_GUIDE.md` 4.12).
+  **macOS/Linux:** run `npm run build:native`, `npx cap sync android`, `cd android`, then `./gradlew bundleRelease` with `JAVA_HOME` set to the JDK 21 from 4.1.
+- [ ] Confirm `android/app/build/outputs/bundle/release/app-release.aab` exists. From the `android` folder, run the check. **Windows PowerShell:**
+
+  ```powershell
+  $jdk = (Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' } | Select-Object -First 1).FullName
+  & "$jdk\bin\jarsigner.exe" -verify app/build/outputs/bundle/release/app-release.aab
+  ```
+
+  **macOS/Linux:** `"$JAVA_HOME/bin/jarsigner" -verify app/build/outputs/bundle/release/app-release.aab`. It must print **`jar verified.`** If it is unsigned, fix `~/.gradle/gradle.properties` and rebuild (see `STORE_GUIDE.md` 4.12).
 
 ### 4.5 Create your Google Play Console account (once)
 
@@ -217,7 +256,7 @@ Skip to 4.11 if your Play Console account is an Organization, or a personal acco
 - [ ] Click **Start rollout to Production** and confirm.
 - [ ] Wait for Google's review (several days; up to 7 days or longer; can be longer for location declarations). If rejected or asked questions, fix the issue, reply, and resubmit.
 - [ ] When live, open `https://play.google.com/store/apps/details?id=com.vrtiq.app` or search Google Play for **vrtIQ**, install the public build, and run the test list once more.
-- [ ] Before each future release: raise `versionCode` and `versionName` in `android/app/build.gradle`, rebuild and sync, `./gradlew bundleRelease` (Windows `.\gradlew.bat bundleRelease`), verify with `jarsigner -verify`, upload to Production, add release notes, roll out.
+- [ ] Before each future release: raise `versionCode` and `versionName` in `android/app/build.gradle`, then repeat the build and verify commands in 4.4 (on Windows, use the PowerShell blocks). Upload the new `app-release.aab` to Production, add release notes, roll out.
 
 ## 5. iPhone: build, test, and publish to the App Store
 
