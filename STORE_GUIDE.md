@@ -12,7 +12,7 @@ Sections 4 (Android) and 5 (iPhone) are written for a first-time app publisher. 
 | App on `https://vrtiq.com/app/` | Ready | `npm run build:landing` builds the React app with base `/app/` and API base `https://vrtiq.onrender.com/api/v1`. The GitHub Pages workflow runs it automatically and publishes `landing/app/` with the landing page. Old links redirect to `/app/...`. No DNS changes needed. |
 | Realistic voice | Ready, no key needed | Built-in **Heart** and **Michael** Kokoro neural voices (`af_heart`, `am_michael`) run in a Web Worker with ONNX Runtime WASM from bundled files in `public/voice/` (~89 MB quantized model). Free, unlimited, private, and offline after first load. Voice cues and notifications start off. Device voices stay as fallback. |
 | Background lift timing and battery | Code ready; test on phones | Native shells use the patched background-geolocation plugin: slow balanced checks outside resorts, 10 s / 20 m accurate checks near terminals, automatic pause when stationary on iOS, and paused/slowed polling in the app when hidden or in battery saver. Render and GitHub Pages hosts need no new keys. |
-| Android app | Debug APK and unsigned release AAB previously built | Rebuild after these changes (`npm ci`, `npm run build:native`, `npx cap sync android`, `./gradlew assembleDebug`). A store upload needs your signing key. Device testing and Play Console steps remain. The app targets Android 16 (API 36), the level Google Play requires for new apps since 31 August 2026. |
+| Android app | Debug APK and unsigned release AAB previously built | Rebuild after these changes (commands in 4.2–4.4; on Windows use the PowerShell blocks). A store upload needs your signing key. Device testing and Play Console steps remain. The app targets Android 16 (API 36), the level Google Play requires for new apps since 31 August 2026. |
 | iPhone app | Xcode project synced, set to iPhone only, and checked here | Cannot compile on Linux. Build and archive on a Mac with Xcode 26 or later, then test background timing on a real iPhone. Apple requires Xcode 26 or later with the iOS 26 SDK for uploads since 28 April 2026 (Xcode 27 / iOS 27 SDK from April 2027). Deployment target is iOS 15.0, which meets Apple's current minimum. |
 | Store graphics and screenshots | Ready | `store-assets/` has the Play icon (512×512), feature graphic (1024×500), six Android screenshots (1080×1920), six iPhone screenshots (1206×2622, the required iPhone Dynamic Island medium-display size), and the App Store icon (1024×1024). Screenshots show the current app with a visible sample-data label. The project is set to iPhone only, so no iPad screenshots are needed. |
 | Contact form | Code ready, email key needed | `https://vrtiq.com/contact.html` saves messages for the super admin dashboard. Set `RESEND_API_KEY` in Render to forward them to `ajmcallister27@gmail.com`. See `TODO.md` section 1. |
@@ -130,7 +130,7 @@ This section assumes you have never published an app. Do the steps in order. Ste
    npm ci
    ```
 
-   `node -v` must show v24.x. `npm ci` installs the exact project packages and applies the background-location patch; run it once here and again whenever you pull new code.
+   `node -v` must show v24.x. `npm ci` installs the exact project packages and applies the background-location patch; run it once here and again whenever you pull new code. In Windows PowerShell, use `npm.cmd ci` (see the Windows command note).
 
 **Windows command note:** All `./gradlew` commands below have a Windows form, `.\gradlew.bat`. Use **PowerShell** on Windows. Do not use Git Bash for the commands in this section: `./gradlew` does not work there, and `~` is not your Windows folder in Git Bash. To open PowerShell in a folder: open the folder in File Explorer, right-click in an empty space, and click **Open in Terminal** (or **Open PowerShell window here** on older Windows). You can also press the Windows key, type `PowerShell`, click **Windows PowerShell**, and run `cd` followed by your project folder path.
 
@@ -144,7 +144,9 @@ $env:JAVA_HOME = $jdk
 & "$jdk\bin\java.exe" -version
 ```
 
-The last line must show `21.`. If you saved the JDK in another folder, set `$jdk = "C:\Users\YOURNAME\.jdks\FOLDER-NAME"` and `$env:JAVA_HOME = $jdk` instead. `$jdk` and `JAVA_HOME` last only for the current PowerShell window; paste the first four lines again in a new window. `gradlew.bat` uses `JAVA_HOME`, and `keytool` and `jarsigner` are called from `$jdk\bin`.
+The last line must show `21.`. If you saved the JDK in another folder, set `$jdk` to the **Location** shown in the Download JDK dialog (the default is `C:\Users\YOURNAME\.jdks\FOLDER-NAME`) and run `$env:JAVA_HOME = $jdk` instead. `$jdk` and `JAVA_HOME` last only for the current PowerShell window; paste the first four lines again in a new window. `gradlew.bat` uses `JAVA_HOME`, and `keytool` and `jarsigner` are called from `$jdk\bin`.
+
+The Windows command blocks in this guide use `npm.cmd` and `npx.cmd`. These work in stock Windows PowerShell even when the execution policy blocks `npm.ps1` and `npx.ps1` (the error says running scripts is disabled). Do not use `npm` or `npx` without `.cmd` if you see that error.
 
 The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\AppData\Local\Android\Sdk\platform-tools\adb.exe` on Windows (`$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe` in PowerShell), `/Users/YOURNAME/Library/Android/sdk/platform-tools/adb` on macOS, and `~/Android/Sdk/platform-tools/adb` on Linux.
 
@@ -158,7 +160,7 @@ The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\Ap
    npx cap sync android
    ```
 
-   `npm run build:native` builds the app with API address `https://vrtiq.onrender.com/api/v1`. `npx cap sync android` copies the web files and native plugins into `android/`.
+   In Windows PowerShell, run `npm.cmd ci`, `npm.cmd run build:native`, and `npx.cmd cap sync android` (or paste the PowerShell block in step 3, which includes them). `npm run build:native` builds the app with API address `https://vrtiq.onrender.com/api/v1`. `npx cap sync android` copies the web files and native plugins into `android/`.
 
 2. Tell Android Studio where your Android SDK is (this creates `android/local.properties`, which is ignored by git):
    - In Android Studio, click **Open**, select the **`android`** folder inside the project folder (not the repository root), and click **Open**.
@@ -171,6 +173,9 @@ The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\Ap
 3. Build the debug APK (the installable test app). **Windows PowerShell:** from the project folder, paste all of these lines:
 
    ```powershell
+   npm.cmd ci
+   npm.cmd run build:native
+   npx.cmd cap sync android
    $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
    if (-not $jdks) { throw "JDK 21 not found. Complete step 3 in 4.1 first." }
    $jdk = ($jdks | Select-Object -First 1).FullName
@@ -185,21 +190,15 @@ The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\Ap
 
    The first run downloads Gradle 8.14.3 and the Android build libraries, so it can take 5–15 minutes and needs internet. A successful build ends with `BUILD SUCCESSFUL` and writes `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-4. Install the APK on your phone. If you are still in the `android` folder, go back to the project folder (`cd ..`). Then run:
-
-   ```bash
-   adb devices
-   adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-   ```
-
-   If your terminal does not recognize `adb`, use the full path. In Windows PowerShell:
+4. Install the APK on your phone. If you are still in the `android` folder, go back to the project folder (`cd ..`). **Windows PowerShell:**
 
    ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r android/app/build/outputs/apk/debug/app-debug.apk
+   $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+   & $adb devices
+   & $adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    ```
 
-   On macOS: `~/Library/Android/sdk/platform-tools/adb devices`, then `~/Library/Android/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk`. On Linux: `~/Android/Sdk/platform-tools/adb ...`.
+   If `$adb` is not found, the SDK is not in the default folder; use the `platform-tools\adb.exe` path inside your SDK folder. On macOS: `~/Library/Android/sdk/platform-tools/adb devices`, then `~/Library/Android/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk`. On Linux: `~/Android/Sdk/platform-tools/adb devices`, then `~/Android/Sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk`. If `adb` is on PATH, plain `adb devices` and `adb install -r ...` also work.
 
    `adb devices` must list your phone with the word `device` at the end. If it says `unauthorized`, unlock the phone and accept the USB debugging prompt. If the list is empty, see the troubleshooting table in 4.12. `adb install` ends with `Success`.
 
@@ -259,8 +258,8 @@ The project reads four signing values from environment variables or from `~/.gra
 3. Build and sign the bundle. **Windows PowerShell:** from the project folder, paste all of these lines and wait for each to finish:
 
    ```powershell
-   npm run build:native
-   npx cap sync android
+   npm.cmd run build:native
+   npx.cmd cap sync android
    $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
    if (-not $jdks) { throw "JDK 21 not found. Complete step 3 in 4.1 first." }
    $jdk = ($jdks | Select-Object -First 1).FullName
@@ -276,7 +275,10 @@ The project reads four signing values from environment variables or from `~/.gra
 4. Check that the bundle is signed. **Windows PowerShell** (from the `android` folder):
 
    ```powershell
-   $jdk = (Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' } | Select-Object -First 1).FullName
+   $jdks = Get-ChildItem "$HOME\.jdks" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(^|[-_])21([._-]|$)' }
+   if (-not $jdks) { throw "JDK 21 not found. Complete step 3 in 4.1 first." }
+   $jdk = ($jdks | Select-Object -First 1).FullName
+   $env:JAVA_HOME = $jdk
    & "$jdk\bin\jarsigner.exe" -verify app/build/outputs/bundle/release/app-release.aab
    ```
 
@@ -401,7 +403,7 @@ Open the app in Play Console. In the left menu, go to **Monitor and improve → 
 
 ### 4.9 Test through Google Play (internal testing)
 
-1. Remove the debug app from your phone before installing the Play version. The debug APK and the Play app have different signatures, and Android will not install one over the other. Run `adb uninstall com.vrtiq.app` (use the full path from 4.2 if needed), or uninstall vrtIQ in phone Settings.
+1. Remove the debug app from your phone before installing the Play version. The debug APK and the Play app have different signatures, and Android will not install one over the other. In Windows PowerShell run `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" uninstall com.vrtiq.app`; on macOS/Linux run `adb uninstall com.vrtiq.app` (or the full path from 4.2). You can also uninstall vrtIQ in phone Settings.
 2. In Play Console, open **Test and release → Testing → Internal testing** and click **Create new release**. If the button is greyed out, complete the outstanding tasks on the Dashboard.
 3. Click **Upload** under **App bundles**, choose `android/app/build/outputs/bundle/release/app-release.aab`, and wait for the upload to finish. If Play shows an error here, see the troubleshooting table in 4.12.
 4. On the first upload, Play asks you to set up **Play App Signing**. Keep the recommended option: **Let Google manage and protect your app signing key (recommended)**. Your upload key stays on your computer; Google keeps the separate app signing key. Click **Continue** or **Confirm**.
@@ -449,17 +451,17 @@ If you created a **personal** Google Play Console account after 13 November 2023
 | --- | --- | --- |
 | `SDK location not found` | Gradle cannot find the Android SDK | Open the `android` folder in Android Studio once (it creates `android/local.properties`), or create `android/local.properties` with `sdk.dir=...` as shown in 4.2. |
 | `Unsupported class file major version 69` (or a Java 25 error from Gradle) | Gradle 8.14.3 ran on Android Studio's Java 25 | Download JDK 21 in Android Studio as shown in 4.1. In PowerShell, set `$jdk` to the JDK 21 folder and `$env:JAVA_HOME = $jdk` (see 4.1). In Android Studio, set **Gradle JDK** to the downloaded `temurin-21...` entry and sync. |
-| `invalid source release: 21`, `Unsupported class file major version`, or other Gradle Java errors | Gradle is using the wrong Java version, or the JDK 21 folder was not found | In PowerShell run `& "$jdk\bin\java.exe" -version`; it must say `21.`. If `$jdk` is empty, find the downloaded JDK 21 in `C:\Users\YOURNAME\.jdks` and set `$jdk` to that folder (see 4.1). In Android Studio, set **Gradle JDK** to the downloaded JDK 21 and sync. |
+| `invalid source release: 21`, `Unsupported class file major version`, or other Gradle Java errors | Gradle is using the wrong Java version, or the JDK 21 folder was not found | In PowerShell run `& "$jdk\bin\java.exe" -version`; it must say `21.`. If `$jdk` is empty, find the downloaded JDK 21 in the Location shown in the Download JDK dialog (default `C:\Users\YOURNAME\.jdks`) and set `$jdk` to that folder (see 4.1). In Android Studio, set **Gradle JDK** to the downloaded JDK 21 and sync. |
 | `Failed to install the following SDK components` or `android-36` / `Build-Tools 36.0.0` missing | Android SDK Platform 36 or Build-Tools 36.0.0 is not installed | Android Studio → SDK Manager → install **Android 16.0 (API 36)** and **Android SDK Build-Tools 36.0.0**; click Apply and accept licenses. |
 | PowerShell says a command is not recognized (`keytool`, `jarsigner`, `adb`, or `node`) | The tool is not on PATH, or the command is typed in Git Bash | Use PowerShell as shown in the Windows command note in 4.1. Close and reopen PowerShell after you install Node. You do not need `keytool` or `jarsigner` on PATH: call them from the JDK 21 folder with `& "$jdk\bin\keytool.exe"` and `& "$jdk\bin\jarsigner.exe"` as shown in 4.3 and 4.4. For `adb`, use the full path from 4.2. Do not use `java` directly; use `& "$jdk\bin\java.exe"`. |
 | `.\gradlew.bat` is not recognized | PowerShell is not in the `android` folder, or the command is typed in Git Bash | Check that the prompt ends with `android>`. If not, run `cd android` again, or open the `android` folder in File Explorer with **Open in Terminal**. Do not use Git Bash. |
-| PowerShell says running scripts is disabled or blocked (`UnauthorizedAccess` or `PSSecurityException`) | Windows execution policy is blocking `.gradlew.bat` | Run `.cmd /c gradlew.bat assembleDebug` (or `cmd /c gradlew.bat bundleRelease`) in the `android` folder instead. |
+| PowerShell says running scripts is disabled or blocked (`UnauthorizedAccess` or `PSSecurityException`), or `npm.ps1` / `npx.ps1` cannot be loaded | Windows execution policy blocks `.ps1` scripts. It does not block `.bat` or `.cmd` files. | Use `npm.cmd` and `npx.cmd` as shown in the Windows blocks of this guide (for example `npm.cmd ci`, `npm.cmd run build:native`, `npx.cmd cap sync android`). Or run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` once, then close and reopen PowerShell. |
 | `adb` is not recognized, or the phone is not listed | Platform-Tools not on PATH, USB mode, cable, or debugging prompt | Use the full `adb` path from 4.2. Unlock the phone and accept **Allow USB debugging**. Set the phone's USB mode to **File transfer**. Try another USB cable/port. On Windows, install **Google USB Driver** in SDK Manager. `adb devices` must show `device`, not `unauthorized`. |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` or "App not installed" when installing over another copy | The old app has a different signature (for example the debug build vs the Play build) | Run `adb uninstall com.vrtiq.app` (or uninstall vrtIQ in phone Settings), then install again. |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` or "App not installed" when installing over another copy | The old app has a different signature (for example the debug build vs the Play build) | Run `adb uninstall com.vrtiq.app` (Windows PowerShell: `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" uninstall com.vrtiq.app`), or uninstall vrtIQ in phone Settings, then install again. |
 | `jarsigner` says the bundle is unsigned, or the output is `app-release-unsigned.aab` | The four `VRTIQ_ANDROID_*` values were not read | Check `~/.gradle/gradle.properties` (outside the repo) for the exact four names, the keystore path (forward slashes on Windows), and the passwords and alias. Confirm `~/keys/vrtiq-upload.jks` exists. Run `./gradlew bundleRelease` again (Windows `.\gradlew.bat bundleRelease` after setting `$jdk` and `$env:JAVA_HOME` as in 4.1). |
 | Play Console says the app bundle is not signed or was signed with a debug certificate | You uploaded the debug APK or an unsigned/incorrectly signed bundle | Upload only `android/app/build/outputs/bundle/release/app-release.aab` after `jarsigner -verify` prints `jar verified.` |
 | Play Console says "Version code 1 has already been used" | Every uploaded bundle needs a new version code | Raise `versionCode` by 1 in `android/app/build.gradle`, rebuild and sync, run `bundleRelease`, upload the new bundle. |
-| Play Console says the target API level is too low | Google Play requires API 36 for new apps and updates | Do not lower `targetSdkVersion` in `android/variables.gradle` (it is 36). Rebuild with `npm run build:native` and `npx cap sync android`. |
+| Play Console says the target API level is too low | Google Play requires API 36 for new apps and updates | Do not lower `targetSdkVersion` in `android/variables.gradle` (it is 36). Rebuild with `npm run build:native` and `npx cap sync android` (Windows PowerShell: `npm.cmd run build:native` and `npx.cmd cap sync android`). |
 | Play Console says the package name is already in use or does not match | The console package must match the app bundle's `com.vrtiq.app`, and package names are permanent | If it does not match, use `com.vrtiq.app` in the console. If another developer already owns `com.vrtiq.app`, stop: the app ID must be changed in the project before the first upload. |
 | **Create new release** is greyed out | Setup tasks are incomplete | Open the app Dashboard and finish every item under "Set up your app" (App content declarations and store listing). |
 | Play rejects or questions the background location declaration | Video or text did not show the in-app disclosure, prompts, and background use | Use the script in 4.7: show the first-run disclosure, **While using the app**, the **Allow all the time** Settings step, and the ongoing **vrtIQ lift timing** notification while the app is locked/closed. Make sure the video link is **Unlisted** (not Private) and recorded on Android. |
