@@ -33,6 +33,37 @@ function sample(point, offsetSeconds, altitude = BASE_ALT, speedMps = 0, accurac
   return { lng: point.lng, lat: point.lat, altitude, timestamp: T0 + offsetSeconds * 1000, speedMps, accuracy };
 }
 
+function makeSplitWorld() {
+  const resortA = {
+    id: 'resort-a',
+    name: 'Resort A',
+    perimeter_polygon: squarePolygonAround(-121.43, 47.445, 0.005, 0.005),
+  };
+  const resortB = {
+    id: 'resort-b',
+    name: 'Resort B',
+    perimeter_polygon: squarePolygonAround(-121.41, 47.445, 0.005, 0.005),
+  };
+  const liftA = {
+    id: 'lift-a', resort_id: 'resort-a', name: 'Lift A', status: 'open',
+    queue_entry_geofence: squarePolygonAround(-121.432, 47.446, 0.0005, 0.0003),
+    chair_load_geofence: squarePolygonAround(-121.431, 47.4463, 0.0004, 0.0002),
+    top_unload_geofence: squarePolygonAround(-121.431, 47.448, 0.001, 0.0006),
+  };
+  const liftB = {
+    id: 'lift-b', resort_id: 'resort-b', name: 'Lift B', status: 'open',
+    queue_entry_geofence: squarePolygonAround(-121.408, 47.446, 0.0005, 0.0003),
+    chair_load_geofence: squarePolygonAround(-121.407, 47.4463, 0.0004, 0.0002),
+    top_unload_geofence: squarePolygonAround(-121.407, 47.448, 0.001, 0.0006),
+  };
+  return {
+    engine: new GeofenceEngine({ resorts: [resortA, resortB], lifts: [liftA, liftB] }),
+    atA: { lng: -121.432, lat: 47.446 },
+    atB: { lng: -121.408, lat: 47.446 },
+    gap: { lng: -121.42, lat: 47.445 },
+  };
+}
+
 function makeOverlappingWorld() {
   const alpha = {
     id: 'alpha',
@@ -354,6 +385,48 @@ describe('resort stability with overlapping areas', () => {
     expect(switched.snapshot.state).toBe(STATES.IN_QUEUE);
     expect(switched.snapshot.lift_id).toBe('beta-lift');
     expect(switched.events.find((e) => e.type === 'session_started')).toMatchObject({ resort_id: 'beta' });
+  });
+});
+
+describe('resort switch and exit grace periods', () => {
+  it('uses one leave timer when fixes alternate between another resort and the gap', () => {
+    const { engine, atA, atB, gap } = makeSplitWorld();
+    const entered = engine.process(sample(atA, 0, BASE_ALT, 0, 15));
+    expect(entered.snapshot.resort_id).toBe('resort-a');
+    expect(entered.snapshot.state).toBe(STATES.IN_QUEUE);
+    // Alternating samples between resort B and the gap must accumulate toward
+    // leaving resort A instead of resetting each other.
+    const b1 = engine.process(sample(atB, 10, BASE_ALT, 0, 15));
+    expect(b1.snapshot.resort_id).toBe('resort-a');
+    const gap1 = engine.process(sample(gap, 20, BASE_ALT, 0, 15));
+    expect(gap1.snapshot.resort_id).toBe('resort-a');
+    const b2 = engine.process(sample(atB, 30, BASE_ALT, 0, 15));
+    expect(b2.snapshot.resort_id).toBe('resort-a');
+    // 35 s after first leaving A, in the gap: the session ends and stale lift state clears.
+    const gap2 = engine.process(sample(gap, 45, BASE_ALT, 0, 15));
+    expect(gap2.snapshot.state).toBe(STATES.OUTSIDE_RESORT);
+    expect(gap2.snapshot.resort_id).toBeNull();
+    expect(gap2.snapshot.lift_id).toBeNull();
+    const falsePositive = gap2.events.find((e) => e.type === 'queue_exited_false_positive');
+    expect(falsePositive?.reason).toBe('left_resort_without_loading');
+    expect(falsePositive?.elapsed_seconds).toBe(45);
+  });
+
+  it('switches to a separate resort after a steady move through the gap', () => {
+    const { engine, atA, atB, gap } = makeSplitWorld();
+    engine.process(sample(atA, 0, BASE_ALT, 0, 15));
+    // Inside B's perimeter but outside A's: held during the grace period.
+    const b1 = engine.process(sample(atB, 10, BASE_ALT, 0, 15));
+    expect(b1.snapshot.resort_id).toBe('resort-a');
+    const gap1 = engine.process(sample(gap, 25, BASE_ALT, 0, 15));
+    expect(gap1.snapshot.resort_id).toBe('resort-a');
+    const b2 = engine.process(sample(atB, 35, BASE_ALT, 0, 15));
+    expect(b2.snapshot.resort_id).toBe('resort-a');
+    const b3 = engine.process(sample(atB, 45, BASE_ALT, 0, 15));
+    expect(b3.snapshot.resort_id).toBe('resort-b');
+    expect(b3.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(b3.snapshot.lift_id).toBe('lift-b');
+    expect(b3.events.find((e) => e.type === 'session_started')).toMatchObject({ resort_id: 'resort-b' });
   });
 });
 

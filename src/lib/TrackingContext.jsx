@@ -239,9 +239,9 @@ export function TrackingProvider({ children }) {
   }, [onboardingMode, rideLiftId, publishMotion]);
 
   // Coarse location outside resorts, accurate location near and inside resorts.
-  // The engine asks for accurate fixes when a coarse fix lands near a resort.
+  // The engine sets needs_accurate_location when a fix lands near or inside a resort.
   const needsAccurateLocation = onboardingMode === 'location'
-    && (snapshot.state !== STATES.OUTSIDE_RESORT || snapshot.needs_accurate_location === true);
+    && snapshot.needs_accurate_location === true;
 
   // Load zones and create the geofence engine once for each location session.
   // Changing GPS accuracy later must keep this engine so the resort, lift

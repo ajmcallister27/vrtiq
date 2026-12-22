@@ -289,7 +289,7 @@ export class GeofenceEngine {
     this.loadUtc = null;
     this.lastWaitSeconds = null;
     this.lastSample = null;
-    this.pendingOutsideSinceMs = null;
+    this.pendingLeaveSinceMs = null;
     this.pendingSwitch = null;
     this.needsAccurateLocation = false;
   }
@@ -447,7 +447,7 @@ export class GeofenceEngine {
     const enterResort = (nextResort) => {
       // Entering a resort perimeter auto-starts a new session.
       this.clearRideTimer();
-      this.pendingOutsideSinceMs = null;
+      this.pendingLeaveSinceMs = null;
       this.pendingSwitch = null;
       this.currentResortId = nextResort.id;
       this.state = STATES.OUTSIDE_RESORT;
@@ -477,7 +477,7 @@ export class GeofenceEngine {
       events.push({ type: 'resort_exited', resort_id: this.currentResortId, at: timestampIso });
       this.clearRideTimer();
       this.currentResortId = null;
-      this.pendingOutsideSinceMs = null;
+      this.pendingLeaveSinceMs = null;
       this.pendingSwitch = null;
     };
 
@@ -493,7 +493,7 @@ export class GeofenceEngine {
         const nearest = this.pickBestResort(insideResorts, sample);
         const nearestDistance = nearest ? this.resortEvidenceDistance(nearest, sample.lng, sample.lat) : Infinity;
         const currentDistance = this.resortEvidenceDistance(currentResort, sample.lng, sample.lat);
-        this.pendingOutsideSinceMs = null;
+        this.pendingLeaveSinceMs = null;
         if (nearest && nearest.id !== currentResort.id && nearestDistance + RESORT_SWITCH_MARGIN_METERS < currentDistance) {
           const sameTarget = this.pendingSwitch?.resortId === nearest.id;
           const sinceMs = sameTarget ? this.pendingSwitch.sinceMs : sample.timestampMs;
@@ -505,32 +505,31 @@ export class GeofenceEngine {
         } else {
           this.pendingSwitch = null;
         }
-      } else if (insideResorts.length > 0) {
-        // The point is inside another resort's area. Switch only after
-        // reliable fixes stay there for the full grace period.
-        const target = this.pickBestResort(insideResorts, sample);
-        const sameTarget = this.pendingSwitch?.resortId === target.id;
-        const sinceMs = sameTarget ? this.pendingSwitch.sinceMs : sample.timestampMs;
-        this.pendingOutsideSinceMs = null;
-        if (sample.timestampMs - sinceMs < RESORT_SWITCH_GRACE_MS) {
-          this.pendingSwitch = { resortId: target.id, sinceMs };
-          return finish();
-        }
-        enterResort(target);
       } else {
-        // The point is outside every resort. Keep the session during the
-        // grace period so one bad fix does not turn the estimate off.
-        const sinceMs = this.pendingOutsideSinceMs ?? sample.timestampMs;
+        // The point is outside the current resort. One timer covers both a
+        // gap between resorts and another resort's area, so alternating
+        // samples cannot reset progress toward leaving or switching.
         this.pendingSwitch = null;
-        if (sample.timestampMs - sinceMs < RESORT_EXIT_GRACE_MS) {
-          this.pendingOutsideSinceMs = sinceMs;
+        const sinceMs = this.pendingLeaveSinceMs ?? sample.timestampMs;
+        if (insideResorts.length > 0) {
+          const target = this.pickBestResort(insideResorts, sample);
+          if (sample.timestampMs - sinceMs >= RESORT_SWITCH_GRACE_MS) {
+            enterResort(target);
+          } else {
+            this.pendingLeaveSinceMs = sinceMs;
+            return finish();
+          }
+        } else {
+          if (sample.timestampMs - sinceMs < RESORT_EXIT_GRACE_MS) {
+            this.pendingLeaveSinceMs = sinceMs;
+            return finish();
+          }
+          exitResort();
           return finish();
         }
-        exitResort();
-        return finish();
       }
     } else {
-      this.pendingOutsideSinceMs = null;
+      this.pendingLeaveSinceMs = null;
       this.pendingSwitch = null;
       if (insideResorts.length === 0 || !reliableFix) {
         // Outside all resorts, or only a coarse fix suggests a resort. A
@@ -606,7 +605,7 @@ export class GeofenceEngine {
             this.loadUtc = timestampIso;
             this.lastWaitSeconds = waitSeconds;
             const observedSide = this.queueSide;
-            this.pendingOutsideSinceMs = null;
+            this.pendingLeaveSinceMs = null;
             this.pendingSwitch = null;
             transition(STATES.RIDING_LIFT, { lift_id: lift.id });
             events.push({
