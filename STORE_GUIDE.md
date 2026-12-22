@@ -131,7 +131,9 @@ This section assumes you have never published an app. Do the steps in order. Ste
 
    `node -v` must show v24.x and `java -version` must show 21.x. `npm ci` installs the exact project packages and applies the background-location patch; run it once here and again whenever you pull new code.
 
-**Windows command note:** All `./gradlew` commands below have a Windows form, `.\gradlew.bat`. Use **PowerShell** on Windows. The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\AppData\Local\Android\Sdk\platform-tools\adb.exe` on Windows, `/Users/YOURNAME/Library/Android/sdk/platform-tools/adb` on macOS, and `~/Android/Sdk/platform-tools/adb` on Linux.
+**Windows command note:** All `./gradlew` commands below have a Windows form, `.\gradlew.bat`. Use **PowerShell** on Windows. Do not use Git Bash for the commands in this section: `./gradlew` does not work there, and `~` is not your Windows folder in Git Bash. To open PowerShell in a folder: open the folder in File Explorer, right-click in an empty space, and click **Open in Terminal** (or **Open PowerShell window here** on older Windows). You can also press the Windows key, type `PowerShell`, click **Windows PowerShell**, and run `cd` followed by your project folder path.
+
+The `adb` tool lives in the SDK's `platform-tools` folder: `C:\Users\YOURNAME\AppData\Local\Android\Sdk\platform-tools\adb.exe` on Windows, `/Users/YOURNAME/Library/Android/sdk/platform-tools/adb` on macOS, and `~/Android/Sdk/platform-tools/adb` on Linux. On Windows, `keytool` and `jarsigner` are in the `bin` folder of your Java 21 install (for example `C:\Program Files\Eclipse Adoptium\jdk-21.0.10.7-hotspot\bin`). If PowerShell says they are not recognized, run `java -version` to check Java 21 is on PATH, close and reopen PowerShell, or use the full path to the `.exe` file in quotes, for example `& "C:\Program Files\Eclipse Adoptium\jdk-21.0.10.7-hotspot\bin\keytool.exe" ...`.
 
 ### 4.2 Build the test app and install it on your phone
 
@@ -161,6 +163,8 @@ This section assumes you have never published an app. Do the steps in order. Ste
    ```
 
    Windows PowerShell: `cd android`, then `.\gradlew.bat assembleDebug`.
+
+   If PowerShell says `.\gradlew.bat` is not recognized, but you see the command prompt `PS C:\...\project\android>`, open the **`android`** folder in File Explorer instead (right-click it and click **Open in Terminal**), then run `.\gradlew.bat assembleDebug`.
 
    The first run downloads Gradle 8.14.3 and the Android build libraries, so it can take 5–15 minutes and needs internet. A successful build ends with `BUILD SUCCESSFUL` and writes `android/app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -246,7 +250,7 @@ The project reads four signing values from environment variables or from `~/.gra
    ./gradlew bundleRelease
    ```
 
-   Windows PowerShell: `npm run build:native`, `npx cap sync android`, `cd android`, `.\gradlew.bat bundleRelease`.
+   Windows PowerShell: `npm run build:native`, `npx cap sync android`, `cd android`, `.\gradlew.bat bundleRelease`. Run them one line at a time, and wait for each to finish.
 
    The output is `android/app/build/outputs/bundle/release/app-release.aab`.
 
@@ -424,6 +428,9 @@ If you created a **personal** Google Play Console account after 13 November 2023
 | `SDK location not found` | Gradle cannot find the Android SDK | Open the `android` folder in Android Studio once (it creates `android/local.properties`), or create `android/local.properties` with `sdk.dir=...` as shown in 4.2. |
 | `Unsupported class file major version`, `invalid source release`, or Gradle Java errors | Gradle is using the wrong Java version | Run `java -version`. Install Temurin JDK 21 if needed. Close and reopen the terminal. In Android Studio, set **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** to **Embedded JDK** (21). |
 | `Failed to install the following SDK components` or `android-36` / `Build-Tools 36.0.0` missing | Android SDK Platform 36 or Build-Tools 36.0.0 is not installed | Android Studio → SDK Manager → install **Android 16.0 (API 36)** and **Android SDK Build-Tools 36.0.0**; click Apply and accept licenses. |
+| PowerShell says a command is not recognized (`keytool`, `jarsigner`, `adb`, `node`, `npm`, or `java`) | The tool is not on PATH, or the command is typed in Git Bash | Use PowerShell as shown in the Windows command note in 4.1. Close and reopen PowerShell after you install a tool. For `keytool` and `jarsigner`, run `java -version` to check Java 21, or use the full path to the `.exe` file in quotes (see 4.1). For `adb`, use the full path from 4.2. |
+| `.\gradlew.bat` is not recognized | PowerShell is not in the `android` folder, or the command is typed in Git Bash | Check that the prompt ends with `android>`. If not, run `cd android` again, or open the `android` folder in File Explorer with **Open in Terminal**. Do not use Git Bash. |
+| PowerShell says running scripts is disabled or blocked (`UnauthorizedAccess` or `PSSecurityException`) | Windows execution policy is blocking `.gradlew.bat` | Run `.cmd /c gradlew.bat assembleDebug` (or `cmd /c gradlew.bat bundleRelease`) in the `android` folder instead. |
 | `adb` is not recognized, or the phone is not listed | Platform-Tools not on PATH, USB mode, cable, or debugging prompt | Use the full `adb` path from 4.2. Unlock the phone and accept **Allow USB debugging**. Set the phone's USB mode to **File transfer**. Try another USB cable/port. On Windows, install **Google USB Driver** in SDK Manager. `adb devices` must show `device`, not `unauthorized`. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` or "App not installed" when installing over another copy | The old app has a different signature (for example the debug build vs the Play build) | Run `adb uninstall com.vrtiq.app` (or uninstall vrtIQ in phone Settings), then install again. |
 | `jarsigner` says the bundle is unsigned, or the output is `app-release-unsigned.aab` | The four `VRTIQ_ANDROID_*` values were not read | Check `~/.gradle/gradle.properties` (outside the repo) for the exact four names, the keystore path (forward slashes on Windows), and the passwords and alias. Confirm `~/keys/vrtiq-upload.jks` exists. Run `./gradlew bundleRelease` again (Windows `.\gradlew.bat bundleRelease`). |

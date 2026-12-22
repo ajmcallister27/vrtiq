@@ -43,7 +43,7 @@ The contact form at `https://vrtiq.com/contact.html` already saves every message
 
 ## 4. Android: build, test, and publish to Google Play
 
-Full instructions, exact copy, video script, and fixes for error messages: `STORE_GUIDE.md` section 4. Do these steps in order. On Windows use PowerShell and `.\gradlew.bat` wherever the guide shows `./gradlew`.
+Full instructions, exact copy, video script, and fixes for error messages: `STORE_GUIDE.md` section 4. Do these steps in order. On Windows use PowerShell (not Git Bash) and `.\gradlew.bat` wherever the guide shows `./gradlew`. To open PowerShell in a folder, right-click the folder in File Explorer and click **Open in Terminal**. If a command such as `keytool`, `jarsigner`, or `adb` is not recognized in PowerShell, see the troubleshooting table in `STORE_GUIDE.md` 4.12.
 
 ### 4.1 Install the tools and check them
 
