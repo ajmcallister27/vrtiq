@@ -14,9 +14,12 @@ workers_dev = true
 [observability]
 enabled = true
 
-# Background refresh runs in .github/workflows/backup-cron.yml, not in a
-# Worker trigger: Workers Free allows 50 subrequests per invocation, which is
-# not enough for a full wait-state recalculation over Turso's HTTP client.
+# Every minute recalculates two lifts (each lift refreshes every ~11 minutes).
+# Every 5 minutes refreshes snow for one resort (each resort refreshes every
+# ~20 minutes). Both stay below the Workers Free 50-subrequest limit. The
+# GitHub Actions backup cron handles migrations, full snow history, and runs.
+[triggers]
+crons = ["* * * * *", "*/5 * * * *"]
 
 [vars]
 NODE_ENV = "production"
