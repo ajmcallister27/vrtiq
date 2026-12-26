@@ -10,7 +10,10 @@ import { RUNS_SYNC_MINUTES, syncAllResortRuns } from '../backend/server/lib/runs
 
 const startedAt = Date.now();
 const now = new Date();
-const db = await openDatabase({ runMigrations: false });
+// Apply pending migrations here too, so the backup keeps working when Render
+// is suspended before it can run them. Migrations are additive and tracked in
+// schema_migrations, so Render can still start normally later.
+const db = await openDatabase({ runMigrations: true });
 
 try {
   const snow = await triggerSnowRefresh(db, { now });
