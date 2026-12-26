@@ -161,7 +161,9 @@ export function createAdminRouter(db) {
         if (!rows.some((row) => row.id === requested)) throw httpError(404, 'Resort not found.');
       }
       const selected = rows.find((row) => row.id === requested) || rows[0];
-      triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
+      if (req.app.locals.backgroundSnowRefresh !== false) {
+        triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
+      }
       const now = new Date();
       const latest = await getLatestSnow(db, selected.id);
       const samples = await loadResortSnowSamples(db, selected, { now });

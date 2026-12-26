@@ -31,6 +31,9 @@ export function createApp({
   runsFetch = null,
   contactFetch = null,
   compressJson = true,
+  backgroundSnowRefresh = true,
+  inlineWaitRecalculation = true,
+  observationBatchLimit = 500,
   resendApiKey = process.env.RESEND_API_KEY || '',
   contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
   contactEmailFrom = process.env.CONTACT_EMAIL_FROM || DEFAULT_CONTACT_EMAIL_FROM,
@@ -42,6 +45,9 @@ export function createApp({
   app.locals.snowFetch = snowFetch;
   app.locals.geocodeFetch = geocodeFetch;
   app.locals.runsFetch = runsFetch;
+  app.locals.backgroundSnowRefresh = backgroundSnowRefresh;
+  app.locals.inlineWaitRecalculation = inlineWaitRecalculation;
+  app.locals.observationBatchLimit = observationBatchLimit;
   app.locals.contactService = createContactService({
     apiKey: resendApiKey,
     emailTo: contactEmailTo,

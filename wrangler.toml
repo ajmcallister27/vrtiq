@@ -14,10 +14,9 @@ workers_dev = true
 [observability]
 enabled = true
 
-# Every minute refreshes wait states. Every 15 minutes also syncs resort runs;
-# every 30 minutes also refreshes snow conditions.
-[triggers]
-crons = ["* * * * *", "*/15 * * * *"]
+# Background refresh runs in .github/workflows/backup-cron.yml, not in a
+# Worker trigger: Workers Free allows 50 subrequests per invocation, which is
+# not enough for a full wait-state recalculation over Turso's HTTP client.
 
 [vars]
 NODE_ENV = "production"

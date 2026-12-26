@@ -22,6 +22,7 @@ function parseResortIds(query) {
 }
 
 function refreshSnowInBackground(db, req) {
+  if (req.app.locals.backgroundSnowRefresh === false) return;
   triggerSnowRefresh(db, { fetchImpl: req.app.locals.snowFetch || null }).catch(() => {});
 }
 
@@ -108,8 +109,10 @@ export function createPublicRouter(db) {
       // Recalculate waits for that mountain so the board and overflow forecasts
       // use the new status right away.
       const { changed_resort_ids: changedResortIds, ...payload } = result;
-      for (const resortId of changedResortIds || []) {
-        await recalculateResortWaitStates(db, resortId, { now });
+      if (req.app.locals.inlineWaitRecalculation !== false) {
+        for (const resortId of changedResortIds || []) {
+          await recalculateResortWaitStates(db, resortId, { now });
+        }
       }
       res.json(payload);
     } catch (error) {
@@ -122,10 +125,14 @@ export function createPublicRouter(db) {
     if (!Array.isArray(req.body?.observations) || count === 0) {
       return res.status(400).json({ error: 'observations must be a non-empty array.' });
     }
-    if (count > 500) {
-      return res.status(413).json({ error: 'A batch can contain at most 500 observations.' });
+    const batchLimit = Number(req.app.locals.observationBatchLimit) || 500;
+    if (count > batchLimit) {
+      return res.status(413).json({ error: `A batch can contain at most ${batchLimit} observations.` });
     }
-    const summary = await processObservationBatch(db, req.sanitizedObservations, { preSanitized: true });
+    const summary = await processObservationBatch(db, req.sanitizedObservations, {
+      preSanitized: true,
+      recalculate: req.app.locals.inlineWaitRecalculation !== false,
+    });
     res.json(summary);
   });
 

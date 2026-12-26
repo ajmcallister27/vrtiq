@@ -157,7 +157,7 @@ async function processOne(db, raw, { now, allowRfid = false, preSanitized = fals
   return { ok: true, kind: 'queue_wait', lift_id: lift.id, queue_side: queueSide, clean, strippedFields };
 }
 
-export async function processObservationBatch(db, rawObservations, { now = new Date(), allowRfid = false, preSanitized = false } = {}) {
+export async function processObservationBatch(db, rawObservations, { now = new Date(), allowRfid = false, preSanitized = false, recalculate = true } = {}) {
   const list = Array.isArray(rawObservations) ? rawObservations : [];
   const summary = {
     received: list.length,
@@ -197,9 +197,13 @@ export async function processObservationBatch(db, rawObservations, { now = new D
   });
 
   // Recalculate after the transaction commits so forecast reads the new rows.
-  for (const liftId of affectedLifts) {
-    const state = await recalculateLiftWaitState(db, liftId, { now });
-    if (state) summary.recalculated_lifts.push(liftId);
+  // The Cloudflare backup skips this inline work to stay inside its subrequest
+  // limit; its scheduled refresh recalculates the states instead.
+  if (recalculate) {
+    for (const liftId of affectedLifts) {
+      const state = await recalculateLiftWaitState(db, liftId, { now });
+      if (state) summary.recalculated_lifts.push(liftId);
+    }
   }
 
   return summary;

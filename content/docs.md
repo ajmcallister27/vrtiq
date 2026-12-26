@@ -261,7 +261,7 @@ The repository has four deployable parts:
 - **Landing site:** static HTML, CSS, and small JavaScript files in `landing/`, published at `https://vrtiq.com`.
 - **Web app:** React and Vite source in `src/`, built into `/app/` for the landing domain and into `backend/dist/` for Render. It is an installable PWA with a service worker.
 - **Primary API:** Express and SQLite or Turso code in `backend/`, served at `https://vrtiq.onrender.com` or from the same origin as the built app.
-- **Backup API:** the same Express app in a Cloudflare Worker at `https://vrtiq-api.vrtiq-backup.workers.dev`, with its own cron refresh and the shared Turso database.
+- **Backup API:** the same Express app in a Cloudflare Worker at `https://vrtiq-api.vrtiq-backup.workers.dev`, with the shared Turso database. A GitHub Actions workflow refreshes snow, resort runs, and wait states every 5 minutes while Render is unavailable.
 
 Native Android and iPhone shells in `android/` and `ios/` wrap the web app with Capacitor plugins for background location and barometer access. The repository documentation in `docs/` explains the code layout and content workflow.
 
