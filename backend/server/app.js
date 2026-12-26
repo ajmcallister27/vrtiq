@@ -30,6 +30,7 @@ export function createApp({
   geocodeFetch = null,
   runsFetch = null,
   contactFetch = null,
+  compressJson = true,
   resendApiKey = process.env.RESEND_API_KEY || '',
   contactEmailTo = process.env.CONTACT_EMAIL_TO || DEFAULT_CONTACT_EMAIL_TO,
   contactEmailFrom = process.env.CONTACT_EMAIL_FROM || DEFAULT_CONTACT_EMAIL_FROM,
@@ -69,6 +70,7 @@ export function createApp({
   const isAlwaysAllowedOrigin = (origin) => (
     /^https:\/\/([a-z0-9-]+\.)?vrtiq\.com$/i.test(origin)
     || origin === 'https://vrtiq.onrender.com'
+    || origin === 'https://vrtiq-api.vrtiq-backup.workers.dev'
     || /^(capacitor|ionic):\/\/localhost$/i.test(origin)
     || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
   );
@@ -93,7 +95,7 @@ export function createApp({
   // Compress larger JSON replies (boards, analytics, admin lists) with gzip.
   // Smaller replies stay uncompressed, and clients without gzip are unchanged.
   app.use((req, res, next) => {
-    if (!/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+    if (!compressJson || !/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
     const sendJson = res.json.bind(res);
     res.json = (body) => {
       if (res.headersSent || res.getHeader('Content-Encoding')) return sendJson(body);

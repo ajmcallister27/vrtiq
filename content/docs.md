@@ -223,9 +223,9 @@ On the **Analytics** page, **Historical wait times by lift** shows measured wait
 
 ### Locked API
 
-The API base is `https://vrtiq.onrender.com/api/v1`. It is not open to the public. Requests to data and ingest routes need one of these:
+The primary API base is `https://vrtiq.onrender.com/api/v1`. When Render is down or returns a server error, the web app, landing page, and contact form automatically use the Cloudflare Worker backup at `https://vrtiq-api.vrtiq-backup.workers.dev/api/v1`. Both hosts share the same Turso database. The API is not open to the public. Requests to data and ingest routes need one of these:
 
-- **First-party app session:** the web and native apps call `POST /app/session` from an allowed vrtiq.com, localhost, or Capacitor origin. The reply is a short-lived token sent as `X-Vrtiq-App-Token`.
+- **First-party app session:** the web and native apps call `POST /app/session` from an allowed vrtiq.com, Render, Cloudflare backup, localhost, or Capacitor origin. The reply is a short-lived token sent as `X-Vrtiq-App-Token`.
 - **Approved API key:** a super admin creates a client under **Admin accounts → API access**. The key is shown once and stored only as a hash. Send it as `X-API-Key`.
 - **Staff session:** a signed-in staff bearer token works for data routes while using admin tools.
 
@@ -256,11 +256,12 @@ A first-party web app must send data to the browser to draw the screen. A determ
 
 ### App architecture
 
-The repository has three deployable parts:
+The repository has four deployable parts:
 
 - **Landing site:** static HTML, CSS, and small JavaScript files in `landing/`, published at `https://vrtiq.com`.
 - **Web app:** React and Vite source in `src/`, built into `/app/` for the landing domain and into `backend/dist/` for Render. It is an installable PWA with a service worker.
-- **API:** Express and SQLite or Turso code in `backend/`, served at `https://vrtiq.onrender.com` or from the same origin as the built app.
+- **Primary API:** Express and SQLite or Turso code in `backend/`, served at `https://vrtiq.onrender.com` or from the same origin as the built app.
+- **Backup API:** the same Express app in a Cloudflare Worker at `https://vrtiq-api.vrtiq-backup.workers.dev`, with its own cron refresh and the shared Turso database.
 
 Native Android and iPhone shells in `android/` and `ios/` wrap the web app with Capacitor plugins for background location and barometer access. The repository documentation in `docs/` explains the code layout and content workflow.
 

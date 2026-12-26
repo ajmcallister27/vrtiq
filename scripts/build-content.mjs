@@ -1315,6 +1315,7 @@ function buildOpenApi() {
     },
     servers: [
       { url: 'https://vrtiq.onrender.com', description: 'Production API and app origin' },
+      { url: 'https://vrtiq-api.vrtiq-backup.workers.dev', description: 'Cloudflare Worker backup API' },
     ],
     tags: [
       { name: 'Session', description: 'First-party app session tokens.' },
@@ -1332,7 +1333,7 @@ function buildOpenApi() {
           tags: ['Session'],
           operationId: 'createAppSession',
           summary: 'Issue a short-lived first-party app token',
-          description: 'Allowed only for vrtiq.com, vrtiq.onrender.com, localhost, and Capacitor origins. The token is sent as X-Vrtiq-App-Token on data and ingest routes.',
+          description: 'Allowed only for vrtiq.com, vrtiq.onrender.com, vrtiq-api.vrtiq-backup.workers.dev, localhost, and Capacitor origins. The token is sent as X-Vrtiq-App-Token on data and ingest routes.',
           security: [],
           responses: {
             200: ok('App token and lifetime in seconds.', {

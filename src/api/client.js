@@ -2,7 +2,16 @@
 
 import { ApiError, OfflineError, isOfflineNow } from '@/lib/deviceState';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
+const DEFAULT_BACKUP_API_BASE = 'https://vrtiq-api.vrtiq-backup.workers.dev/api/v1';
+const PRIMARY_API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
+const BACKUP_API_BASE = (
+  import.meta.env.VITE_API_BACKUP_URL
+  || (PRIMARY_API_BASE.startsWith('http') ? DEFAULT_BACKUP_API_BASE : '')
+).replace(/\/$/, '');
+const API_BASE = PRIMARY_API_BASE;
+// After the primary stops answering, try the backup first for two minutes
+// before checking the primary again.
+const PRIMARY_RETRY_MS = 2 * 60_000;
 const TOKEN_KEY = 'vrtiq_token';
 const APP_SESSION_KEY = 'vrtiq_app_session';
 
@@ -22,9 +31,14 @@ export function clearToken() {
   setToken(null);
 }
 
-function buildUrl(path, query) {
-  const base = API_BASE.startsWith('http') ? API_BASE : `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost'}${API_BASE}`;
-  const url = new URL(`${base}${path.startsWith('/') ? path : `/${path}`}`);
+let primaryUnavailableUntil = 0;
+
+function normalizeBase(base) {
+  return base.startsWith('http') ? base : `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost'}${base}`;
+}
+
+function buildUrl(base, path, query) {
+  const url = new URL(`${normalizeBase(base)}${path.startsWith('/') ? path : `/${path}`}`);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === '') continue;
@@ -32,6 +46,75 @@ function buildUrl(path, query) {
     }
   }
   return url.toString();
+}
+
+function availableBases() {
+  const bases = [PRIMARY_API_BASE, BACKUP_API_BASE].filter((base, index, list) => base && list.indexOf(base) === index);
+  if (bases.length > 1 && primaryUnavailableUntil > Date.now()) return [bases[1], bases[0]];
+  return bases;
+}
+
+function markBaseFailed(base) {
+  if (base === PRIMARY_API_BASE && base !== BACKUP_API_BASE) primaryUnavailableUntil = Date.now() + PRIMARY_RETRY_MS;
+}
+
+function markBaseWorked(base) {
+  if (base === PRIMARY_API_BASE) primaryUnavailableUntil = 0;
+}
+
+async function fetchJsonFromBase(base, path, { query, method, headers, body, timeoutMs }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(buildUrl(base, path, query), { method, headers, body, signal: controller.signal });
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch { data = { error: text }; }
+    }
+    return { response, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Try Render first, then the Cloudflare Worker backup when Render is down,
+// returns a server error, or does not answer in time.
+async function fetchWithFailover(path, { query, method = 'GET', headers = {}, body, timeoutMs = 9000 } = {}) {
+  const bases = availableBases();
+  let lastError = null;
+  for (let index = 0; index < bases.length; index += 1) {
+    const base = bases[index];
+    const hasNext = index < bases.length - 1;
+    try {
+      const result = await fetchJsonFromBase(base, path, { query, method, headers, body, timeoutMs });
+      if (result.response.ok) {
+        markBaseWorked(base);
+        return result;
+      }
+      if (result.response.status >= 500 && result.response.status <= 599 && hasNext) {
+        markBaseFailed(base);
+        lastError = new ApiError(result.data?.error || result.data?.message || result.response.statusText || 'Request failed.', result.response.status, result.data);
+        continue;
+      }
+      return result;
+    } catch (error) {
+      const aborted = error?.name === 'AbortError';
+      const networkFailure = aborted || error instanceof TypeError;
+      if (networkFailure && hasNext) {
+        markBaseFailed(base);
+        lastError = aborted
+          ? new OfflineError('The request timed out. Please try again.')
+          : new OfflineError('You are offline. Saved mountain data will be used.');
+        continue;
+      }
+      if (aborted) throw new OfflineError('The request timed out. Please try again.');
+      if (isOfflineNow() || error instanceof TypeError) throw new OfflineError('You are offline. Saved mountain data will be used.');
+      throw error;
+    }
+  }
+  if (lastError) throw lastError;
+  throw new ApiError('Request failed.', 503);
 }
 
 // The data and ingest routes are locked to first-party app sessions. Tokens
@@ -65,11 +148,10 @@ async function getAppToken(force = false) {
     if (!appSession) appSession = readStoredAppSession();
     if (appSession && appSession.expiresAt > Date.now() + 60_000) return appSession.token;
   }
-  const response = await fetch(buildUrl('/app/session'), {
+  const { response, data } = await fetchWithFailover('/app/session', {
     method: 'POST',
     headers: { Accept: 'application/json' },
   });
-  const data = await response.json().catch(() => null);
   if (!response.ok || !data?.token) {
     throw new ApiError(data?.error || 'Could not start a secure app session.', response.status, data);
   }
@@ -80,50 +162,32 @@ async function getAppToken(force = false) {
 
 export async function request(path, { method = 'GET', body, query, headers = {}, timeoutMs = 9000, auth = true, appAuth = false } = {}) {
   if (isOfflineNow()) throw new OfflineError();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const token = auth ? getToken() : null;
-      const appToken = appAuth ? await getAppToken(attempt > 0) : null;
-      let response;
-      try {
-        response = await fetch(buildUrl(path, query), {
-          method,
-          headers: {
-            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            ...(appToken ? { 'X-Vrtiq-App-Token': appToken } : {}),
-            ...headers,
-          },
-          body: body !== undefined ? JSON.stringify(body) : undefined,
-          signal: controller.signal,
-        });
-      } catch (error) {
-        if (error?.name === 'AbortError') throw new OfflineError('The request timed out. Please try again.');
-        if (isOfflineNow() || error instanceof TypeError) throw new OfflineError('You are offline. Saved mountain data will be used.');
-        throw error;
-      }
-
-      const text = await response.text();
-      let data = null;
-      if (text) {
-        try { data = JSON.parse(text); } catch { data = { error: text }; }
-      }
-      if (appAuth && response.status === 401 && data?.code === 'app_token_invalid' && attempt === 0) {
-        storeAppSession(null);
-        continue;
-      }
-      if (!response.ok) {
-        const message = data?.error || data?.message || response.statusText || 'Request failed.';
-        throw new ApiError(message, response.status, data);
-      }
-      return data;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const token = auth ? getToken() : null;
+    const appToken = appAuth ? await getAppToken(attempt > 0) : null;
+    const { response, data } = await fetchWithFailover(path, {
+      method,
+      query,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(appToken ? { 'X-Vrtiq-App-Token': appToken } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      timeoutMs,
+    });
+    if (appAuth && response.status === 401 && data?.code === 'app_token_invalid' && attempt === 0) {
+      storeAppSession(null);
+      continue;
     }
-    throw new ApiError('Could not start a secure app session.', 401);
-  } finally {
-    clearTimeout(timer);
+    if (!response.ok) {
+      const message = data?.error || data?.message || response.statusText || 'Request failed.';
+      throw new ApiError(message, response.status, data);
+    }
+    return data;
   }
+  throw new ApiError('Could not start a secure app session.', 401);
 }
 
 export const api = {
@@ -180,4 +244,4 @@ export const api = {
   },
 };
 
-export { API_BASE };
+export { API_BASE, BACKUP_API_BASE };

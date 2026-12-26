@@ -35,6 +35,7 @@ const env = {
   ...process.env,
   VITE_APP_BASE: '/app/',
   VITE_API_BASE_URL: process.env.VITE_API_BASE_URL || 'https://vrtiq.onrender.com/api/v1',
+  VITE_API_BACKUP_URL: process.env.VITE_API_BACKUP_URL || 'https://vrtiq-api.vrtiq-backup.workers.dev/api/v1',
 };
 
 const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');

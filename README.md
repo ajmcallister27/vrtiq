@@ -87,6 +87,7 @@ Copy `.env.example` to `.env` for local use.
 | `APP_SESSION_ALLOWED_ORIGINS` | empty | Extra comma-separated origins that may request app sessions, such as a preview host |
 | `VITE_APP_BASE` | `/` | Vite public base. `npm run build:landing` sets `/app/` so the app works at `https://vrtiq.com/app/`. |
 | `VITE_API_BASE_URL` | `/api/v1` | Frontend API base. Use `/api/v1` when the app is served by the same Express server; `npm run build:landing` and `npm run build:native` set `https://vrtiq.onrender.com/api/v1`. |
+| `VITE_API_BACKUP_URL` | Worker backup when the API base is an absolute URL | Second frontend API base. Clients try it when the primary API fails or returns a 5xx error. `npm run build:landing` and `npm run build:native` set `https://vrtiq-api.vrtiq-backup.workers.dev/api/v1`. |
 
 ## Tests
 
@@ -118,7 +119,7 @@ All `/api/v1` responses carry `X-Robots-Tag: noindex, nofollow`. Full details an
 
 Open routes:
 
-- `POST /api/v1/app/session` returns a 30-minute app token (`X-Vrtiq-App-Token`). Allowed only for first-party Origins: same-origin requests, `*.vrtiq.com`, `vrtiq.onrender.com`, Capacitor local origins, and localhost / 127.0.0.1 development ports. Rate limited.
+- `POST /api/v1/app/session` returns a 30-minute app token (`X-Vrtiq-App-Token`). Allowed only for first-party Origins: same-origin requests, `*.vrtiq.com`, `vrtiq.onrender.com`, `vrtiq-api.vrtiq-backup.workers.dev`, Capacitor local origins, and localhost / 127.0.0.1 development ports. Rate limited.
 - `POST /api/v1/contact` (`{ name, email, message }` saves a contact form message, rate limited, and forwards it by email when configured)
 - `POST /api/v1/integrations/rfid-throughput` (per-resort RFID key)
 - `/health`, `/health/live`, `/health/ready`
@@ -174,12 +175,14 @@ The production setup uses the existing services:
 
 - **Landing page and app (root domain):** GitHub Pages at `https://vrtiq.com`, deployed by `.github/workflows/gh-pages.yml` on every push to `master`. The workflow runs `npm ci` and `npm run build:landing`, which builds the React app with base `/app/` and API base `https://vrtiq.onrender.com/api/v1`, then copies it to `landing/app/` (ignored in git) with route copies for `/app/lifts`, `/app/contact`, `/app/privacy`, `/app/admin`, `/app/admin/analytics`, `/app/admin/contact`, `/app/admin/accounts`, `/app/admin/docs`, `/app/login`, and `/app/glance` (which opens At a glance). It uploads the `landing/` folder, including the generated blog, two local guides, sitemap, robots, RSS, and a dedicated noindex `404.html`. Private docs and OpenAPI are never copied to `landing/`. Old `/admin`, `/glance`, and `/login` links still redirect to `/app/...`, and old root service worker caches are cleared without touching the `/app/` worker or its offline voice cache.
 - **API and Render app:** Render web service `vrtiq`, auto-deployed from `master`. The API source lives in `backend/`, the service root. The Express server serves the built app from `backend/dist/` at `/` and the API at `/api/v1` on the same origin at `https://vrtiq.onrender.com/`. Public content paths (`/blog/`, the two local guide pages, `/robots.txt`, `/sitemap.xml`, `/privacy.html`, and related files) redirect to `https://vrtiq.com`. Retired `/docs`, `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` return a noindex 404 on both hosts. App shells on `vrtiq.onrender.com` send `X-Robots-Tag: noindex` (and `nofollow` on `/admin` and `/login`) so the canonical site stays primary, and `HEAD` requests return the app shell like `GET`. `render.yaml` matches the Render settings: build `npm ci && npm run generate`, start `npm start`. Add `RESEND_API_KEY` in the Render dashboard to turn on contact form email forwarding. After changing `src/`, run `npm run build:render` and commit `backend/dist/` if you want the Render-served app copy refreshed too.
-- **Database:** the existing Turso database. When both Turso variables are set, the server connects through `@libsql/client`, applies `backend/server/migrations/*.sql` in order, seeds idempotently, and stores all new tables beside the legacy Prisma tables. Without Turso variables, it falls back to the local SQLite file at `DATABASE_PATH`.
+- **Backup API (Cloudflare Workers):** `https://vrtiq-api.vrtiq-backup.workers.dev`, deployed by `.github/workflows/cloudflare-backup.yml` on every push to `master` that changes the API. The Worker runs the same Express app through `cloudflare:node` (`httpServerHandler`) with `serveStatic: false`, so it serves only `/api/v1/*` and `/health/*`. It uses the shared Turso database and the same `JWT_SECRET` as Render, so app sessions and staff tokens work on either host. Cron Triggers run every minute to recalculate wait states, every 15 minutes to sync resort runs, and every 30 minutes to refresh snow. Worker files are `wrangler.toml` and `backend/worker/index.js`. GitHub Actions secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `JWT_SECRET`, `RESEND_API_KEY`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN` keep the Worker deployed and its runtime secrets in sync. The web app, landing page, and contact form try Render first, then this Worker on a network error, timeout, or 5xx reply, and keep using the Worker for two minutes before checking Render again. Native app bundles also include both URLs. Cloudflare's free plan allows 100,000 Worker requests per day; static files stay on GitHub Pages and do not count toward that limit.
+- **Database:** the existing Turso database. When both Turso variables are set, the server connects through `@libsql/client`, applies `backend/server/migrations/*.sql` in order, seeds idempotently, and stores all new tables beside the legacy Prisma tables. Without Turso variables, it falls back to the local SQLite file at `DATABASE_PATH`. The Cloudflare backup connects with `@libsql/client/web` and does not run migrations; migrations still run when Render starts.
 
 Post-deploy checks:
 
 ```bash
 curl -f https://vrtiq.onrender.com/health/ready
+curl -f https://vrtiq-api.vrtiq-backup.workers.dev/health/ready
 curl -f https://vrtiq.com/
 curl -f https://vrtiq.com/app/
 curl -f https://vrtiq.com/app/manifest.webmanifest
@@ -193,6 +196,7 @@ curl -f https://vrtiq.com/robots.txt
 curl -f https://vrtiq.com/feed.xml
 # Locked data must say 401 to an anonymous request, and retired docs must say 404.
 test "$(curl -s -o /dev/null -w '%{http_code}' https://vrtiq.onrender.com/api/v1/resorts)" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' https://vrtiq-api.vrtiq-backup.workers.dev/api/v1/resorts)" = 401
 test "$(curl -s -o /dev/null -w '%{http_code}' https://vrtiq.com/docs/)" = 404
 test "$(curl -s -o /dev/null -w '%{http_code}' https://vrtiq.com/openapi.json)" = 404
 ```

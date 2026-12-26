@@ -1,0 +1,34 @@
+# Cloudflare Worker backup for the vrtIQ API.
+# Deployed by .github/workflows/cloudflare-backup.yml to
+# https://vrtiq-api.vrtiq-backup.workers.dev
+name = "vrtiq-api"
+main = "backend/worker/index.js"
+compatibility_date = "2026-12-26"
+workers_dev = true
+
+# Wrangler disables iconv-lite's Node stream helpers, so body-parser gets a
+# small UTF-8 compatible replacement in the Worker bundle.
+[alias]
+"iconv-lite" = "./backend/worker/shims/iconv-lite.cjs"
+
+[observability]
+enabled = true
+
+# Every minute refreshes wait states. Every 15 minutes also syncs resort runs;
+# every 30 minutes also refreshes snow conditions.
+[triggers]
+crons = ["* * * * *", "*/15 * * * *"]
+
+[vars]
+NODE_ENV = "production"
+APP_ID = "vrtIQ"
+APP_NAME = "vrtIQ"
+JWT_EXPIRES_IN = "7d"
+LOG_LEVEL = "info"
+REQUIRE_AUTH = "false"
+CORS_ALLOWED_ORIGINS = "https://vrtiq.com,https://www.vrtiq.com"
+CONTACT_EMAIL_TO = "ajmcallister27@gmail.com"
+CONTACT_EMAIL_FROM = "vrtIQ Contact <onboarding@resend.dev>"
+RATE_LIMIT_AUTH_MAX = "20"
+RATE_LIMIT_MUTATION_MAX = "120"
+RATE_LIMIT_WINDOW_MS = "900000"

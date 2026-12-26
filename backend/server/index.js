@@ -3,6 +3,7 @@
 import { openDatabase } from './lib/db.js';
 import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';
+import { startRateLimitCleanup } from './lib/apiAccess.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
 import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { triggerSnowRefresh } from './lib/snow.js';
@@ -21,6 +22,7 @@ if (process.env.AUTO_SEED !== 'false') {
 }
 
 const app = createApp({ db });
+startRateLimitCleanup();
 const server = app.listen(port, '0.0.0.0', () => {
   console.log(`[vrtiq] server listening on http://localhost:${port} (${process.env.NODE_ENV || 'development'})`);
   console.log('[vrtiq] database:', dbLabel);

@@ -9,10 +9,17 @@ GitHub Pages (https://vrtiq.com)
   local guides      /alpental-lift-wait-times.html, /summit-at-snoqualmie-lift-wait-times.html
   /app/             React app built with base /app/
 
-Render (https://vrtiq.onrender.com)
+Render (https://vrtiq.onrender.com)  [primary API]
   /                 React app built with base /, served from backend/dist/
   /api/v1/*         Express API
   /health/*         health checks
+
+Cloudflare Workers (https://vrtiq-api.vrtiq-backup.workers.dev)  [backup API]
+  /api/v1/*         Same Express API via cloudflare:node
+  /health/*         health checks
+  Cron Triggers     wait recalculation, run sync, snow refresh
+
+Shared data: Turso (libsql) production database, used by Render and the Worker
 
 Native shells (Capacitor)
   android/, ios/    load the built web app from the device, call Render API
@@ -24,7 +31,7 @@ Native shells (Capacitor)
 
 `scripts/build-content.mjs` reads Markdown from `content/blog/`, the local guide table, and `content/docs.md`, then writes static blog and guide pages plus `backend/private/docs.json`. It also updates the blog teaser between `<!-- journal:start -->` and `<!-- journal:end -->` in `landing/index.html`. Never edit generated pages under `landing/blog/`, `landing/alpental-lift-wait-times.html`, `landing/summit-at-snoqualmie-lift-wait-times.html`, `backend/private/docs.json`, `landing/404.html`, `landing/sitemap.xml`, `landing/robots.txt`, or `landing/feed.xml` by hand. Edit `content/`, the guide table, or the generator and run `npm run build:content`. Public `/docs/`, `/openapi.json`, `/llms.txt`, and `/llms-full.txt` are retired and return a noindex 404.
 
-`scripts/build-landing.mjs` first runs the content build, then builds the React app with `VITE_APP_BASE=/app/`, copies it to `landing/app/`, and writes route copies such as `landing/app/lifts/index.html`. Each route copy has its own title, description, robots rule, and canonical URL. The build uses `VITE_API_BASE_URL=https://vrtiq.onrender.com/api/v1` by default.
+`scripts/build-landing.mjs` first runs the content build, then builds the React app with `VITE_APP_BASE=/app/`, copies it to `landing/app/`, and writes route copies such as `landing/app/lifts/index.html`. Each route copy has its own title, description, robots rule, and canonical URL. The build uses `VITE_API_BASE_URL=https://vrtiq.onrender.com/api/v1` and `VITE_API_BACKUP_URL=https://vrtiq-api.vrtiq-backup.workers.dev/api/v1` by default.
 
 ## Web app
 
@@ -88,7 +95,7 @@ The server starts a sync on boot and repeats every 15 minutes. Admin edits set t
 
 Data and ingest routes are closed to anonymous callers. Three credentials open them:
 
-1. **First-party app session:** the rider app (`src/api/client.js`) and landing page (`landing/app.js`) call `POST /api/v1/app/session`. The server checks the `Origin` header against the first-party allowlist (same-origin requests, `*.vrtiq.com`, `vrtiq.onrender.com`, Capacitor local origins, localhost/127.0.0.1, and optional `APP_SESSION_ALLOWED_ORIGINS`), rate limits by IP, and returns a 30-minute JWT with audience `vrtiq-app` (`VRTIQ_APP_TOKEN_TTL_SECONDS` changes the lifetime). Clients send it as `X-Vrtiq-App-Token` and retry once after a 401 `app_token_invalid`. The browser caches it in sessionStorage; the landing page keeps it in memory.
+1. **First-party app session:** the rider app (`src/api/client.js`) and landing page (`landing/app.js`) call `POST /api/v1/app/session`. The server checks the `Origin` header against the first-party allowlist (same-origin requests, `*.vrtiq.com`, `vrtiq.onrender.com`, `vrtiq-api.vrtiq-backup.workers.dev`, Capacitor local origins, localhost/127.0.0.1, and optional `APP_SESSION_ALLOWED_ORIGINS`), rate limits by IP, and returns a 30-minute JWT with audience `vrtiq-app` (`VRTIQ_APP_TOKEN_TTL_SECONDS` changes the lifetime). Clients send it as `X-Vrtiq-App-Token` and retry once after a 401 `app_token_invalid`. The browser caches it in sessionStorage; the landing page keeps it in memory.
 2. **Issued API key:** a super admin creates a client on `/admin/accounts` (`POST /api/v1/admin/api-keys`). The raw key (`vrtiq_live_<48 hex>`) is shown once; only its SHA-256 hash is stored in `api_clients`. Each client has a plan, `read` and/or `ingest` scope, per-minute limit, optional expiry, and revoke state. Clients send `X-API-Key`.
 3. **Staff bearer token:** signed-in staff may call data and ingest routes with their normal `Authorization: Bearer` token.
 
@@ -103,7 +110,7 @@ Public docs are not published. `backend/private/docs.json` holds the Markdown, r
 `backend/server/app.js` builds the Express app:
 
 1. Helmet headers with cross-origin resource sharing allowed for the public app.
-2. CORS restricted to `vrtiq.com`, its subdomains, the Render host, Capacitor origins, and local development origins.
+2. CORS restricted to `vrtiq.com`, its subdomains, the Render host, the Cloudflare backup host, Capacitor origins, and local development origins.
 3. JSON body parsing with a 2 MB limit.
 4. Gzip for JSON responses of 1 KB or more.
 5. Health checks at `/health`, `/health/live`, and `/health/ready`.
@@ -123,7 +130,13 @@ Public docs are not published. `backend/private/docs.json` holds the Markdown, r
 
 ### Database
 
-`backend/server/lib/db.js` wraps `node:sqlite` locally and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, staff users, `api_clients` (migration `010_api_access.sql`), queue lines (migration `011_dual_queue_lines.sql`), scraped and staff-added resort runs plus runs source settings (migrations `012_resort_runs.sql` and `016_manual_runs.sql`), swapped saved queue sides for the downhill view (migration `013_queue_side_downhill_view.sql`), and measured lift ride durations plus corrected lift facts (migration `015_lift_facts_and_ride_times.sql`).
+`backend/server/lib/db.js` wraps `node:sqlite` locally (loaded only when a local file is opened, so the module can run on Workers) and `@libsql/client` when Turso environment variables exist. Migrations run in filename order from `backend/server/migrations/`. The schema holds resorts, lifts, snow conditions, wait observations, wait states, route recommendations, presence, prediction snapshots, app-use days, audit rows, contact messages, staff users, `api_clients` (migration `010_api_access.sql`), queue lines (migration `011_dual_queue_lines.sql`), scraped and staff-added resort runs plus runs source settings (migrations `012_resort_runs.sql` and `016_manual_runs.sql`), swapped saved queue sides for the downhill view (migration `013_queue_side_downhill_view.sql`), and measured lift ride durations plus corrected lift facts (migration `015_lift_facts_and_ride_times.sql`).
+
+### Backup API on Cloudflare Workers
+
+`backend/worker/index.js` is a second entry point for the same Express app. It imports `httpServerHandler` from `cloudflare:node`, creates a `@libsql/client/web` connection to the same Turso database, calls `createApp({ db, serveStatic: false, compressJson: false })`, listens on the internal port 3000, and exports `httpServerHandler({ port: 3000 })` plus a `scheduled` handler. `wrangler.toml` sets the Worker name `vrtiq-api`, compatibility date `2026-12-26` (Node.js compatibility and HTTP server modules by default), `workers_dev = true`, non-secret vars, and Cron Triggers `* * * * *` and `*/15 * * * *`. The scheduled handler recalculates operating and wait states every minute; on the 15-minute trigger it also syncs resort runs and, at the top of each half hour, refreshes snow. `JWT_SECRET`, `RESEND_API_KEY`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN` are Worker secrets. `.github/workflows/cloudflare-backup.yml` runs the tests, deploys with `npx wrangler deploy`, and pushes those secrets from GitHub Actions secrets. Render and the Worker share the same JWT secret, so an app session or staff token issued by one host works on the other. Migrations still run only when Render starts.
+
+`src/api/client.js`, `landing/app.js`, and `landing/contact.js` hold the primary and backup bases. Each request tries the primary first. A network error, timeout, or 5xx reply marks the primary unavailable and retries the request on the backup; the backup stays first for two minutes, then the primary is checked again. HTTP 4xx replies (validation errors, expired app tokens) do not fail over. The web app reads `VITE_API_BASE_URL` and `VITE_API_BACKUP_URL`; the static landing page and contact page read `<meta name="vrtiq-api-base">` and `<meta name="vrtiq-api-backup">`. The Worker has no static assets, so `vrtiq.com` on GitHub Pages remains the front end and does not use Render bandwidth.
 
 ## Native shells
 

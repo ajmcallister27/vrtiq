@@ -68,7 +68,7 @@ describe('API lockdown, app sessions, and issued API keys', () => {
       else process.env.APP_SESSION_ALLOWED_ORIGINS = previousAllowedOrigins;
     }
 
-    for (const origin of ['https://vrtiq.com', 'https://vrtiq.onrender.com', 'https://localhost', 'capacitor://localhost']) {
+    for (const origin of ['https://vrtiq.com', 'https://vrtiq.onrender.com', 'https://vrtiq-api.vrtiq-backup.workers.dev', 'https://localhost', 'capacitor://localhost']) {
       const session = await request(app).post('/api/v1/app/session').set('Origin', origin);
       expect(session.status, origin).toBe(200);
       expect(session.body.token_type).toBe('app');

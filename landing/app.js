@@ -23,12 +23,70 @@
   if (!grid) return;
 
   var meta = document.querySelector('meta[name="vrtiq-api-base"]');
-  var apiBase = String((meta && meta.content) || 'https://vrtiq.onrender.com/api/v1').replace(/\/+$/, '');
+  var primaryBase = String((meta && meta.content) || 'https://vrtiq.onrender.com/api/v1').replace(/\/+$/, '');
+  var backupMeta = document.querySelector('meta[name="vrtiq-api-backup"]');
+  var backupBase = String((backupMeta && backupMeta.content) || 'https://vrtiq-api.vrtiq-backup.workers.dev/api/v1').replace(/\/+$/, '');
+  var apiBases = [primaryBase, backupBase].filter(function (base, index, list) { return base && list.indexOf(base) === index; });
+  var PRIMARY_RETRY_MS = 2 * 60 * 1000;
+  var primaryUnavailableUntil = 0;
   var REFRESH_MS = 60 * 1000;
   var appToken = null;
   var appTokenExpiresAt = 0;
   var loading = false;
   var timer = null;
+
+  function orderedBases() {
+    if (apiBases.length > 1 && primaryUnavailableUntil > Date.now()) {
+      return apiBases.slice().reverse();
+    }
+    return apiBases;
+  }
+
+  function markBaseFailed(base) {
+    if (base === primaryBase && primaryBase !== backupBase) primaryUnavailableUntil = Date.now() + PRIMARY_RETRY_MS;
+  }
+
+  function markBaseWorked(base) {
+    if (base === primaryBase) primaryUnavailableUntil = 0;
+  }
+
+  // Try Render first, then the Cloudflare Worker backup when Render is down,
+  // returns a server error, or does not answer in time.
+  async function fetchJsonWithFailover(path, options, timeoutMs) {
+    var bases = orderedBases();
+    var lastError = null;
+    for (let index = 0; index < bases.length; index += 1) {
+      var base = bases[index];
+      var hasNext = index < bases.length - 1;
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, timeoutMs || 9000);
+      try {
+        var response = await fetch(base + path, Object.assign({}, options, { signal: controller.signal }));
+        var text = await response.text();
+        var data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch (error) { data = { error: text }; }
+        }
+        if (response.status >= 500 && response.status <= 599 && hasNext) {
+          markBaseFailed(base);
+          lastError = new Error('Request returned ' + response.status);
+          continue;
+        }
+        if (response.ok) markBaseWorked(base);
+        return { response: response, data: data };
+      } catch (error) {
+        if (hasNext) {
+          markBaseFailed(base);
+          lastError = error;
+          continue;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    throw lastError || new Error('Request failed');
+  }
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -74,35 +132,32 @@
 
   // The API is closed to direct public calls. The landing page exchanges its
   // first-party origin for a short-lived token, cached in memory only.
-  async function getAppToken(force, signal) {
+  async function getAppToken(force) {
     if (!force && appToken && Date.now() < appTokenExpiresAt - 60000) return appToken;
-    var response = await fetch(apiBase + '/app/session', {
+    var result = await fetchJsonWithFailover('/app/session', {
       method: 'POST',
       headers: { Accept: 'application/json' },
-      signal: signal,
-    });
-    if (!response.ok) throw new Error('Session returned ' + response.status);
-    var data = await response.json();
-    if (!data || !data.token) throw new Error('Session token missing');
-    appToken = data.token;
-    appTokenExpiresAt = Date.now() + (Number(data.expires_in) || 1800) * 1000;
+    }, 9000);
+    if (!result.response.ok) throw new Error('Session returned ' + result.response.status);
+    if (!result.data || !result.data.token) throw new Error('Session token missing');
+    appToken = result.data.token;
+    appTokenExpiresAt = Date.now() + (Number(result.data.expires_in) || 1800) * 1000;
     return appToken;
   }
 
-  async function fetchSummary(forceToken, signal) {
-    var token = await getAppToken(forceToken, signal);
-    var response = await fetch(apiBase + '/widget/summary', {
+  async function fetchSummary(forceToken) {
+    var token = await getAppToken(forceToken);
+    var result = await fetchJsonWithFailover('/widget/summary', {
       method: 'GET',
       headers: { Accept: 'application/json', 'X-Vrtiq-App-Token': token },
       cache: 'no-store',
-      signal: signal,
-    });
-    if (response.status === 401 && !forceToken) {
+    }, 9000);
+    if (result.response.status === 401 && !forceToken) {
       appToken = null;
-      return fetchSummary(true, signal);
+      return fetchSummary(true);
     }
-    if (!response.ok) throw new Error('Live board returned ' + response.status);
-    return response.json();
+    if (!result.response.ok) throw new Error('Live board returned ' + result.response.status);
+    return result.data;
   }
 
   function resortCard(resort, bestPickId) {
@@ -169,10 +224,8 @@
     if (!grid.querySelector('.live-card')) {
       grid.innerHTML = '<p class="live-loading" data-testid="landing-live-status">Loading live lift waits…</p>';
     }
-    var controller = new AbortController();
-    var timeout = setTimeout(function () { controller.abort(); }, 9000);
     try {
-      var payload = await fetchSummary(false, controller.signal);
+      var payload = await fetchSummary(false);
       renderResorts(payload);
       grid.setAttribute('data-state', 'ready');
       setUpdated('Live · updated ' + timeLabel(payload && payload.generated_at));
@@ -180,7 +233,6 @@
       renderError();
       grid.setAttribute('data-state', 'error');
     } finally {
-      clearTimeout(timeout);
       setLoading(false);
     }
   }

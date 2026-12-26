@@ -1,9 +1,7 @@
 // Staff-only API routes for resorts, lifts, status, snow, analytics, contact, connections, users, API keys, and internal docs.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
+import privateDocs from '../../private/docs.json' with { type: 'json' };
 import { all, get, run, transaction } from '../lib/db.js';
 import { recalculateResortWaitStates } from '../lib/forecast.js';
 import { getLatestSnow, serializeSnow } from '../lib/board.js';
@@ -37,8 +35,6 @@ import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
 import { API_KEY_SCOPES, API_PLANS, createApiClient, listApiClients, revokeApiClient } from '../lib/apiKeys.js';
 import { createManualRun, deleteRunRecord, syncResortRuns, updateRunRecord } from '../lib/runs.js';
-
-const PRIVATE_DOCS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../private/docs.json');
 
 function toBool(value) {
   return value === true || value === 1 || value === 'true' || value === '1';
@@ -492,16 +488,9 @@ export function createAdminRouter(db) {
   });
 
   // ---- Internal docs and API clients (super admin only) ----
-  router.get('/docs', requireSuperAdmin, (req, res, next) => {
-    try {
-      if (!fs.existsSync(PRIVATE_DOCS_FILE)) {
-        return res.status(503).json({ error: 'Internal docs are not built yet. Run npm run build:content.' });
-      }
-      res.set('Cache-Control', 'no-store');
-      return res.json(JSON.parse(fs.readFileSync(PRIVATE_DOCS_FILE, 'utf8')));
-    } catch (error) {
-      return next(error);
-    }
+  router.get('/docs', requireSuperAdmin, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    return res.json(privateDocs);
   });
 
   router.get('/api-keys', requireSuperAdmin, async (req, res, next) => {

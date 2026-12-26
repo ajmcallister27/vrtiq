@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@libsql/client';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -331,6 +330,9 @@ export function openDatabase({ filename, runMigrations = true, url = null, authT
     resolvedPath = path.resolve(process.cwd(), localPath);
     fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
   }
+  // Load the built-in SQLite driver only for local files. Cloudflare Workers
+  // use the remote libSQL path above and do not provide node:sqlite.
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(isMemory ? ':memory:' : resolvedPath);
   db.exec('PRAGMA foreign_keys = ON;');
   if (!isMemory) {

@@ -13,7 +13,7 @@ export const APP_TOKEN_AUDIENCE = 'vrtiq-app';
 export const APP_TOKEN_TTL_SECONDS = Number(process.env.VRTIQ_APP_TOKEN_TTL_SECONDS) || 30 * 60;
 export const APP_SESSION_HEADER = 'x-vrtiq-app-token';
 
-const FIRST_PARTY_ORIGIN = /^(?:https:\/\/(?:[a-z0-9-]+\.)?vrtiq\.com|https:\/\/vrtiq\.onrender\.com|(?:capacitor|ionic):\/\/localhost|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/i;
+const FIRST_PARTY_ORIGIN = /^(?:https:\/\/(?:(?:[a-z0-9-]+\.)?vrtiq\.com|vrtiq\.onrender\.com|vrtiq-api\.vrtiq-backup\.workers\.dev)|(?:capacitor|ionic):\/\/localhost|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/i;
 
 export function isFirstPartyOrigin(origin, requestHost = '') {
   if (!origin) return false;
@@ -39,13 +39,19 @@ export function verifyAppToken(token, secret) {
 
 // Small fixed-window limiter kept in memory per server process.
 const buckets = new Map();
-const cleanupTimer = setInterval(() => {
-  const now = Date.now();
-  for (const [key, bucket] of buckets) {
-    if (bucket.resetAt <= now) buckets.delete(key);
-  }
-}, 60_000);
-cleanupTimer.unref?.();
+
+// Started only by the Node server entry point. Cloudflare Workers do not allow
+// timers in global scope; expired buckets still reset when accessed there.
+export function startRateLimitCleanup() {
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, bucket] of buckets) {
+      if (bucket.resetAt <= now) buckets.delete(key);
+    }
+  }, 60_000);
+  cleanupTimer.unref?.();
+  return cleanupTimer;
+}
 
 export function consumeRateLimit(key, limit, windowMs = 60_000) {
   const now = Date.now();

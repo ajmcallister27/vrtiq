@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.wrangler
 # Dependencies
 node_modules
 .pnp

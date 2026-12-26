@@ -8,7 +8,7 @@ describe('CORS policy', () => {
     const fixture = await createFixture();
     try {
       const token = await getAppToken(fixture.app);
-      for (const origin of ['https://vrtiq.com', 'https://www.vrtiq.com', 'https://vrtiq.onrender.com', 'capacitor://localhost', 'http://localhost', 'https://localhost']) {
+      for (const origin of ['https://vrtiq.com', 'https://www.vrtiq.com', 'https://vrtiq.onrender.com', 'https://vrtiq-api.vrtiq-backup.workers.dev', 'capacitor://localhost', 'http://localhost', 'https://localhost']) {
         const response = await request(fixture.app)
           .get('/api/v1/resorts')
           .set(appAccess(token, { Origin: origin }));
