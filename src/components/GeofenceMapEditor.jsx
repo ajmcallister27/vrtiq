@@ -1,19 +1,23 @@
 // Admin map editor for drawing and moving resort and lift-zone geofences.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, Trash2 } from 'lucide-react';
 import {
   MAX_LAT,
+  MAX_ZOOM,
+  MIN_ZOOM,
   TILE_SIZE,
   boxPolygonAround,
   clamp,
   fitViewToPoints,
   midpoint,
+  panViewByPixels,
   polygonCenter,
   polygonVertices,
   project,
   unproject,
   verticesToPolygon,
+  zoomViewAt,
 } from '@/lib/mapGeometry';
 
 const DEFAULT_VIEW = { center: { lng: -121.42, lat: 47.44 }, zoom: 14 };
@@ -149,6 +153,10 @@ export default function GeofenceMapEditor({
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [tileError, setTileError] = useState(false);
   const panRef = useRef(null);
+  const pointersRef = useRef(new Map());
+  const pinchRef = useRef(null);
+  const viewRef = useRef(view);
+  const wheelAccumRef = useRef(0);
   const vertexDragRef = useRef(null);
   const initializedRef = useRef(false);
   const fitKeyRef = useRef(null);
@@ -165,6 +173,10 @@ export default function GeofenceMapEditor({
     }
     return points;
   }, [layers]);
+
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  }, [view]);
 
   // Track the rendered map size so tiles and handles fill it cleanly.
   useEffect(() => {
@@ -243,9 +255,36 @@ export default function GeofenceMapEditor({
     return list.slice(0, 60);
   }, [origin, size.width, size.height, view.zoom]);
 
+  // Wheel and trackpad zoom stay on the point under the pointer, like a
+  // regular map. The listener is not passive so the page does not scroll.
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return undefined;
+    const handleWheel = (event) => {
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      let accum = wheelAccumRef.current;
+      if (accum !== 0 && Math.sign(accum) !== Math.sign(event.deltaY)) accum = 0;
+      accum += event.deltaY;
+      const threshold = event.ctrlKey ? 20 : 80;
+      if (Math.abs(accum) < threshold) {
+        wheelAccumRef.current = accum;
+        return;
+      }
+      wheelAccumRef.current = 0;
+      const direction = accum < 0 ? 1 : -1;
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      setView((previous) => zoomViewAt(previous, previous.zoom + direction, x, y, rect.width, rect.height));
+    };
+    element.addEventListener('wheel', handleWheel, { passive: false });
+    return () => element.removeEventListener('wheel', handleWheel);
+  }, []);
+
   const zoomBy = (delta) => {
     setView((previous) => {
-      const zoom = clamp(previous.zoom + delta, 3, 18);
+      const zoom = clamp(previous.zoom + delta, MIN_ZOOM, MAX_ZOOM);
       return zoom === previous.zoom ? previous : { ...previous, zoom };
     });
   };
@@ -256,33 +295,89 @@ export default function GeofenceMapEditor({
     setSelectedIndex(null);
   };
 
+  const pointerDistance = (first, second) => Math.hypot(second.x - first.x, second.y - first.y);
+  const pointerMidpoint = (first, second) => ({
+    x: (first.x + second.x) / 2,
+    y: (first.y + second.y) / 2,
+  });
+
   const handlePanStart = (event) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    panRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startOriginX: origin.x,
-      startOriginY: origin.y,
-    };
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    if (pointersRef.current.size === 1) {
+      pinchRef.current = null;
+      panRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startView: view,
+      };
+    } else if (pointersRef.current.size === 2) {
+      const [first, second] = [...pointersRef.current.values()];
+      panRef.current = null;
+      pinchRef.current = {
+        startDistance: Math.max(1, pointerDistance(first, second)),
+        startMidpoint: pointerMidpoint(first, second),
+        startView: view,
+      };
+    }
   };
 
   const handlePanMove = (event) => {
+    if (!pointersRef.current.has(event.pointerId)) return;
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const pinch = pinchRef.current;
+    if (pinch && pointersRef.current.size >= 2) {
+      const [first, second] = [...pointersRef.current.values()];
+      const midpointNow = pointerMidpoint(first, second);
+      const distanceNow = Math.max(1, pointerDistance(first, second));
+      let nextView = panViewByPixels(
+        pinch.startView,
+        midpointNow.x - pinch.startMidpoint.x,
+        midpointNow.y - pinch.startMidpoint.y
+      );
+      const zoomDelta = Math.round(Math.log2(distanceNow / pinch.startDistance));
+      const nextZoom = clamp(pinch.startView.zoom + zoomDelta, MIN_ZOOM, MAX_ZOOM);
+      if (nextZoom !== nextView.zoom) {
+        nextView = zoomViewAt(
+          nextView,
+          nextZoom,
+          midpointNow.x - rect.left,
+          midpointNow.y - rect.top,
+          rect.width,
+          rect.height
+        );
+      }
+      setView(nextView);
+      return;
+    }
+
     const pan = panRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
     const dx = event.clientX - pan.startX;
     const dy = event.clientY - pan.startY;
-    const center = unproject(
-      pan.startOriginX + size.width / 2 + dx,
-      pan.startOriginY + size.height / 2 + dy,
-      view.zoom
-    );
-    setView((previous) => ({ ...previous, center: { lng: center.lng, lat: center.lat } }));
+    setView(panViewByPixels(pan.startView, dx, dy));
   };
 
   const handlePanEnd = (event) => {
+    pointersRef.current.delete(event.pointerId);
     if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
+    if (pinchRef.current && pointersRef.current.size < 2) {
+      pinchRef.current = null;
+      if (pointersRef.current.size === 1) {
+        const [pointerId, pointer] = [...pointersRef.current.entries()][0];
+        panRef.current = {
+          pointerId,
+          startX: pointer.x,
+          startY: pointer.y,
+          startView: viewRef.current,
+        };
+      }
+    }
   };
 
   const updateActivePoints = (nextPoints) => {
@@ -371,7 +466,7 @@ export default function GeofenceMapEditor({
       )}
       <div
         ref={containerRef}
-        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-line bg-canvas ${heightClass}`}
+        className={`relative w-full cursor-grab touch-none select-none overflow-hidden rounded-2xl border border-line bg-canvas active:cursor-grabbing ${heightClass}`}
         onPointerDown={handlePanStart}
         onPointerMove={handlePanMove}
         onPointerUp={handlePanEnd}

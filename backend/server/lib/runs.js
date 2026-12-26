@@ -19,6 +19,7 @@ import {
   liftKeyForName,
   matchExistingLift,
   normalizeAreaKey,
+  normalizeRunName,
   servedLiftKeysForRun,
 } from './liftRuns.js';
 import { getLiftFacts } from './liftFacts.js';
@@ -26,6 +27,15 @@ import { getLiftFacts } from './liftFacts.js';
 export { normalizeAreaKey } from './liftRuns.js';
 
 export const RUNS_FEED_TYPES = ['manual', 'reportpal'];
+export const RUN_KINDS = ['trail', 'non_designated_trail', 'terrain_park', 'pipe', 'gate'];
+export const RUN_DIFFICULTY_LABELS = Object.freeze({
+  green: 'Beginner',
+  blue: 'Intermediate',
+  black: 'Advanced',
+  double_black: 'Expert',
+  terrain_park: 'Terrain park',
+  gate: 'Gate',
+});
 export const RUNS_USER_AGENT = 'vrtIQ/2.0 (https://vrtiq.com; ajmcallister27@gmail.com)';
 export const RUNS_SYNC_MINUTES = 15;
 
@@ -420,7 +430,17 @@ export function serializeRunRow(row) {
     area_name: row.area_name || null,
     source_updated_at: row.source_updated_at || null,
     served_lift_keys: parseJsonColumn(row.served_lift_keys, []) || [],
+    served_lift_ids: parseJsonColumn(row.served_lift_ids, []) || [],
+    source: row.source === 'manual' ? 'manual' : 'reportpal',
   };
+}
+
+/** True when a run is served by a lift, by website key or by staff link. */
+export function runServesLift(run, { liftId = null, liftKey = null } = {}) {
+  if (!run) return false;
+  if (liftId && Array.isArray(run.served_lift_ids) && run.served_lift_ids.includes(liftId)) return true;
+  if (liftKey && Array.isArray(run.served_lift_keys) && run.served_lift_keys.includes(liftKey)) return true;
+  return false;
 }
 
 /** Compact run shape for the runs served by one lift. */
@@ -455,6 +475,222 @@ export function serializeReportLiftRow(row) {
     details: parseJsonColumn(row.details, {}) || {},
     updated_at: row.updated_at || null,
   };
+}
+
+function parseRunList(value) {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return Array.isArray(value) ? value : null;
+}
+
+/** Validate a manual run create or edit. Missing fields fall back to the saved run. */
+export function validateRunInput(input = {}, { existing = null, lifts = [], resort = null } = {}) {
+  const merged = existing ? { ...existing, ...input } : (input || {});
+  const name = String(merged.name ?? '').trim();
+  if (!name) throw httpError(400, 'Run name is required.');
+  if (name.length > 120) throw httpError(400, 'Run name must be 120 characters or fewer.');
+
+  const kind = String(merged.kind || 'trail').trim().toLowerCase();
+  if (!RUN_KINDS.includes(kind)) throw httpError(400, `kind must be one of: ${RUN_KINDS.join(', ')}.`);
+
+  const status = normalizeRunStatus(merged.status);
+  if (!/^[a-z0-9_]{1,32}$/.test(status)) {
+    throw httpError(400, 'status must be a short word such as open or closed.');
+  }
+
+  const difficultyProvided = input?.difficulty !== undefined;
+  const rawDifficulty = merged.difficulty === null || merged.difficulty === undefined
+    ? ''
+    : String(merged.difficulty).trim().toLowerCase();
+  if (rawDifficulty && !Object.prototype.hasOwnProperty.call(RUN_DIFFICULTY_LABELS, rawDifficulty)) {
+    throw httpError(400, `difficulty must be one of: ${Object.keys(RUN_DIFFICULTY_LABELS).join(', ')}, or empty.`);
+  }
+  const difficulty = rawDifficulty || null;
+  let difficultyLabel = null;
+  if (difficulty) {
+    difficultyLabel = RUN_DIFFICULTY_LABELS[difficulty];
+  } else if (input?.difficulty_label !== undefined) {
+    difficultyLabel = optionalText(input.difficulty_label);
+    if (difficultyLabel && difficultyLabel.length > 60) {
+      throw httpError(400, 'difficulty_label must be 60 characters or fewer.');
+    }
+  } else if (!difficultyProvided && existing) {
+    difficultyLabel = existing.difficulty_label || null;
+  }
+
+  let groomed = merged.groomed;
+  if (groomed === '' || groomed === undefined || groomed === null) groomed = null;
+  else if (groomed === true || groomed === 1 || groomed === '1' || groomed === 'true' || groomed === 'yes') groomed = 1;
+  else if (groomed === false || groomed === 0 || groomed === '0' || groomed === 'false' || groomed === 'no') groomed = 0;
+  else throw httpError(400, 'groomed must be true, false, or empty.');
+
+  // Website runs get their lift links from served_lift_keys on sync. Only
+  // staff-added runs use editable served_lift_ids.
+  const validLiftIds = new Set((lifts || []).map((lift) => lift.id));
+  const isManualRun = !existing || existing.source === 'manual';
+  let servedLiftIds = [];
+  if (isManualRun && input?.served_lift_ids !== undefined) {
+    const raw = input.served_lift_ids === null ? [] : parseRunList(input.served_lift_ids);
+    if (!raw) throw httpError(400, 'served_lift_ids must be an array of lift IDs.');
+    servedLiftIds = [...new Set(raw.map((id) => String(id || '').trim()).filter(Boolean))];
+    for (const liftId of servedLiftIds) {
+      if (!validLiftIds.has(liftId)) throw httpError(400, `Lift '${liftId}' is not at this resort.`);
+    }
+  } else if (isManualRun) {
+    servedLiftIds = (parseJsonColumn(existing?.served_lift_ids, []) || []).filter((id) => validLiftIds.has(id));
+  }
+
+  const textField = (field, max) => {
+    const text = optionalText(merged[field]);
+    if (text && text.length > max) throw httpError(400, `${field} must be ${max} characters or fewer.`);
+    return text;
+  };
+
+  let features = existing ? (parseJsonColumn(existing.features, []) || []) : [];
+  if (input?.features !== undefined) features = normalizeFeatures(input.features);
+  let details = existing ? (parseJsonColumn(existing.details, {}) || {}) : {};
+  if (input?.details !== undefined) {
+    if (!input.details || typeof input.details !== 'object' || Array.isArray(input.details)) {
+      throw httpError(400, 'details must be a JSON object.');
+    }
+    details = input.details;
+  }
+
+  return {
+    name,
+    kind,
+    status,
+    difficulty,
+    difficulty_label: difficultyLabel,
+    groomed,
+    night_status: textField('night_status', 60),
+    snow_making: textField('snow_making', 60),
+    uphill: textField('uphill', 60),
+    run_type: textField('run_type', 60),
+    length: textField('length', 60),
+    comment: textField('comment', 500),
+    features,
+    details,
+    area_name: textField('area_name', 120) || (existing ? null : (resort?.runs_feed_area || null)),
+    sort_order: Number.isFinite(Number(merged.sort_order)) ? Math.round(Number(merged.sort_order)) : 0,
+    source_updated_at: existing?.source_updated_at || null,
+    served_lift_keys: parseJsonColumn(existing?.served_lift_keys, []) || [],
+    served_lift_ids: servedLiftIds,
+    source: existing ? (existing.source === 'manual' ? 'manual' : 'reportpal') : 'manual',
+  };
+}
+
+async function assertUniqueRunName(db, resortId, name, excludeId = null) {
+  const rows = await all(db, 'SELECT id, name FROM resort_runs WHERE resort_id = ?', resortId);
+  const target = normalizeRunName(name);
+  if (!target) return;
+  const duplicate = rows.find((row) => row.id !== excludeId && normalizeRunName(row.name) === target);
+  if (duplicate) throw httpError(409, `A run named '${duplicate.name}' already exists at this resort.`);
+}
+
+/** Add a staff-entered run for one resort. */
+export async function createManualRun(db, resortOrId, body, { now = new Date() } = {}) {
+  const resort = typeof resortOrId === 'string'
+    ? await get(db, 'SELECT * FROM resorts WHERE id = ?', resortOrId)
+    : resortOrId;
+  if (!resort) throw httpError(404, 'Resort not found.');
+  const lifts = await all(db, 'SELECT id FROM lifts WHERE resort_id = ?', resort.id);
+  const data = validateRunInput(body || {}, { lifts, resort });
+  await assertUniqueRunName(db, resort.id, data.name);
+  const id = uuid();
+  const timestamp = nowIso(now);
+  const sortRow = await get(db, 'SELECT MAX(sort_order) AS max_order FROM resort_runs WHERE resort_id = ?', resort.id);
+  const sortOrder = (Number(sortRow?.max_order) || 0) + 1;
+  await run(
+    db,
+    `INSERT INTO resort_runs
+      (id, resort_id, run_key, name, kind, status, difficulty, difficulty_label, groomed,
+       night_status, snow_making, uphill, run_type, length, comment, features, details, area_name,
+       sort_order, source_updated_at, served_lift_keys, served_lift_ids, source, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    resort.id,
+    `manual-${id}`,
+    data.name,
+    data.kind,
+    data.status,
+    data.difficulty,
+    data.difficulty_label,
+    data.groomed,
+    data.night_status,
+    data.snow_making,
+    data.uphill,
+    data.run_type,
+    data.length,
+    data.comment,
+    JSON.stringify(data.features),
+    JSON.stringify(data.details),
+    data.area_name,
+    sortOrder,
+    data.source_updated_at,
+    JSON.stringify(data.served_lift_keys),
+    JSON.stringify(data.served_lift_ids),
+    data.source,
+    timestamp
+  );
+  return serializeRunRow(await get(db, 'SELECT * FROM resort_runs WHERE id = ?', id));
+}
+
+/** Edit a saved run. Scraped fields are replaced on the next resort sync. */
+export async function updateRunRecord(db, runId, body, { now = new Date() } = {}) {
+  const existing = await get(db, 'SELECT * FROM resort_runs WHERE id = ?', runId);
+  if (!existing) throw httpError(404, 'Run not found.');
+  const resort = await get(db, 'SELECT * FROM resorts WHERE id = ?', existing.resort_id);
+  if (!resort) throw httpError(404, 'Resort not found.');
+  const lifts = await all(db, 'SELECT id FROM lifts WHERE resort_id = ?', resort.id);
+  const data = validateRunInput(body || {}, { existing, lifts, resort });
+  if (body?.name !== undefined) await assertUniqueRunName(db, resort.id, data.name, existing.id);
+  await run(
+    db,
+    `UPDATE resort_runs
+        SET name = ?, kind = ?, status = ?, difficulty = ?, difficulty_label = ?, groomed = ?,
+            night_status = ?, snow_making = ?, uphill = ?, run_type = ?, length = ?, comment = ?,
+            features = ?, details = ?, area_name = ?, sort_order = ?, source_updated_at = ?,
+            served_lift_keys = ?, served_lift_ids = ?, source = ?, updated_at = ?
+      WHERE id = ?`,
+    data.name,
+    data.kind,
+    data.status,
+    data.difficulty,
+    data.difficulty_label,
+    data.groomed,
+    data.night_status,
+    data.snow_making,
+    data.uphill,
+    data.run_type,
+    data.length,
+    data.comment,
+    JSON.stringify(data.features),
+    JSON.stringify(data.details),
+    data.area_name,
+    data.sort_order,
+    data.source_updated_at,
+    JSON.stringify(data.served_lift_keys),
+    JSON.stringify(data.served_lift_ids),
+    data.source,
+    nowIso(now),
+    existing.id
+  );
+  return serializeRunRow(await get(db, 'SELECT * FROM resort_runs WHERE id = ?', existing.id));
+}
+
+/** Remove a run from a resort. */
+export async function deleteRunRecord(db, runId) {
+  const existing = await get(db, 'SELECT id FROM resort_runs WHERE id = ?', runId);
+  if (!existing) throw httpError(404, 'Run not found.');
+  await run(db, 'DELETE FROM resort_runs WHERE id = ?', runId);
+  return { ok: true, id: runId };
 }
 
 /** Board-ready lift report for one resort. */
@@ -604,8 +840,12 @@ export async function syncResortRuns(db, resortOrId, {
     item.served_lift_keys = servedLiftKeysForRun(parsedRuns.area, item.name, parsedLifts.lifts);
   }
 
-  const previousRuns = await all(db, 'SELECT id, run_key FROM resort_runs WHERE resort_id = ?', resort.id);
-  const runIdByKey = new Map(previousRuns.map((row) => [row.run_key, row.id]));
+  const previousRuns = await all(db, 'SELECT id, run_key, name, source FROM resort_runs WHERE resort_id = ?', resort.id);
+  const scrapedRuns = previousRuns.filter((row) => row.source !== 'manual');
+  const manualRunsByName = new Map(
+    previousRuns.filter((row) => row.source === 'manual').map((row) => [normalizeRunName(row.name), row.id])
+  );
+  const runIdByKey = new Map(scrapedRuns.map((row) => [row.run_key, row.id]));
   const keepRunKeys = new Set(parsedRuns.runs.map((item) => item.run_key));
   const previousReportLifts = await all(db, 'SELECT id, lift_key FROM resort_lifts WHERE resort_id = ?', resort.id);
   const reportLiftIdByKey = new Map(previousReportLifts.map((row) => [row.lift_key, row.id]));
@@ -618,7 +858,7 @@ export async function syncResortRuns(db, resortOrId, {
 
   await transaction(db, async (txDb) => {
     for (const item of parsedRuns.runs) {
-      const existingId = runIdByKey.get(item.run_key);
+      const existingId = runIdByKey.get(item.run_key) || manualRunsByName.get(normalizeRunName(item.name));
       const params = [
         item.name,
         item.kind,
@@ -647,9 +887,12 @@ export async function syncResortRuns(db, resortOrId, {
               SET name = ?, kind = ?, status = ?, difficulty = ?, difficulty_label = ?, groomed = ?,
                   night_status = ?, snow_making = ?, uphill = ?, run_type = ?, length = ?, comment = ?,
                   features = ?, details = ?, area_name = ?, sort_order = ?, source_updated_at = ?,
-                  served_lift_keys = ?, updated_at = ?
+                  served_lift_keys = ?, updated_at = ?,
+                  served_lift_ids = CASE WHEN source = 'manual' THEN '[]' ELSE served_lift_ids END,
+                  run_key = ?, source = 'reportpal'
             WHERE id = ?`,
           ...params,
+          item.run_key,
           existingId
         );
       } else {
@@ -668,20 +911,34 @@ export async function syncResortRuns(db, resortOrId, {
       }
     }
     for (const row of previousRuns) {
+      if (row.source === 'manual') continue;
       if (!keepRunKeys.has(row.run_key)) await run(txDb, 'DELETE FROM resort_runs WHERE id = ?', row.id);
     }
 
+    const manualAttachedRuns = await all(
+      txDb,
+      "SELECT id, name, status, kind, difficulty, served_lift_ids FROM resort_runs WHERE resort_id = ? AND source = 'manual'",
+      resort.id
+    );
+
     for (const item of parsedLifts.lifts) {
       const servedRuns = parsedRuns.runs.filter((run) => (run.served_lift_keys || []).includes(item.lift_key));
-      const terrain = terrainValuesForRuns(servedRuns);
       const matched = matchExistingLift(existingLifts, item);
       let liftId = matched?.id || null;
+      const manualServedRuns = matched
+        ? manualAttachedRuns.filter((row) => runServesLift(
+          { served_lift_ids: parseJsonColumn(row.served_lift_ids, []) || [] },
+          { liftId: matched.id }
+        ))
+        : [];
+      const allServedRuns = [...servedRuns, ...manualServedRuns];
+      const terrain = terrainValuesForRuns(allServedRuns);
 
       const facts = getLiftFacts({ liftKey: item.lift_key, name: item.name });
       if (matched) {
         const nextType = facts?.lift_type || item.lift_type || matched.lift_type;
-        const nextActive = servedRuns.length > 0 ? servedRuns.filter((run) => run.status === 'open').length : matched.active_runs_count;
-        const nextTotal = servedRuns.length > 0 ? servedRuns.length : matched.total_runs_count;
+        const nextActive = allServedRuns.length > 0 ? allServedRuns.filter((run) => run.status === 'open').length : matched.active_runs_count;
+        const nextTotal = allServedRuns.length > 0 ? allServedRuns.length : matched.total_runs_count;
         const nextTerrain = terrain.length > 0 ? terrain : (parseJsonColumn(matched.terrain_difficulty, []) || []);
         await run(
           txDb,

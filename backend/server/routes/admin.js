@@ -36,7 +36,7 @@ import { assertResortAccess, requireAuth, requireCapability, requireRoles } from
 import { normalizeStatus, nowIso } from '../lib/util.js';
 import { serializeContactMessage } from '../lib/contact.js';
 import { API_KEY_SCOPES, API_PLANS, createApiClient, listApiClients, revokeApiClient } from '../lib/apiKeys.js';
-import { syncResortRuns } from '../lib/runs.js';
+import { createManualRun, deleteRunRecord, syncResortRuns, updateRunRecord } from '../lib/runs.js';
 
 const PRIVATE_DOCS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../private/docs.json');
 
@@ -279,6 +279,42 @@ export function createAdminRouter(db) {
       }
       const detail = await getAdminResortDetail(db, req.params.id);
       res.json({ ok: true, resort_id: resort.id, runs: detail.runs, report_lifts: detail.report_lifts, created_lifts: result.created_lifts || 0 });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Staff can add and edit runs by hand. Manual runs stay in place when the
+  // resort website sync runs.
+  router.post('/resorts/:id/runs', requireCapability('edit_resort'), async (req, res, next) => {
+    try {
+      await getResortRow(req.params.id);
+      assertResortAccess(req.user, req.params.id);
+      const item = await createManualRun(db, req.params.id, req.body || {}, { now: new Date() });
+      res.status(201).json({ run: item });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/runs/:id', requireCapability('edit_resort'), async (req, res, next) => {
+    try {
+      const existing = await get(db, 'SELECT id, resort_id FROM resort_runs WHERE id = ?', req.params.id);
+      if (!existing) throw httpError(404, 'Run not found.');
+      assertResortAccess(req.user, existing.resort_id);
+      const item = await updateRunRecord(db, req.params.id, req.body || {}, { now: new Date() });
+      res.json({ run: item });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/runs/:id', requireCapability('edit_resort'), async (req, res, next) => {
+    try {
+      const existing = await get(db, 'SELECT id, resort_id FROM resort_runs WHERE id = ?', req.params.id);
+      if (!existing) throw httpError(404, 'Run not found.');
+      assertResortAccess(req.user, existing.resort_id);
+      res.json(await deleteRunRecord(db, req.params.id));
     } catch (error) {
       next(error);
     }

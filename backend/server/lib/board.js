@@ -5,7 +5,7 @@ import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
-import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed, terrainValuesForRuns } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, runServesLift, serializeRunServed, terrainValuesForRuns } from './runs.js';
 import { RIDE_TIME_WINDOW_DAYS, summarizeRideTimes } from './liftRideTimes.js';
 
 export function hydrateResortRow(row) {
@@ -122,7 +122,7 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
     }
     const reportLift = reportByLiftId.get(lift.id) || null;
     const liftKey = reportLift?.lift_key || null;
-    const servedRuns = liftKey ? runItems.filter((run) => (run.served_lift_keys || []).includes(liftKey)) : [];
+    const servedRuns = runItems.filter((run) => runServesLift(run, { liftId: lift.id, liftKey }));
     const terrain = terrainValuesForRuns(servedRuns);
     liftCards.push({
       id: lift.id,

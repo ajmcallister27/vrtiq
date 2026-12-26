@@ -15,6 +15,7 @@ import LiftActivityPanel from '@/components/LiftActivityPanel';
 import LiftWaitHistoryPanel from '@/components/LiftWaitHistoryPanel';
 import ResortEditorForm from '@/components/ResortEditorForm';
 import LiftEditorForm from '@/components/LiftEditorForm';
+import AdminRunsSection from '@/components/AdminRunsSection';
 import CrossResortConnectionPicker, { AccessibleLiftsChecklist } from '@/components/LiftConnectionPicker';
 import { LiftMotionBadge, LiftStatusPill } from '@/components/Badges';
 import { STATUS_LABELS, forecastDayLabel, formatRelativeTime, formatWaitMinutes, snowBasisText, snowEffectText } from '@/lib/format';
@@ -1110,6 +1111,11 @@ function AdminHomeContent() {
     }
   };
 
+  const handleRunsChanged = async (message) => {
+    if (message) setNotice(message);
+    await load(selectedResortId, { silent: true });
+  };
+
   const handleSaveLift = async (liftId, payload) => {
     setSavingLiftEdit(true);
     setLiftEditError(null);
@@ -1977,6 +1983,18 @@ function AdminHomeContent() {
               })}
             </div>
           </section>
+
+          {detail && (
+            <AdminRunsSection
+              key={selectedResortId}
+              resortId={selectedResortId}
+              resortName={detail.resort?.name || insight?.resort?.name || ''}
+              runs={detail.runs}
+              lifts={lifts}
+              canEdit={canEditResort}
+              onChanged={handleRunsChanged}
+            />
+          )}
             </>
           )}
         </div>

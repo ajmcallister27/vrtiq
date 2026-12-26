@@ -6,11 +6,13 @@ import {
   fitViewToPoints,
   hasMinimumVertices,
   midpoint,
+  panViewByPixels,
   polygonCenter,
   polygonVertices,
   project,
   unproject,
   verticesToPolygon,
+  zoomViewAt,
 } from '../../src/lib/mapGeometry.js';
 
 const SQUARE = {
@@ -80,6 +82,40 @@ describe('map geometry helpers', () => {
     const box = boxPolygonAround(-121.426, 47.4417, RESORT_BOX_SIZE_METERS.width, RESORT_BOX_SIZE_METERS.height);
     const lats = polygonVertices(box).map(([, lat]) => lat);
     expect((Math.max(...lats) - Math.min(...lats)) * 110540).toBeCloseTo(2200, -1);
+  });
+
+  it('pans the map with the pointer drag, like a regular map', () => {
+    const view = { center: { lng: -121.42, lat: 47.44 }, zoom: 15 };
+    const before = project(view.center.lng, view.center.lat, view.zoom);
+    const moved = panViewByPixels(view, 120, 60);
+    const after = project(moved.center.lng, moved.center.lat, moved.zoom);
+    // A drag right and down moves the map content with the pointer, so the
+    // view center moves left and up in world pixels.
+    expect(before.x - after.x).toBeCloseTo(120, 3);
+    expect(before.y - after.y).toBeCloseTo(60, 3);
+    expect(moved.center.lng).toBeLessThan(view.center.lng);
+    expect(moved.center.lat).toBeGreaterThan(view.center.lat);
+    expect(moved.zoom).toBe(view.zoom);
+  });
+
+  it('zooms around the pointer position and keeps the limits', () => {
+    const width = 800;
+    const height = 400;
+    const view = { center: { lng: -121.42, lat: 47.44 }, zoom: 14 };
+    const screenPoint = { x: 650, y: 120 };
+    const geoAt = (state, x, y) => {
+      const center = project(state.center.lng, state.center.lat, state.zoom);
+      return unproject(center.x - width / 2 + x, center.y - height / 2 + y, state.zoom);
+    };
+    const before = geoAt(view, screenPoint.x, screenPoint.y);
+    const zoomed = zoomViewAt(view, 16, screenPoint.x, screenPoint.y, width, height);
+    expect(zoomed.zoom).toBe(16);
+    const after = geoAt(zoomed, screenPoint.x, screenPoint.y);
+    expect(after.lng).toBeCloseTo(before.lng, 6);
+    expect(after.lat).toBeCloseTo(before.lat, 6);
+    expect(zoomViewAt(view, 99, screenPoint.x, screenPoint.y, width, height).zoom).toBe(18);
+    expect(zoomViewAt(view, 1, screenPoint.x, screenPoint.y, width, height).zoom).toBe(3);
+    expect(zoomViewAt(view, 14, screenPoint.x, screenPoint.y, width, height)).toBe(view);
   });
 
   it('rejects coordinates or sizes that cannot make a box', () => {

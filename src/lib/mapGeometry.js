@@ -98,6 +98,41 @@ export function unproject(x, y, zoom = 0) {
   return { lng, lat: clamp(lat, -MAX_LAT, MAX_LAT) };
 }
 
+/**
+ * Move the map like a regular map: a drag of dx/dy pixels moves the map
+ * content with the pointer, so the view center moves the other way.
+ */
+export function panViewByPixels(view, dx, dy) {
+  const zoom = Number(view?.zoom) || 0;
+  const centerPx = project(view.center.lng, view.center.lat, zoom);
+  const center = unproject(centerPx.x - (Number(dx) || 0), centerPx.y - (Number(dy) || 0), zoom);
+  return {
+    ...view,
+    center: { lng: clamp(center.lng, -180, 180), lat: center.lat },
+  };
+}
+
+/** Change zoom and keep the map point under screenX/screenY in the same spot. */
+export function zoomViewAt(view, nextZoom, screenX, screenY, width, height) {
+  const zoom = clamp(Math.round(Number(nextZoom)), MIN_ZOOM, MAX_ZOOM);
+  const currentZoom = Number(view?.zoom) || 0;
+  if (zoom === currentZoom) return view;
+  const safeWidth = Math.max(1, Number(width) || 1);
+  const safeHeight = Math.max(1, Number(height) || 1);
+  const centerPx = project(view.center.lng, view.center.lat, currentZoom);
+  const originX = centerPx.x - safeWidth / 2;
+  const originY = centerPx.y - safeHeight / 2;
+  const x = clamp(Number(screenX) || 0, 0, safeWidth);
+  const y = clamp(Number(screenY) || 0, 0, safeHeight);
+  const anchor = unproject(originX + x, originY + y, currentZoom);
+  const anchorPx = project(anchor.lng, anchor.lat, zoom);
+  const center = unproject(anchorPx.x - (x - safeWidth / 2), anchorPx.y - (y - safeHeight / 2), zoom);
+  return {
+    center: { lng: clamp(center.lng, -180, 180), lat: center.lat },
+    zoom,
+  };
+}
+
 export function boundsOfPoints(points) {
   let minLng = Infinity;
   let maxLng = -Infinity;

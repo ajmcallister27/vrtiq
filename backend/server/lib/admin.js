@@ -10,7 +10,7 @@ import { persistedPiiColumnsCheck } from './privacy.js';
 import { validateGeoJsonPolygon, geometryContainsGeometry } from './geo.js';
 import { clamp, getLocalParts, httpError, nowIso, slugify, uuid, normalizeStatus } from './util.js';
 import { listConnections, normalizeLiftIdList, replaceLiftConnections } from './connections.js';
-import { getResortLiftsPayload, getResortRunsPayload, serializeRunServed, validateRunsFeedInput } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, runServesLift, serializeRunServed, terrainValuesForRuns, validateRunsFeedInput } from './runs.js';
 import { DAY_TYPES, generateDefaultCurves, geometryCenter } from './liftDefaults.js';
 
 export { httpError } from './util.js';
@@ -292,8 +292,9 @@ export async function updateResortRecord(db, resortId, body, { now = new Date() 
   );
 
   if (runsConfigChanged) {
-    // Remove runs and lift report rows from the old source so the board never mixes two reports.
-    await run(db, 'DELETE FROM resort_runs WHERE resort_id = ?', resortId);
+    // Remove website runs and report lifts from the old source so the board
+    // never mixes two reports. Runs added by staff stay in place.
+    await run(db, "DELETE FROM resort_runs WHERE resort_id = ? AND source != 'manual'", resortId);
     await run(db, 'DELETE FROM resort_lifts WHERE resort_id = ?', resortId);
     await run(db, 'UPDATE resorts SET runs_synced_at = NULL, runs_sync_error = NULL WHERE id = ?', resortId);
   }
@@ -599,9 +600,16 @@ export async function getAdminResortDetail(db, resortId) {
   for (const lift of lifts) {
     const reportLift = reportByLiftId.get(lift.id) || null;
     lift.report_lift = reportLift;
-    lift.runs_served = reportLift
-      ? (runs.items || []).filter((run) => (run.served_lift_keys || []).includes(reportLift.lift_key)).map(serializeRunServed)
-      : [];
+    const liftKey = reportLift?.lift_key || null;
+    const servedRuns = (runs.items || []).filter((run) => runServesLift(run, { liftId: lift.id, liftKey }));
+    lift.runs_served = servedRuns.map(serializeRunServed);
+    // Match the board: lift run counts come from the runs it serves.
+    lift.active_runs_count = servedRuns.length > 0
+      ? servedRuns.filter((run) => run.status === 'open').length
+      : lift.active_runs_count;
+    lift.total_runs_count = servedRuns.length > 0 ? servedRuns.length : lift.total_runs_count;
+    const terrain = terrainValuesForRuns(servedRuns);
+    lift.terrain_difficulty = terrain.length > 0 ? terrain : lift.terrain_difficulty;
   }
   return {
     resort,
