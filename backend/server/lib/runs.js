@@ -23,6 +23,7 @@ import {
   servedLiftKeysForRun,
 } from './liftRuns.js';
 import { getLiftFacts } from './liftFacts.js';
+import { getLiftGeofences } from './liftGeofences.js';
 
 export { normalizeAreaKey } from './liftRuns.js';
 
@@ -965,9 +966,9 @@ export async function syncResortRuns(db, resortOrId, {
           : (status === 'open' ? totalRuns : 0);
         const baseId = slugify(item.name) || slugify(`${resort.id}-${item.name}`);
         const candidateId = uniqueLiftId(baseId, usedLiftIds);
-        let zones = null;
+        let zones = getLiftGeofences({ id: candidateId, name: item.name, liftKey: item.lift_key });
         try {
-          zones = buildAutoLiftGeofences(perimeter, { index: existingLifts.length + createdLiftIds.length, name: item.name });
+          if (!zones) zones = buildAutoLiftGeofences(perimeter, { index: existingLifts.length + createdLiftIds.length, name: item.name });
         } catch {
           try {
             zones = buildFallbackLiftGeofences(perimeter, { index: existingLifts.length + createdLiftIds.length });

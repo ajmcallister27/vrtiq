@@ -6,6 +6,7 @@ import { generateDefaultCurves } from './lib/admin.js';
 import { recalculateAllWaitStates } from './lib/forecast.js';
 import { recomputeAllOperatingStates } from './lib/liftStatus.js';
 import { getLiftFacts } from './lib/liftFacts.js';
+import { getLiftGeofences, RESORT_PERIMETERS } from './lib/liftGeofences.js';
 import { getLocalParts, nowIso, uuid } from './lib/util.js';
 
 export const SEED_ACCOUNTS = {
@@ -25,7 +26,10 @@ function boxAround(lng, lat, halfLng, halfLat) {
   };
 }
 
-function makeLiftGeofences({ baseLng, baseLat, topLng, topLat }) {
+function makeLiftGeofences(lift) {
+  const verified = getLiftGeofences(lift);
+  if (verified) return verified;
+  const { baseLng, baseLat, topLng, topLat } = lift;
   return {
     queue_entry_geofence: boxAround(baseLng, baseLat, 0.00045, 0.00025),
     chair_load_geofence: boxAround(baseLng + 0.001, baseLat, 0.00035, 0.00022),
@@ -44,13 +48,7 @@ function buildResortSeed() {
       runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/alpental/mountain-report', area: 'Alpental' },
       base_elevation_ft: 3140,
       summit_elevation_ft: 5400,
-      perimeter_polygon: {
-        type: 'Polygon',
-        coordinates: [[
-          [-121.436, 47.439], [-121.418, 47.4375], [-121.4085, 47.4495],
-          [-121.4145, 47.456], [-121.432, 47.4545], [-121.436, 47.439],
-        ]],
-      },
+      perimeter_polygon: RESORT_PERIMETERS.alpental,
       snow: {
         new_snow_24h_inches: 7.0,
         base_depth_inches: 58,
@@ -106,13 +104,7 @@ function buildResortSeed() {
       runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/mountain-report', area: 'Summit West' },
       base_elevation_ft: 3020,
       summit_elevation_ft: 4020,
-      perimeter_polygon: {
-        type: 'Polygon',
-        coordinates: [[
-          [-121.428, 47.4165], [-121.4085, 47.4155], [-121.401, 47.4275],
-          [-121.406, 47.433], [-121.422, 47.432], [-121.428, 47.4165],
-        ]],
-      },
+      perimeter_polygon: RESORT_PERIMETERS['snoqualmie-west'],
       snow: {
         new_snow_24h_inches: 2.0,
         base_depth_inches: 44,
@@ -168,13 +160,7 @@ function buildResortSeed() {
       runs_feed: { type: 'reportpal', url: 'https://summitatsnoqualmie.com/mountain-report', area: 'Summit Central' },
       base_elevation_ft: 3020,
       summit_elevation_ft: 4000,
-      perimeter_polygon: {
-        type: 'Polygon',
-        coordinates: [[
-          [-121.406, 47.413], [-121.378, 47.413], [-121.377, 47.432],
-          [-121.392, 47.4335], [-121.405, 47.431], [-121.406, 47.413],
-        ]],
-      },
+      perimeter_polygon: RESORT_PERIMETERS['snoqualmie-central'],
       snow: {
         new_snow_24h_inches: 3.0,
         base_depth_inches: 47,
