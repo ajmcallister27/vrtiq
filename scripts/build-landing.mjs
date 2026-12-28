@@ -71,6 +71,12 @@ const routeSeo = {
     robots: NOINDEX_FOLLOW,
     canonical: null,
   },
+  rides: {
+    title: 'My rides — vrtIQ',
+    description: 'See the lift you are on now and your private log of rides, wait times, and elevation estimates.',
+    robots: NOINDEX_FOLLOW,
+    canonical: null,
+  },
   privacy: {
     title: 'Privacy Policy — vrtIQ',
     description: 'How vrtIQ handles location, motion, wait reports, and voice data.',
