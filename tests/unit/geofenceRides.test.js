@@ -138,4 +138,136 @@ describe('improved lift ride detection and rider fixes', () => {
     expect(engine).toBeTruthy();
     expect(geometryCentroid(extended.queue_entry_geofence).lng).toBeCloseTo(-121.43, 5);
   });
+
+  it('starts the wait timer when a rider slows near the bottom outside the queue polygon', () => {
+    const { engine: _unused, resort, lift } = makeWorld();
+    const compact = { ...lift, queue_entry_geofence: squarePolygonAround(-121.43, 47.441, 0.0002, 0.0001) };
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [compact] });
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 10));
+    // About 61 m downhill of the queue edge, inside the 80 m catch area.
+    const tail = { lng: -121.43, lat: 47.44035 };
+    const queued = engine.process(sample(tail, 10, BASE_ALT, 0.6, 10));
+    expect(queued.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(queued.snapshot.lift_id).toBe('test-express');
+    expect(queued.events.find((event) => event.type === 'queue_entered')).toMatchObject({
+      detected: 'slow_near_base',
+      queue_entry_utc: new Date(T0 + 10_000).toISOString(),
+    });
+    // Shuffle toward the corral, then load. The wait counts from the first slow fix.
+    engine.process(sample({ lng: -121.43, lat: 47.4408 }, 70, BASE_ALT, 0.7, 10));
+    engine.process(sample({ lng: -121.43, lat: 47.441 }, 130, BASE_ALT, 0.6, 10));
+    const loaded = engine.process(sample(LOAD, 200, BASE_ALT + 10, 2, 10));
+    expect(loaded.snapshot.state).toBe(STATES.RIDING_LIFT);
+    expect(loaded.events.find((event) => event.type === 'wait_observation')).toMatchObject({ wait_seconds: 190 });
+  });
+
+  it('does not start a queue timer for fast riders or slow riders far from the bottom', () => {
+    const { resort, lift } = makeWorld();
+    const compact = { ...lift, queue_entry_geofence: squarePolygonAround(-121.43, 47.441, 0.0002, 0.0001) };
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [compact] });
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 10));
+    const tail = { lng: -121.43, lat: 47.44035 };
+    const fast = engine.process(sample(tail, 10, BASE_ALT, 4, 10));
+    expect(fast.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(fast.events.some((event) => event.type === 'queue_entered')).toBe(false);
+    // About 100 m downhill of the queue edge, outside the 80 m catch area.
+    const far = { lng: -121.43, lat: 47.44 };
+    const slowFar = engine.process(sample(far, 20, BASE_ALT, 0.4, 10));
+    expect(slowFar.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(slowFar.events.some((event) => event.type === 'queue_entered')).toBe(false);
+  });
+
+  it('backs the wait start up to the first fix when speed is missing and the next fix is slow', () => {
+    const { resort, lift } = makeWorld();
+    const compact = { ...lift, queue_entry_geofence: squarePolygonAround(-121.43, 47.441, 0.0002, 0.0001) };
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [compact] });
+    const tail = { lng: -121.43, lat: 47.44035 };
+    const first = engine.process(sample(tail, 0, BASE_ALT, null, 10));
+    expect(first.snapshot.state).toBe(STATES.IN_RESORT);
+    const queued = engine.process(sample({ lng: -121.43, lat: 47.4405 }, 10, BASE_ALT, 0.5, 10));
+    expect(queued.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(queued.events.find((event) => event.type === 'queue_entered')).toMatchObject({
+      detected: 'slow_near_base',
+      queue_entry_utc: new Date(T0).toISOString(),
+    });
+    const loaded = engine.process(sample(LOAD, 100, BASE_ALT + 10, 0.5, 10));
+    expect(loaded.snapshot.state).toBe(STATES.RIDING_LIFT);
+    expect(loaded.events.find((event) => event.type === 'wait_observation').wait_seconds).toBe(100);
+  });
+
+  it('keeps the wait timer through a brief GPS jump outside the queue', () => {
+    const { engine } = makeWorld();
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 10));
+    engine.process(sample(QUEUE, 10, BASE_ALT, 0.4, 10));
+    const jump = engine.process(sample(ENTRY, 25, BASE_ALT, 0, 10));
+    expect(jump.snapshot.state).toBe(STATES.IN_QUEUE);
+    expect(jump.snapshot.queue_entry_utc).toBe(new Date(T0 + 10_000).toISOString());
+    expect(jump.events.some((event) => event.type === 'queue_exited_false_positive')).toBe(false);
+    engine.process(sample(QUEUE, 40, BASE_ALT, 0.4, 10));
+    const loaded = engine.process(sample(LOAD, 130, BASE_ALT + 10, 2, 10));
+    expect(loaded.snapshot.state).toBe(STATES.RIDING_LIFT);
+    expect(loaded.events.find((event) => event.type === 'wait_observation')).toMatchObject({ wait_seconds: 120 });
+  });
+
+  it('drops the old queue timer when altitude rises above the lift base and stays there', () => {
+    const { resort, lift } = makeWorld();
+    const compact = { ...lift, queue_entry_geofence: squarePolygonAround(-121.43, 47.441, 0.0002, 0.0001) };
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [compact] });
+    const tail = { lng: -121.43, lat: 47.44035 };
+    const queued = engine.process(sample(tail, 10, BASE_ALT, 0.5, 10));
+    expect(queued.snapshot.state).toBe(STATES.IN_QUEUE);
+    // 30 m higher: the rider is above the bottom, so slow speed no longer holds the queue.
+    const risen = engine.process(sample(tail, 20, BASE_ALT + 30, 0.5, 10));
+    expect(risen.snapshot.state).toBe(STATES.IN_QUEUE);
+    const afterGrace = engine.process(sample(tail, 40, BASE_ALT + 35, 0.5, 10));
+    expect(afterGrace.events.find((event) => event.type === 'queue_exited_false_positive')).toMatchObject({
+      lift_id: 'test-express', elapsed_seconds: 30, reason: 'left_queue_without_uphill_load',
+    });
+    // A slow fix at that spot starts a fresh timer instead of keeping the stale wait.
+    expect(afterGrace.snapshot.queue_entry_utc).toBe(new Date(T0 + 40_000).toISOString());
+  });
+
+  it('switches to another lift when the rider enters its mapped queue', () => {
+    const { resort, lift } = makeWorld();
+    const liftA = { ...lift, queue_entry_geofence: squarePolygonAround(-121.43, 47.441, 0.0002, 0.0001) };
+    const liftB = {
+      ...lift,
+      id: 'second-express',
+      name: 'Second Express',
+      queue_entry_geofence: squarePolygonAround(-121.4284, 47.441, 0.0002, 0.0001),
+      chair_load_geofence: squarePolygonAround(-121.4278, 47.4415, 0.0004, 0.0002),
+      top_unload_geofence: squarePolygonAround(-121.4278, 47.455, 0.001, 0.0006),
+    };
+    const engine = new GeofenceEngine({ resorts: [resort], lifts: [liftA, liftB] });
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 10));
+    const inA = engine.process(sample(QUEUE, 10, BASE_ALT, 0.5, 10));
+    expect(inA.snapshot).toMatchObject({ state: STATES.IN_QUEUE, lift_id: 'test-express' });
+    // Enter lift B's mapped queue, still inside lift A's wide hold radius.
+    const switched = engine.process(sample({ lng: -121.4284, lat: 47.441 }, 25, BASE_ALT, 0.5, 10));
+    expect(switched.snapshot).toMatchObject({ state: STATES.IN_QUEUE, lift_id: 'second-express' });
+    expect(switched.events.find((event) => event.type === 'queue_exited_false_positive')).toMatchObject({
+      lift_id: 'test-express', reason: 'moved_to_other_lift',
+    });
+    expect(switched.events.find((event) => event.type === 'queue_entered')).toMatchObject({
+      lift_id: 'second-express', queue_entry_utc: new Date(T0 + 25_000).toISOString(),
+    });
+  });
+
+  it('estimates load time from corridor speed when the load zone is missed', () => {
+    const { engine } = makeWorld();
+    engine.process(sample(ENTRY, 0, BASE_ALT, 0, 10));
+    engine.process(sample(QUEUE, 10, BASE_ALT, 0, 10));
+    // Reach the chair-load line at t=100 s with no uphill confirmation yet.
+    const baseLine = { lng: -121.429, lat: 47.4415 };
+    const atBase = engine.process(sample(baseLine, 100, BASE_ALT, 0, 10));
+    expect(atBase.snapshot.state).toBe(STATES.IN_QUEUE);
+    // Next fix is about 77 m up the line, 30 s later. The wait ends at load time, not here.
+    const loaded = engine.process(sample({ lng: -121.429, lat: 47.4422 }, 130, BASE_ALT, 2.6, 10));
+    expect(loaded.snapshot.state).toBe(STATES.RIDING_LIFT);
+    const wait = loaded.events.find((event) => event.type === 'wait_observation');
+    expect(wait).toBeTruthy();
+    expect(wait.wait_seconds).toBe(90);
+    const loadMs = new Date(wait.load_utc).getTime();
+    expect(Math.abs(loadMs - (T0 + 100_000))).toBeLessThan(1000);
+  });
 });

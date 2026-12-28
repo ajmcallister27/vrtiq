@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GeofenceEngine, STATES, eventSummary, geometryBounds, geometryCentroid, liftQueueSide, pointInPolygon, squarePolygonAround,
+  GeofenceEngine, STATES, distanceToGeometryMeters, eventSummary, geometryBounds, geometryCentroid, liftQueueSide, pointInPolygon, squarePolygonAround,
 } from '../../src/lib/geofence.js';
 
 function makeWorld() {
@@ -114,6 +114,16 @@ describe('GeoJSON point-in-polygon helpers', () => {
     expect(pointInPolygon(-118, 47, multi)).toBe(true);
     expect(pointInPolygon(-116, 47, multi)).toBe(false);
     expect(pointInPolygon(NaN, 47, a)).toBe(false);
+  });
+
+  it('measures distance to a polygon edge and returns zero inside', () => {
+    const square = squarePolygonAround(-121.43, 47.441, 0.0005, 0.0003);
+    expect(distanceToGeometryMeters(-121.43, 47.441, square)).toBe(0);
+    // About 33 m south of the south edge.
+    const distance = distanceToGeometryMeters(-121.43, 47.4404, square);
+    expect(distance).toBeGreaterThan(30);
+    expect(distance).toBeLessThan(36);
+    expect(distanceToGeometryMeters(-121.43, 47.4404, null)).toBe(Infinity);
   });
 
   it('computes centroid and bounds for regions and starter squares', () => {

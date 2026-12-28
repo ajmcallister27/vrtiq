@@ -15,7 +15,16 @@ export const MAX_WAIT_SECONDS = 7200;
 export const UPHILL_ALTITUDE_GAIN_METERS = 5;
 export const UPHILL_SPEED_MPS = 1.5;
 export const QUEUE_SIDE_MIN_LATERAL_METERS = 1.5;
-export const QUEUE_ENTRY_PROXIMITY_METERS = 34;
+// Queue timing uses a wider catch area around the mapped corral. Slow riders
+// near the bottom of the lift count as in line even when the line stretches
+// past the drawn queue polygon. A short grace period keeps GPS jumps from
+// resetting the timer.
+export const QUEUE_ENTRY_PROXIMITY_METERS = 80;
+export const QUEUE_HOLD_PROXIMITY_METERS = 110;
+export const QUEUE_SLOW_SPEED_MPS = 1.3;
+export const QUEUE_OPEN_TIE_METERS = 10;
+export const QUEUE_EXIT_GRACE_MS = 25_000;
+export const QUEUE_BOTTOM_ALTITUDE_MARGIN_METERS = 25;
 export const CORRIDOR_HALF_WIDTH_METERS = 40;
 export const CORRIDOR_MIN_ALONG_METERS = 25;
 export const CORRIDOR_MIN_STEP_METERS = 10;
@@ -181,6 +190,39 @@ function toLocalMeters(origin, point) {
   };
 }
 
+function distanceToLocalSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq <= 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Shortest distance in metres from a point to a polygon's edge (0 when inside). */
+export function distanceToGeometryMeters(lng, lat, geojson) {
+  const polygons = extractPolygons(geojson);
+  if (polygons.length === 0) return Infinity;
+  if (pointInPolygon(lng, lat, geojson)) return 0;
+  const origin = { lng: Number(lng), lat: Number(lat) };
+  if (!Number.isFinite(origin.lng) || !Number.isFinite(origin.lat)) return Infinity;
+  let best = Infinity;
+  for (const rings of polygons) {
+    for (const ring of rings) {
+      if (!Array.isArray(ring) || ring.length === 0) continue;
+      for (let i = 0; i < ring.length; i += 1) {
+        const a = ring[i];
+        const b = ring[(i + 1) % ring.length];
+        if (!isFinitePosition(a) || !isFinitePosition(b)) continue;
+        const localA = toLocalMeters(origin, { lng: Number(a[0]), lat: Number(a[1]) });
+        const localB = toLocalMeters(origin, { lng: Number(b[0]), lat: Number(b[1]) });
+        best = Math.min(best, distanceToLocalSegment(0, 0, localA.x, localA.y, localB.x, localB.y));
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * Which queue line a point is in for a lift with two lines. Left and right are
  * from the rider's view skiing down toward the bottom of the lift (facing
@@ -292,6 +334,9 @@ export class GeofenceEngine {
     this.queueEntryAtMs = null;
     this.queueEntryUtc = null;
     this.queueEntryAltitude = null;
+    this.queueLowAltitude = null;
+    this.lastInQueueAtMs = null;
+    this.pendingQueue = null;
     this.queueSide = null;
     this.loadAtMs = null;
     this.loadUtc = null;
@@ -311,6 +356,9 @@ export class GeofenceEngine {
     this.queueEntryAtMs = null;
     this.queueEntryUtc = null;
     this.queueEntryAltitude = null;
+    this.queueLowAltitude = null;
+    this.lastInQueueAtMs = null;
+    this.pendingQueue = null;
     this.queueSide = null;
     this.loadAtMs = null;
     this.loadUtc = null;
@@ -428,6 +476,9 @@ export class GeofenceEngine {
       this.queueEntryAtMs = atMs;
       this.queueEntryUtc = at;
       this.queueEntryAltitude = alt;
+      this.queueLowAltitude = alt;
+      this.lastInQueueAtMs = atMs;
+      this.pendingQueue = null;
       this.loadAtMs = null;
       this.loadUtc = null;
       this.lastWaitSeconds = null;
@@ -555,35 +606,58 @@ export class GeofenceEngine {
     return false;
   }
 
-  /** Pick the open lift whose queue zone is nearest when queue zones overlap. */
-  nearestQueueLift(resortLifts, sample) {
-    let best = null;
-    let bestDistance = Infinity;
-    let bestOpen = null;
-    let bestOpenDistance = Infinity;
+  /** Speed for line detection: GPS speed when given, else movement since the last fix. */
+  sampleSpeedMps(sample) {
+    if (sample.speedMps !== null && Number.isFinite(sample.speedMps)) return sample.speedMps;
+    const previous = this.lastSample;
+    if (!previous) return null;
+    const dt = (sample.timestampMs - previous.timestampMs) / 1000;
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 45) return null;
+    return distanceMeters(previous, sample) / dt;
+  }
+
+  /** Geometry and load-zone facts for one lift against a GPS fix. */
+  queueCandidate(lift, sample) {
     const point = { lat: sample.lat, lng: sample.lng };
+    const insideQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
+    const inLoad = pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
+    const center = geometryCentroid(lift.queue_entry_geofence);
+    const centerDistance = center ? distanceMeters(point, center) : Infinity;
+    const edgeDistance = insideQueue ? 0 : distanceToGeometryMeters(sample.lng, sample.lat, lift.queue_entry_geofence);
+    return { lift, insideQueue, inLoad, centerDistance, edgeDistance };
+  }
+
+  /**
+   * Find the lift whose queue area holds this fix. Inside a mapped queue
+   * polygon always counts. Outside it, a rider must be within the wide catch
+   * radius, out of the chair-load zone, and moving slowly (or stopped).
+   * Mapped queue polygons win over the outer catch area. Open lifts only break
+   * near-ties so stale board status cannot move a rider to another lift.
+   */
+  nearestQueueLift(resortLifts, sample, { speedMps = null, maxProximity = QUEUE_ENTRY_PROXIMITY_METERS } = {}) {
+    const slow = speedMps !== null && Number.isFinite(speedMps) && speedMps <= QUEUE_SLOW_SPEED_MPS;
+    const isBetter = (candidate, current) => {
+      if (!current) return true;
+      if (candidate.insideQueue !== current.insideQueue) return candidate.insideQueue;
+      const diff = candidate.distance - current.distance;
+      if (Math.abs(diff) > QUEUE_OPEN_TIE_METERS) return diff < 0;
+      const candidateOpen = candidate.lift.status === 'open';
+      const currentOpen = current.lift.status === 'open';
+      if (candidateOpen !== currentOpen) return candidateOpen;
+      return diff < 0;
+    };
+    let best = null;
     for (const lift of resortLifts) {
-      // Keep open lifts as the first choice when corrals overlap, but still
-      // track other lifts: riders can be in line while board status is stale
-      // or on hold.
-      const insideQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
-      const center = geometryCentroid(lift.queue_entry_geofence);
-      const distance = center ? distanceMeters(point, center) : Infinity;
-      // A busy line can stretch past the small queue polygon. Accept points
-      // just outside it, but never while standing in the chair-load zone.
-      const nearQueue = !insideQueue && distance <= QUEUE_ENTRY_PROXIMITY_METERS
-        && !pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
-      if (!insideQueue && !nearQueue) continue;
-      if (!best || distance < bestDistance) {
-        best = lift;
-        bestDistance = distance;
+      const candidate = this.queueCandidate(lift, sample);
+      if (!candidate.insideQueue) {
+        if (candidate.inLoad) continue;
+        if (candidate.edgeDistance > maxProximity) continue;
+        if (!slow) continue;
       }
-      if (lift.status === 'open' && distance < bestOpenDistance) {
-        bestOpen = lift;
-        bestOpenDistance = distance;
-      }
+      candidate.distance = candidate.insideQueue ? candidate.centerDistance : candidate.edgeDistance;
+      if (isBetter(candidate, best)) best = candidate;
     }
-    return bestOpen || best;
+    return best;
   }
 
   process(rawSample) {
@@ -790,6 +864,38 @@ export class GeofenceEngine {
     const resortLifts = this.lifts.filter((lift) => lift.resort_id === resort.id);
     const corridorMoves = this.updateCorridorTracker(resortLifts, sample);
     const corridorMoveFor = (liftId) => corridorMoves.find((item) => item.lift.id === liftId) || null;
+    const movementSpeed = this.sampleSpeedMps(sample);
+    const isSlowAtBase = movementSpeed !== null && Number.isFinite(movementSpeed) && movementSpeed <= QUEUE_SLOW_SPEED_MPS;
+
+    // The outer queue hold area can cover parts of a nearby lift. If the rider
+    // clearly reaches another lift's mapped queue or load zone, release the
+    // old line right away so the next blocks can pick the new lift.
+    if (this.state === STATES.IN_QUEUE && this.currentLiftId && !this.manual) {
+      const activeLift = this.liftById.get(this.currentLiftId);
+      if (activeLift) {
+        const activeFacts = this.queueCandidate(activeLift, sample);
+        const otherLift = resortLifts.find((other) => {
+          if (other.id === activeLift.id) return false;
+          const facts = this.queueCandidate(other, sample);
+          if (facts.inLoad) return true;
+          return facts.insideQueue && !activeFacts.insideQueue;
+        });
+        if (otherLift) {
+          events.push({
+            type: 'queue_exited_false_positive',
+            lift_id: activeLift.id,
+            lift_name: activeLift.name,
+            resort_id: resort.id,
+            elapsed_seconds: this.queueEntryAtMs ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : 0,
+            queue_entry_utc: this.queueEntryUtc,
+            reason: 'moved_to_other_lift',
+            at: timestampIso,
+          });
+          this.clearRideTimer();
+          transition(STATES.IN_RESORT, { resort_id: resort.id });
+        }
+      }
+    }
 
     // Active queue timer: load, stay, or false-positive exit.
     if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
@@ -798,14 +904,15 @@ export class GeofenceEngine {
         this.clearRideTimer();
         transition(STATES.IN_RESORT, { resort_id: resort.id });
       } else {
-        const inLoad = pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
-        const inQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
+        const queueFacts = this.queueCandidate(lift, sample);
+        const inLoad = queueFacts.inLoad;
         const corridorMove = corridorMoveFor(lift.id);
         const loadByCorridor = !inLoad && Boolean(corridorMove && corridorMove.along >= CORRIDOR_MIN_ALONG_METERS);
         // If the entry sample sat on the centerline, use the first clear
         // left/right sample while the rider is still in the queue. Once set,
         // keep the side so a winding corral does not flip it mid-line.
-        if (this.queueSide === null && lift.queue_mode === 'dual' && (inQueue || inLoad)) {
+        if (this.queueSide === null && lift.queue_mode === 'dual'
+          && (queueFacts.insideQueue || inLoad || queueFacts.edgeDistance <= QUEUE_HOLD_PROXIMITY_METERS)) {
           const detectedSide = liftQueueSide(sample, lift);
           if (detectedSide) this.queueSide = detectedSide;
         }
@@ -823,13 +930,24 @@ export class GeofenceEngine {
           const confirmed = loadByCorridor || altitudeGain >= UPHILL_ALTITUDE_GAIN_METERS || vectorSpeed > UPHILL_SPEED_MPS;
 
           if (confirmed) {
-            const waitSeconds = this.queueEntryAtMs !== null ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : null;
+            // When the small load zone was missed, estimate when the rider
+            // left the base from the uphill corridor speed instead of counting
+            // the first 25 m of the chair ride as line time.
+            let loadAtMs = sample.timestampMs;
+            if (loadByCorridor && !inLoad && corridorMove && corridorMove.speed > 0) {
+              const corridorSpeed = Math.max(corridorMove.speed, CORRIDOR_MIN_SPEED_MPS);
+              const travelMs = Math.max(0, Math.round((corridorMove.along / corridorSpeed) * 1000));
+              loadAtMs = sample.timestampMs - travelMs;
+              if (this.queueEntryAtMs !== null) loadAtMs = Math.max(loadAtMs, this.queueEntryAtMs);
+            }
+            const loadUtcValue = iso(loadAtMs);
+            const waitSeconds = this.queueEntryAtMs !== null ? Math.round((loadAtMs - this.queueEntryAtMs) / 1000) : null;
             const waitOutlier = waitSeconds !== null && (waitSeconds < MIN_WAIT_SECONDS || waitSeconds > MAX_WAIT_SECONDS);
             if (waitOutlier && this.manual) {
               // A rider-placed queue timer keeps the ride even when the load
               // came too fast or too late for an automatic wait observation.
-              this.loadAtMs = sample.timestampMs;
-              this.loadUtc = timestampIso;
+              this.loadAtMs = loadAtMs;
+              this.loadUtc = loadUtcValue;
               this.lastWaitSeconds = null;
               this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
               this.ridePeakAltitude = this.rideStartAltitude;
@@ -856,8 +974,8 @@ export class GeofenceEngine {
                 wait_seconds: waitSeconds,
                 at: timestampIso,
               });
-              this.loadAtMs = sample.timestampMs;
-              this.loadUtc = timestampIso;
+              this.loadAtMs = loadAtMs;
+              this.loadUtc = loadUtcValue;
               this.lastWaitSeconds = 0;
               this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
               this.ridePeakAltitude = this.rideStartAltitude;
@@ -868,7 +986,7 @@ export class GeofenceEngine {
                 type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: resort.id,
                 resort_name: resort.name, queue_entry_utc: this.queueEntryUtc, load_utc: this.loadUtc,
                 wait_seconds: 0, queue_side: this.queueSide, load_altitude: this.rideStartAltitude,
-                elevation_gain_m: 0, manual: this.manual, detected: 'load', at: timestampIso,
+                elevation_gain_m: 0, manual: this.manual, detected: inLoad ? 'load' : 'corridor', at: timestampIso,
               });
               this.queueSide = null;
               return finish();
@@ -887,8 +1005,8 @@ export class GeofenceEngine {
               return finish();
             }
 
-            this.loadAtMs = sample.timestampMs;
-            this.loadUtc = timestampIso;
+            this.loadAtMs = loadAtMs;
+            this.loadUtc = loadUtcValue;
             this.lastWaitSeconds = waitSeconds;
             this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
             this.ridePeakAltitude = this.rideStartAltitude;
@@ -917,12 +1035,33 @@ export class GeofenceEngine {
           return finish();
         }
 
-        if (inQueue) return finish();
+        // Hold the line timer near the bottom of this lift. Staying in the
+        // mapped corral always counts. Just outside it, a slow rider close to
+        // the base still counts so a long line does not shorten the wait.
+        // Altitude checks that the rider has not risen toward the top.
+        const anchorAltitude = this.queueLowAltitude ?? this.queueEntryAltitude;
+        const nearBottomAltitude = sample.altitude === null || anchorAltitude === null
+          || sample.altitude - anchorAltitude <= QUEUE_BOTTOM_ALTITUDE_MARGIN_METERS;
+        const slowNearBase = !queueFacts.inLoad
+          && queueFacts.edgeDistance <= QUEUE_HOLD_PROXIMITY_METERS
+          && isSlowAtBase;
+        if (nearBottomAltitude && sample.altitude !== null && (queueFacts.insideQueue || slowNearBase)) {
+          this.queueLowAltitude = anchorAltitude === null ? sample.altitude : Math.min(anchorAltitude, sample.altitude);
+        }
+        const stillAtQueue = nearBottomAltitude && (queueFacts.insideQueue || slowNearBase);
+        if (stillAtQueue || inLoad) {
+          this.lastInQueueAtMs = sample.timestampMs;
+          return finish();
+        }
         // A rider-placed queue timer stays until loading or until the rider
         // says they are not at this lift. It does not drop on GPS drift.
         if (this.manual) return finish();
+        // Keep the timer through brief GPS jumps outside the queue area, but
+        // discard it after a real walk away from the lift.
+        const lastSeenInQueueMs = this.lastInQueueAtMs ?? this.queueEntryAtMs ?? sample.timestampMs;
+        if (sample.timestampMs - lastSeenInQueueMs < QUEUE_EXIT_GRACE_MS) return finish();
 
-        // Left the queue corral without entering the chair-load zone: discard timer.
+        // Left the queue area without entering the chair-load zone: discard timer.
         this.queueSide = null;
         events.push({
           type: 'queue_exited_false_positive',
@@ -1001,15 +1140,27 @@ export class GeofenceEngine {
       }
     }
 
-    // Entering an open lift's queue corral starts a timer. Closed and held
-    // lifts are ignored so their empty corrals never start queue timers.
+    // Entering a lift's queue area starts a timer. Inside the mapped corral
+    // always counts. A slow fix just outside it near the bottom also counts,
+    // because busy lines stretch beyond the drawn polygon. Lifts marked
+    // closed or on hold still count: the rider's position is stronger evidence.
     if (this.state !== STATES.IN_QUEUE) {
-      const queueLift = this.nearestQueueLift(resortLifts, sample);
-      if (queueLift) {
+      const queueCandidate = this.nearestQueueLift(resortLifts, sample, { speedMps: movementSpeed });
+      if (queueCandidate) {
+        const queueLift = queueCandidate.lift;
+        let entryAtMs = sample.timestampMs;
+        if (this.pendingQueue && this.pendingQueue.liftId === queueLift.id
+          && this.pendingQueue.sinceMs <= sample.timestampMs
+          && sample.timestampMs - this.pendingQueue.sinceMs <= 30_000) {
+          entryAtMs = this.pendingQueue.sinceMs;
+        }
+        this.pendingQueue = null;
         this.currentLiftId = queueLift.id;
-        this.queueEntryAtMs = sample.timestampMs;
-        this.queueEntryUtc = timestampIso;
+        this.queueEntryAtMs = entryAtMs;
+        this.queueEntryUtc = iso(entryAtMs);
         this.queueEntryAltitude = sample.altitude;
+        this.queueLowAltitude = sample.altitude;
+        this.lastInQueueAtMs = sample.timestampMs;
         this.queueSide = queueLift.queue_mode === 'dual' ? liftQueueSide(sample, queueLift) : null;
         this.loadAtMs = null;
         this.loadUtc = null;
@@ -1021,9 +1172,25 @@ export class GeofenceEngine {
           lift_name: queueLift.name,
           resort_id: resort.id,
           queue_side: this.queueSide,
-          queue_entry_utc: timestampIso,
+          queue_entry_utc: this.queueEntryUtc,
+          detected: queueCandidate.insideQueue ? 'queue_zone' : 'slow_near_base',
+          speed_mps: movementSpeed === null ? null : Number(movementSpeed.toFixed(2)),
           at: timestampIso,
         });
+      } else if (movementSpeed === null) {
+        // The first fix can lack speed. Remember a slow-looking bottom fix and
+        // start the timer from that timestamp when the next fix confirms it.
+        const pendingCandidate = this.nearestQueueLift(resortLifts, sample, { speedMps: 0 });
+        if (pendingCandidate && !pendingCandidate.insideQueue) {
+          if (!this.pendingQueue || this.pendingQueue.liftId !== pendingCandidate.lift.id
+            || sample.timestampMs - this.pendingQueue.sinceMs > 30_000) {
+            this.pendingQueue = { liftId: pendingCandidate.lift.id, sinceMs: sample.timestampMs };
+          }
+        } else {
+          this.pendingQueue = null;
+        }
+      } else {
+        this.pendingQueue = null;
       }
     }
 
