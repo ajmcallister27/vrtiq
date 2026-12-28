@@ -45,6 +45,7 @@ export default function Privacy() {
               <li>With your permission, the app uses your phone location to find when you enter and leave lift-terminal areas and to time your wait.</li>
               <li>While you ride, the app uses your phone barometer or GPS elevation to tell whether the chair is moving or stopped.</li>
               <li>Raw GPS coordinates, GPS trails, pressure readings, and altitude readings stay on your phone. They are not sent to our servers or stored in our database.</li>
+              <li>Your ride log, wait corrections, and elevation estimates are saved on your phone. They are not uploaded to our servers.</li>
               <li>You can use the app without location permission by browsing live waits. Background location is used only if you allow it. In the installed phone app, choose <strong>Allow all the time</strong> (iPhone: <strong>Always Allow</strong>) so low-power lift-area checks can keep timing waits while the app is closed. Native tracking uses balanced accuracy outside lift areas, switches to lift-area accuracy near terminals, and goes slower when the phone is still to save battery.</li>
               <li>Browsers and installed web apps (PWAs) only provide location while the app is open. For all-the-time background timing, use the vrtIQ phone app.</li>
             </ul>
@@ -64,7 +65,7 @@ export default function Privacy() {
           </Section>
 
           <Section title="Saved on your device">
-            <p>Your phone keeps your app settings, selected mountains, pinned lifts, theme, voice choice, notification setting, a cached board snapshot for dead zones, cached voice clips, and queued wait reports until they can sync. You can clear these by clearing the app or browser storage.</p>
+            <p>Your phone keeps your app settings, selected mountains, pinned lifts, theme, voice choice, notification setting, a cached board snapshot for dead zones, cached voice clips, your ride log (including wait corrections and elevation estimates), and queued wait reports until they can sync. You can clear ride log entries in the app, or clear these by clearing the app or browser storage.</p>
           </Section>
 
           <Section title="Contact form">

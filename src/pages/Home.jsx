@@ -21,6 +21,7 @@ import {
 } from '@/lib/notifications';
 import { getQueueSideEntries, pickFasterQueueSide, queueSideHint, QUEUE_SIDE_HINT } from '@/lib/queue';
 import { WaitBadge, LiftStatusPill, LiftMotionBadge } from '@/components/Badges';
+import CurrentRideCard from '@/components/CurrentRideCard';
 import PrivacyModal from '@/components/PrivacyModal';
 
 const DEFAULT_RESORTS = ['alpental', 'snoqualmie-west'];
@@ -358,6 +359,8 @@ export default function Home() {
           </span>
         </div>
       </div>
+
+      <CurrentRideCard className="mt-5 sm:mt-6" />
 
       {/* Best lift now: one large answer for a quick look on the hill. Tap the
           whole card to pick a different mode without losing the current lift. */}

@@ -133,8 +133,14 @@ describe('consumer board, snow-aware predictions, and zero-PII ingest', () => {
     expect(response.status).toBe(200);
     expect(response.body.resorts).toHaveLength(3);
     expect(response.body.lifts).toHaveLength(13);
+    for (const resort of response.body.resorts) {
+      expect(resort.base_elevation_ft).toBeGreaterThanOrEqual(0);
+      expect(resort.summit_elevation_ft).toBeGreaterThanOrEqual(0);
+    }
     for (const lift of response.body.lifts) {
       expect(lift.next_lift_mode).toBe('auto');
+      expect(lift.ride_time_minutes).toBeGreaterThan(0);
+      expect(lift.vertical_feet).toBeGreaterThanOrEqual(0);
       for (const key of ['queue_entry_geofence', 'chair_load_geofence', 'top_unload_geofence']) {
         expect(lift[key]?.type).toBe('Polygon');
         expect(lift[key]?.coordinates?.[0]?.length).toBeGreaterThanOrEqual(4);

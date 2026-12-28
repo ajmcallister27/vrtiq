@@ -68,15 +68,17 @@ export function createPublicRouter(db) {
   });
 
   router.get('/tracking/zones', readAccess, async (req, res) => {
-    const resorts = (await all(db, 'SELECT id, name, region, timezone, pass_tier, perimeter_polygon FROM resorts WHERE is_active = 1 ORDER BY name')).map((row) => ({
+    const resorts = (await all(db, 'SELECT id, name, region, timezone, pass_tier, base_elevation_ft, summit_elevation_ft, perimeter_polygon FROM resorts WHERE is_active = 1 ORDER BY name')).map((row) => ({
       id: row.id,
       name: row.name,
       region: row.region,
       timezone: row.timezone,
       pass_tier: row.pass_tier,
+      base_elevation_ft: Number(row.base_elevation_ft) || 0,
+      summit_elevation_ft: Number(row.summit_elevation_ft) || 0,
       perimeter_polygon: parseJsonColumn(row.perimeter_polygon, null),
     }));
-    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, next_lift_mode, queue_mode, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
+    const lifts = (await all(db, 'SELECT id, resort_id, name, status, lift_type, next_lift_mode, queue_mode, vertical_feet, ride_time_minutes, queue_entry_geofence, chair_load_geofence, top_unload_geofence FROM lifts ORDER BY name')).map((row) => ({
       id: row.id,
       resort_id: row.resort_id,
       name: row.name,
@@ -84,6 +86,8 @@ export function createPublicRouter(db) {
       lift_type: row.lift_type,
       next_lift_mode: row.next_lift_mode || 'auto',
       queue_mode: normalizeQueueMode(row.queue_mode),
+      vertical_feet: Number(row.vertical_feet) || 0,
+      ride_time_minutes: Number(row.ride_time_minutes) || 0,
       queue_entry_geofence: parseJsonColumn(row.queue_entry_geofence, null),
       chair_load_geofence: parseJsonColumn(row.chair_load_geofence, null),
       top_unload_geofence: parseJsonColumn(row.top_unload_geofence, null),

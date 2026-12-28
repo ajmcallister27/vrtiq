@@ -23,6 +23,7 @@ import { LoginPage } from '@/components/AuthGate';
 // Keep At a glance in the first bundle. Split less common routes so the public
 // app does not load admin charts or the full Lift times board up front.
 const LiftBoard = lazy(() => import('@/pages/LiftBoard'));
+const Rides = lazy(() => import('@/pages/Rides'));
 const Privacy = lazy(() => import('@/pages/Privacy'));
 const Contact = lazy(() => import('@/pages/Contact'));
 const Admin = lazy(() => import('@/pages/Admin'));
@@ -160,6 +161,7 @@ function AppFrame() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/lifts" element={<LiftBoard />} />
+            <Route path="/rides" element={<Rides />} />
             <Route path="/glance" element={<Navigate to="/" replace />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/privacy" element={<Privacy />} />

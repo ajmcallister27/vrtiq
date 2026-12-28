@@ -15,6 +15,13 @@ export const MAX_WAIT_SECONDS = 7200;
 export const UPHILL_ALTITUDE_GAIN_METERS = 5;
 export const UPHILL_SPEED_MPS = 1.5;
 export const QUEUE_SIDE_MIN_LATERAL_METERS = 1.5;
+export const QUEUE_ENTRY_PROXIMITY_METERS = 34;
+export const CORRIDOR_HALF_WIDTH_METERS = 40;
+export const CORRIDOR_MIN_ALONG_METERS = 25;
+export const CORRIDOR_MIN_STEP_METERS = 10;
+export const CORRIDOR_MIN_SPEED_MPS = 1.2;
+export const CORRIDOR_TOP_MARGIN_METERS = 80;
+export const DIRECT_LOAD_MIN_SPEED_MPS = 2.0;
 
 // Resort detection hysteresis. A session ends, or moves to another resort,
 // only after reliable fixes stay outside the current mountain (or clearly
@@ -262,6 +269,7 @@ export class GeofenceEngine {
     // Cache lift-zone centers and perimeter bounds for resort selection.
     this.resortLiftCentroids = new Map();
     this.resortBounds = new Map();
+    this.liftCorridorCache = new Map();
     for (const resort of this.resorts) {
       this.resortBounds.set(resort.id, geometryBounds(resort.perimeter_polygon));
       const centroids = [];
@@ -292,6 +300,10 @@ export class GeofenceEngine {
     this.pendingLeaveSinceMs = null;
     this.pendingSwitch = null;
     this.needsAccurateLocation = false;
+    this.manual = false;
+    this.rideStartAltitude = null;
+    this.ridePeakAltitude = null;
+    this.corridorSamples = new Map();
   }
 
   clearRideTimer() {
@@ -302,6 +314,16 @@ export class GeofenceEngine {
     this.queueSide = null;
     this.loadAtMs = null;
     this.loadUtc = null;
+    this.manual = false;
+    this.rideStartAltitude = null;
+    this.ridePeakAltitude = null;
+    this.corridorSamples = new Map();
+  }
+
+  currentRideGainMeters() {
+    if (this.state !== STATES.RIDING_LIFT) return null;
+    if (this.rideStartAltitude === null || this.ridePeakAltitude === null) return null;
+    return Math.max(0, this.ridePeakAltitude - this.rideStartAltitude);
   }
 
   getSnapshot() {
@@ -314,7 +336,179 @@ export class GeofenceEngine {
       queue_side: this.queueSide,
       last_wait_seconds: this.lastWaitSeconds,
       needs_accurate_location: this.needsAccurateLocation,
+      manual: this.manual,
+      ride_gain_m: this.currentRideGainMeters(),
     };
+  }
+
+  /** Straight line from the chair-load terminal to the top terminal. */
+  getLiftCorridor(lift) {
+    if (!lift) return null;
+    if (this.liftCorridorCache.has(lift.id)) return this.liftCorridorCache.get(lift.id);
+    const base = geometryCentroid(lift.chair_load_geofence) || geometryCentroid(lift.queue_entry_geofence);
+    const top = geometryCentroid(lift.top_unload_geofence);
+    let corridor = null;
+    if (base && top) {
+      const uphill = toLocalMeters(base, top);
+      const length = Math.hypot(uphill.x, uphill.y);
+      if (length >= 1) corridor = { base, top, length, ux: uphill.x / length, uy: uphill.y / length };
+    }
+    this.liftCorridorCache.set(lift.id, corridor);
+    return corridor;
+  }
+
+  corridorProgress(lift, sample) {
+    const corridor = this.getLiftCorridor(lift);
+    if (!corridor) return null;
+    const local = toLocalMeters(corridor.base, { lng: sample.lng, lat: sample.lat });
+    const along = local.x * corridor.ux + local.y * corridor.uy;
+    const lateral = Math.abs(local.x * corridor.uy - local.y * corridor.ux);
+    return { along, lateral, progress: along / corridor.length, length: corridor.length };
+  }
+
+  /**
+   * Track movement along each open lift line. Returns lifts where the rider
+   * moved uphill along the line between two samples, even if a small terminal
+   * geofence was missed.
+   */
+  updateCorridorTracker(resortLifts, sample) {
+    const moving = [];
+    const nowMs = sample.timestampMs;
+    for (const lift of resortLifts) {
+      if (lift.status !== 'open') continue;
+      const corridor = this.getLiftCorridor(lift);
+      if (!corridor) continue;
+      const p = this.corridorProgress(lift, sample);
+      if (!p || p.lateral > CORRIDOR_HALF_WIDTH_METERS || p.along < 0 || p.along > corridor.length) continue;
+      const previous = this.corridorSamples.get(lift.id);
+      if (previous && nowMs > previous.timestampMs && nowMs - previous.timestampMs <= 90_000) {
+        const dt = (nowMs - previous.timestampMs) / 1000;
+        const deltaAlong = p.along - previous.along;
+        const speed = deltaAlong / dt;
+        const altGain = sample.altitude !== null && previous.altitude !== null
+          ? sample.altitude - previous.altitude
+          : -Infinity;
+        if (deltaAlong >= CORRIDOR_MIN_STEP_METERS && (speed >= CORRIDOR_MIN_SPEED_MPS || altGain >= UPHILL_ALTITUDE_GAIN_METERS)) {
+          moving.push({ lift, ...p, speed, deltaAlong, startAltitude: previous.altitude });
+        }
+      }
+      this.corridorSamples.set(lift.id, { along: p.along, timestampMs: nowMs, altitude: sample.altitude });
+    }
+    for (const [liftId, entry] of this.corridorSamples) {
+      if (nowMs - entry.timestampMs > 180_000) this.corridorSamples.delete(liftId);
+    }
+    return moving;
+  }
+
+  /** User correction: put the current session in line or on a chosen lift. */
+  startManualState(liftId, { phase = 'riding', atMs = Date.now(), altitude = null, waitSeconds = null } = {}) {
+    const lift = this.liftById.get(liftId);
+    if (!lift) throw new Error('Unknown lift.');
+    const events = [];
+    const previousState = this.state;
+    const at = iso(atMs);
+    const transition = (to, extra = {}) => {
+      if (this.state === to) return;
+      events.push({ type: 'state_transition', from: this.state, to, at, ...extra });
+      this.state = to;
+    };
+    const wasQueueSame = this.state === STATES.IN_QUEUE && this.currentLiftId === lift.id;
+    const keptQueueAt = wasQueueSame ? this.queueEntryAtMs : null;
+    const keptQueueUtc = wasQueueSame ? this.queueEntryUtc : null;
+    const alt = altitude === null || altitude === undefined || !Number.isFinite(Number(altitude)) ? null : Number(altitude);
+    this.currentResortId = lift.resort_id;
+    this.pendingLeaveSinceMs = null;
+    this.pendingSwitch = null;
+    this.queueSide = null;
+    this.manual = true;
+    if (phase === 'queue') {
+      transition(STATES.IN_QUEUE, { lift_id: lift.id, manual: true, resort_id: lift.resort_id });
+      this.currentLiftId = lift.id;
+      this.queueEntryAtMs = atMs;
+      this.queueEntryUtc = at;
+      this.queueEntryAltitude = alt;
+      this.loadAtMs = null;
+      this.loadUtc = null;
+      this.lastWaitSeconds = null;
+      this.rideStartAltitude = null;
+      this.ridePeakAltitude = null;
+      events.push({
+        type: 'queue_entered', lift_id: lift.id, lift_name: lift.name, resort_id: lift.resort_id,
+        queue_side: null, queue_entry_utc: at, manual: true, at,
+      });
+    } else {
+      let waits = null;
+      if (waitSeconds !== null && waitSeconds !== undefined && Number.isFinite(Number(waitSeconds))) {
+        waits = Math.max(0, Math.round(Number(waitSeconds)));
+      } else if (keptQueueAt !== null) {
+        waits = Math.max(0, Math.round((atMs - keptQueueAt) / 1000));
+      }
+      transition(STATES.RIDING_LIFT, { lift_id: lift.id, manual: true, resort_id: lift.resort_id });
+      this.currentLiftId = lift.id;
+      this.queueEntryAtMs = keptQueueAt;
+      this.queueEntryUtc = keptQueueUtc;
+      this.queueEntryAltitude = null;
+      this.loadAtMs = atMs;
+      this.loadUtc = at;
+      this.lastWaitSeconds = waits;
+      this.rideStartAltitude = alt;
+      this.ridePeakAltitude = alt;
+      this.corridorSamples = new Map();
+      events.push({
+        type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: lift.resort_id,
+        resort_name: this.resortById.get(lift.resort_id)?.name || null,
+        queue_entry_utc: keptQueueUtc, load_utc: at, wait_seconds: waits, queue_side: null,
+        load_altitude: alt, elevation_gain_m: 0, manual: true, detected: 'manual', at,
+      });
+    }
+    return { state: this.state, previousState, events, sample: null, snapshot: this.getSnapshot() };
+  }
+
+  /** End the current ride without waiting for the top geofence. */
+  finishCurrentRide({ atMs = Date.now() } = {}) {
+    const previousState = this.state;
+    if (this.state !== STATES.RIDING_LIFT || !this.currentLiftId) {
+      return { state: this.state, previousState, events: [], sample: null, snapshot: this.getSnapshot() };
+    }
+    const lift = this.liftById.get(this.currentLiftId);
+    const at = iso(atMs);
+    const events = [];
+    const rideSeconds = this.loadAtMs !== null ? Math.max(0, Math.round((atMs - this.loadAtMs) / 1000)) : null;
+    if (lift) {
+      events.push({
+        type: 'top_unloaded', lift_id: lift.id, lift_name: lift.name, resort_id: lift.resort_id,
+        resort_name: this.resortById.get(lift.resort_id)?.name || null,
+        queue_entry_utc: this.queueEntryUtc, load_utc: this.loadUtc,
+        wait_seconds: this.lastWaitSeconds, ride_seconds: rideSeconds,
+        load_altitude: this.rideStartAltitude, top_altitude: this.ridePeakAltitude,
+        elevation_gain_m: this.currentRideGainMeters(), at, reason: 'user_finished',
+      });
+      events.push({ type: 'state_transition', from: previousState, to: STATES.IN_RESORT, at, lift_id: lift.id });
+    }
+    this.state = STATES.IN_RESORT;
+    events.push({ type: 'ride_ended', lift_id: lift?.id || null, at, reason: 'user_finished' });
+    this.clearRideTimer();
+    return { state: this.state, previousState, events, sample: null, snapshot: this.getSnapshot() };
+  }
+
+  /** Clear a wrong queue/ride timer without logging a ride. */
+  clearCurrentState({ atMs = Date.now() } = {}) {
+    const previousState = this.state;
+    const at = iso(atMs);
+    const events = [];
+    const lift = this.currentLiftId ? this.liftById.get(this.currentLiftId) : null;
+    const hadRide = this.state === STATES.RIDING_LIFT && Boolean(lift);
+    const nextState = this.currentResortId ? STATES.IN_RESORT : STATES.OUTSIDE_RESORT;
+    if (previousState !== nextState) {
+      events.push({ type: 'state_transition', from: previousState, to: nextState, at, lift_id: lift?.id });
+    }
+    if (hadRide) {
+      events.push({ type: 'ride_cancelled', lift_id: lift.id, lift_name: lift.name, at });
+    }
+    this.state = nextState;
+    events.push({ type: 'current_cleared', at });
+    this.clearRideTimer();
+    return { state: this.state, previousState, events, sample: null, snapshot: this.getSnapshot() };
   }
 
   /** Distance from a point to the nearest lift zone in a resort (metres). */
@@ -366,9 +560,15 @@ export class GeofenceEngine {
     let bestDistance = Infinity;
     const point = { lat: sample.lat, lng: sample.lng };
     for (const lift of resortLifts) {
-      if (lift.status !== 'open' || !pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence)) continue;
+      if (lift.status !== 'open') continue;
+      const insideQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
       const center = geometryCentroid(lift.queue_entry_geofence);
-      const distance = center ? distanceMeters(point, center) : 0;
+      const distance = center ? distanceMeters(point, center) : Infinity;
+      // A busy line can stretch past the small queue polygon. Accept points
+      // just outside it, but never while standing in the chair-load zone.
+      const nearQueue = !insideQueue && distance <= QUEUE_ENTRY_PROXIMITY_METERS
+        && !pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
+      if (!insideQueue && !nearQueue) continue;
       if (!best || distance < bestDistance) {
         best = lift;
         bestDistance = distance;
@@ -401,13 +601,45 @@ export class GeofenceEngine {
       };
     };
 
-    // RIDING_LIFT only watches for the current lift's top terminal.
+    // RIDING_LIFT watches for the current lift's top terminal or the upper end
+    // of its lift line, and keeps the peak phone altitude for the ride log.
     if (this.state === STATES.RIDING_LIFT && this.currentLiftId) {
       const lift = this.liftById.get(this.currentLiftId);
-      const atTop = lift && pointInPolygon(sample.lng, sample.lat, lift.top_unload_geofence);
-      if (!atTop) return finish();
+      if (sample.altitude !== null) {
+        if (this.rideStartAltitude === null) this.rideStartAltitude = sample.altitude;
+        this.ridePeakAltitude = Math.max(this.ridePeakAltitude ?? sample.altitude, sample.altitude);
+      }
+      let atTop = lift && pointInPolygon(sample.lng, sample.lat, lift.top_unload_geofence);
+      if (!atTop && lift) {
+        const corridor = this.getLiftCorridor(lift);
+        if (corridor && corridor.length > CORRIDOR_TOP_MARGIN_METERS * 2) {
+          const p = this.corridorProgress(lift, sample);
+          if (p && p.lateral <= CORRIDOR_HALF_WIDTH_METERS && p.along >= corridor.length - CORRIDOR_TOP_MARGIN_METERS) atTop = true;
+        }
+      }
+      if (!atTop) {
+        // Safety net: if the phone misses the top terminal completely, do not
+        // leave the rider stuck on the same chair for the rest of the day.
+        const rideMinutes = Number(lift?.ride_time_minutes) || 5;
+        const maxRideMs = Math.max(5 * 60_000, rideMinutes * 2.5 * 60_000);
+        if (lift && this.loadAtMs !== null && sample.timestampMs - this.loadAtMs > maxRideMs) {
+          events.push({
+            type: 'ride_ended', lift_id: lift.id, lift_name: lift.name, resort_id: lift.resort_id,
+            ride_seconds: null, elevation_gain_m: this.currentRideGainMeters(), reason: 'timeout', at: timestampIso,
+          });
+          transition(STATES.IN_RESORT, { lift_id: lift.id });
+          this.clearRideTimer();
+        }
+        return finish();
+      }
 
       const waitSeconds = this.lastWaitSeconds;
+      const rideSeconds = this.loadAtMs !== null ? Math.max(0, Math.round((sample.timestampMs - this.loadAtMs) / 1000)) : null;
+      const topAltitude = sample.altitude !== null ? sample.altitude : this.ridePeakAltitude;
+      if (topAltitude !== null && this.rideStartAltitude !== null) {
+        this.ridePeakAltitude = Math.max(this.ridePeakAltitude ?? topAltitude, topAltitude);
+      }
+      const elevationGainMeters = this.currentRideGainMeters();
       transition(STATES.UNLOADING_TOP, { lift_id: lift.id });
       events.push({
         type: 'top_unloaded',
@@ -418,6 +650,11 @@ export class GeofenceEngine {
         queue_entry_utc: this.queueEntryUtc,
         load_utc: this.loadUtc,
         wait_seconds: waitSeconds,
+        ride_seconds: rideSeconds,
+        load_altitude: this.rideStartAltitude,
+        top_altitude: topAltitude,
+        elevation_gain_m: elevationGainMeters,
+        manual: this.manual,
         at: timestampIso,
       });
 
@@ -542,6 +779,8 @@ export class GeofenceEngine {
 
     const resort = this.resortById.get(this.currentResortId);
     const resortLifts = this.lifts.filter((lift) => lift.resort_id === resort.id);
+    const corridorMoves = this.updateCorridorTracker(resortLifts, sample);
+    const corridorMoveFor = (liftId) => corridorMoves.find((item) => item.lift.id === liftId) || null;
 
     // Active queue timer: load, stay, or false-positive exit.
     if (this.state === STATES.IN_QUEUE && this.currentLiftId) {
@@ -552,6 +791,8 @@ export class GeofenceEngine {
       } else {
         const inLoad = pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence);
         const inQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
+        const corridorMove = corridorMoveFor(lift.id);
+        const loadByCorridor = !inLoad && Boolean(corridorMove && corridorMove.along >= CORRIDOR_MIN_ALONG_METERS);
         // If the entry sample sat on the centerline, use the first clear
         // left/right sample while the rider is still in the queue. Once set,
         // keep the side so a winding corral does not flip it mid-line.
@@ -560,7 +801,7 @@ export class GeofenceEngine {
           if (detectedSide) this.queueSide = detectedSide;
         }
 
-        if (inLoad) {
+        if (inLoad || loadByCorridor) {
           const altitudeDelta = sample.altitude !== null && this.queueEntryAltitude !== null
             ? sample.altitude - this.queueEntryAltitude
             : null;
@@ -570,11 +811,34 @@ export class GeofenceEngine {
           const altitudeGain = Math.max(altitudeDelta ?? -Infinity, lastAltitudeDelta ?? -Infinity);
           const topPoint = geometryCentroid(lift.top_unload_geofence);
           const vectorSpeed = uphillVectorSpeed(this.lastSample, sample, topPoint);
-          const confirmed = altitudeGain >= UPHILL_ALTITUDE_GAIN_METERS || vectorSpeed > UPHILL_SPEED_MPS;
+          const confirmed = loadByCorridor || altitudeGain >= UPHILL_ALTITUDE_GAIN_METERS || vectorSpeed > UPHILL_SPEED_MPS;
 
           if (confirmed) {
-            const waitSeconds = Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000);
-            if (waitSeconds < MIN_WAIT_SECONDS) {
+            const waitSeconds = this.queueEntryAtMs !== null ? Math.round((sample.timestampMs - this.queueEntryAtMs) / 1000) : null;
+            const waitOutlier = waitSeconds !== null && (waitSeconds < MIN_WAIT_SECONDS || waitSeconds > MAX_WAIT_SECONDS);
+            if (waitOutlier && this.manual) {
+              // A rider-placed queue timer keeps the ride even when the load
+              // came too fast or too late for an automatic wait observation.
+              this.loadAtMs = sample.timestampMs;
+              this.loadUtc = timestampIso;
+              this.lastWaitSeconds = null;
+              this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
+              this.ridePeakAltitude = this.rideStartAltitude;
+              this.pendingLeaveSinceMs = null;
+              this.pendingSwitch = null;
+              transition(STATES.RIDING_LIFT, { lift_id: lift.id });
+              events.push({
+                type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: resort.id,
+                resort_name: resort.name, queue_entry_utc: this.queueEntryUtc, load_utc: this.loadUtc,
+                wait_seconds: null, queue_side: this.queueSide, load_altitude: this.rideStartAltitude,
+                elevation_gain_m: 0, manual: true, detected: inLoad ? 'load' : 'corridor', at: timestampIso,
+              });
+              this.queueSide = null;
+              return finish();
+            }
+            if (waitSeconds !== null && waitSeconds < MIN_WAIT_SECONDS) {
+              // Too short for a public wait report, but still a real walk-on
+              // ride. Log it with zero wait instead of dropping the ride.
               events.push({
                 type: 'outlier_rejected',
                 reason: 'below_15s',
@@ -583,11 +847,24 @@ export class GeofenceEngine {
                 wait_seconds: waitSeconds,
                 at: timestampIso,
               });
-              this.clearRideTimer();
-              transition(STATES.IN_RESORT, { resort_id: resort.id });
+              this.loadAtMs = sample.timestampMs;
+              this.loadUtc = timestampIso;
+              this.lastWaitSeconds = 0;
+              this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
+              this.ridePeakAltitude = this.rideStartAltitude;
+              this.pendingLeaveSinceMs = null;
+              this.pendingSwitch = null;
+              transition(STATES.RIDING_LIFT, { lift_id: lift.id });
+              events.push({
+                type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: resort.id,
+                resort_name: resort.name, queue_entry_utc: this.queueEntryUtc, load_utc: this.loadUtc,
+                wait_seconds: 0, queue_side: this.queueSide, load_altitude: this.rideStartAltitude,
+                elevation_gain_m: 0, manual: this.manual, detected: 'load', at: timestampIso,
+              });
+              this.queueSide = null;
               return finish();
             }
-            if (waitSeconds > MAX_WAIT_SECONDS) {
+            if (waitSeconds !== null && waitSeconds > MAX_WAIT_SECONDS) {
               events.push({
                 type: 'outlier_rejected',
                 reason: 'above_7200s',
@@ -604,6 +881,8 @@ export class GeofenceEngine {
             this.loadAtMs = sample.timestampMs;
             this.loadUtc = timestampIso;
             this.lastWaitSeconds = waitSeconds;
+            this.rideStartAltitude = sample.altitude ?? this.queueEntryAltitude ?? null;
+            this.ridePeakAltitude = this.rideStartAltitude;
             const observedSide = this.queueSide;
             this.pendingLeaveSinceMs = null;
             this.pendingSwitch = null;
@@ -617,6 +896,9 @@ export class GeofenceEngine {
               wait_seconds: waitSeconds,
               queue_entry_utc: this.queueEntryUtc,
               load_utc: this.loadUtc,
+              load_altitude: this.rideStartAltitude,
+              elevation_gain_m: 0,
+              manual: this.manual,
               at: timestampIso,
             });
             this.queueSide = null;
@@ -627,6 +909,9 @@ export class GeofenceEngine {
         }
 
         if (inQueue) return finish();
+        // A rider-placed queue timer stays until loading or until the rider
+        // says they are not at this lift. It does not drop on GPS drift.
+        if (this.manual) return finish();
 
         // Left the queue corral without entering the chair-load zone: discard timer.
         this.queueSide = null;
@@ -646,6 +931,68 @@ export class GeofenceEngine {
       }
     }
 
+    // Detect a ride even when the small load geofence was missed: either the
+    // rider is moving uphill along a lift line, or the rider is in the chair
+    // load zone with a clear uphill step.
+    if (this.state !== STATES.IN_QUEUE && this.state !== STATES.RIDING_LIFT) {
+      const corridorRide = corridorMoves
+        .filter((item) => item.along >= CORRIDOR_MIN_ALONG_METERS && item.along <= item.length - 10)
+        .sort((a, b) => b.speed - a.speed)[0];
+      if (corridorRide) {
+        const lift = corridorRide.lift;
+        const rideStartMs = sample.timestampMs - Math.round((corridorRide.along / Math.max(corridorRide.speed || 0, 1)) * 1000);
+        this.currentLiftId = lift.id;
+        this.loadAtMs = rideStartMs;
+        this.loadUtc = iso(rideStartMs);
+        this.lastWaitSeconds = null;
+        this.rideStartAltitude = corridorRide.startAltitude ?? sample.altitude ?? null;
+        this.ridePeakAltitude = sample.altitude ?? this.rideStartAltitude;
+        this.pendingLeaveSinceMs = null;
+        this.pendingSwitch = null;
+        this.manual = false;
+        transition(STATES.RIDING_LIFT, { lift_id: lift.id });
+        events.push({
+          type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: resort.id,
+          resort_name: resort.name, queue_entry_utc: null, load_utc: this.loadUtc,
+          wait_seconds: null, queue_side: null, load_altitude: this.rideStartAltitude,
+          elevation_gain_m: this.currentRideGainMeters(), manual: false, detected: 'corridor', at: timestampIso,
+        });
+        return finish();
+      }
+
+      for (const lift of resortLifts) {
+        if (lift.status !== 'open') continue;
+        if (!pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence)) continue;
+        const lastAltitudeDelta = sample.altitude !== null && this.lastSample?.altitude !== null && this.lastSample?.altitude !== undefined
+          ? sample.altitude - this.lastSample.altitude
+          : null;
+        const topPoint = geometryCentroid(lift.top_unload_geofence);
+        const vectorSpeed = uphillVectorSpeed(this.lastSample, sample, topPoint);
+        const dt = this.lastSample ? (sample.timestampMs - this.lastSample.timestampMs) / 1000 : Infinity;
+        const moved = this.lastSample ? distanceMeters(this.lastSample, sample) : Infinity;
+        const confirmed = (lastAltitudeDelta ?? -Infinity) >= UPHILL_ALTITUDE_GAIN_METERS
+          || (vectorSpeed >= DIRECT_LOAD_MIN_SPEED_MPS && dt > 0 && dt <= 60 && moved <= 100);
+        if (!confirmed) continue;
+        this.currentLiftId = lift.id;
+        this.loadAtMs = sample.timestampMs;
+        this.loadUtc = timestampIso;
+        this.lastWaitSeconds = null;
+        this.rideStartAltitude = sample.altitude;
+        this.ridePeakAltitude = sample.altitude;
+        this.pendingLeaveSinceMs = null;
+        this.pendingSwitch = null;
+        this.manual = false;
+        transition(STATES.RIDING_LIFT, { lift_id: lift.id });
+        events.push({
+          type: 'ride_started', lift_id: lift.id, lift_name: lift.name, resort_id: resort.id,
+          resort_name: resort.name, queue_entry_utc: null, load_utc: this.loadUtc,
+          wait_seconds: null, queue_side: null, load_altitude: sample.altitude,
+          elevation_gain_m: 0, manual: false, detected: 'load', at: timestampIso,
+        });
+        return finish();
+      }
+    }
+
     // Entering an open lift's queue corral starts a timer. Closed and held
     // lifts are ignored so their empty corrals never start queue timers.
     if (this.state !== STATES.IN_QUEUE) {
@@ -658,6 +1005,7 @@ export class GeofenceEngine {
         this.queueSide = queueLift.queue_mode === 'dual' ? liftQueueSide(sample, queueLift) : null;
         this.loadAtMs = null;
         this.loadUtc = null;
+        this.manual = false;
         transition(STATES.IN_QUEUE, { lift_id: queueLift.id });
         events.push({
           type: 'queue_entered',
@@ -681,6 +1029,9 @@ export function eventSummary(events = []) {
       case 'state_transition': return `${event.from} → ${event.to}`;
       case 'session_started': return `Session started at ${event.resort_name}`;
       case 'queue_entered': return `Queue timer started at ${event.lift_name}`;
+      case 'ride_started': return `Ride started at ${event.lift_name}`;
+      case 'ride_cancelled': return `Ride cleared at ${event.lift_name}`;
+      case 'ride_ended': return `Ride ended at ${event.lift_name || 'lift'}`;
       case 'queue_exited_false_positive': return `False positive discarded (${event.elapsed_seconds}s at ${event.lift_name})`;
       case 'outlier_rejected': return `Outlier rejected: ${event.wait_seconds}s (${event.reason})`;
       case 'wait_observation': return `Wait observed: ${event.wait_seconds}s (${Math.round(event.wait_seconds / 6) / 10} min) at ${event.lift_name}`;

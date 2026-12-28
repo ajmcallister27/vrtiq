@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Activity, Mountain, Moon, Sun } from 'lucide-react';
+import { Activity, History, Mountain, Moon, Sun } from 'lucide-react';
 import Brand from './Brand';
 import InstallPrompt from './InstallPrompt';
 import { useTheme } from '@/lib/ThemeContext';
@@ -10,6 +10,7 @@ import { useTheme } from '@/lib/ThemeContext';
 const NAV = [
   { to: '/', label: 'At a glance', icon: Activity, end: true },
   { to: '/lifts', label: 'Lift times', icon: Mountain },
+  { to: '/rides', label: 'My rides', icon: History },
 ];
 
 function navClass({ isActive }, mobile = false) {
@@ -51,7 +52,7 @@ export default function TopBar() {
           </button>
         </div>
       </div>
-      <nav className="flex items-center gap-1 px-4 pb-2 sm:hidden" aria-label="Mobile navigation">
+      <nav className="flex flex-wrap items-center gap-1 px-4 pb-2 sm:hidden" aria-label="Mobile navigation">
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={(state) => navClass(state, true)}>
             <Icon className="h-4 w-4" />

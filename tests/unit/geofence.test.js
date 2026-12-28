@@ -316,14 +316,15 @@ describe('3-zone geofence state machine', () => {
     expect(waitEvent.wait_seconds).toBe(30);
   });
 
-  it('rejects waits under 15 seconds as outliers and returns to IN_RESORT', () => {
+  it('logs a wait under 15 seconds as a walk-on ride without sending a wait report', () => {
     const { engine } = makeWorld();
     engine.process(sample(ENTRY, 0));
     engine.process(sample(QUEUE, 10));
     const result = engine.process(sample(LOAD, 20, BASE_ALT + 10));
-    expect(result.snapshot.state).toBe(STATES.IN_RESORT);
+    expect(result.snapshot.state).toBe(STATES.RIDING_LIFT);
     expect(result.events.find((e) => e.type === 'outlier_rejected')).toMatchObject({ reason: 'below_15s', wait_seconds: 10 });
     expect(result.events.some((e) => e.type === 'wait_observation')).toBe(false);
+    expect(result.events.find((e) => e.type === 'ride_started')).toMatchObject({ lift_id: 'test-express', wait_seconds: 0 });
   });
 
   it('rejects waits over 7200 seconds as outliers and returns to IN_RESORT', () => {
