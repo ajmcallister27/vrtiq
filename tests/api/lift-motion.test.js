@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { all, get } from '../../backend/server/lib/db.js';
+import { all, get, run } from '../../backend/server/lib/db.js';
 import { updateLiftOperatingState } from '../../backend/server/lib/liftStatus.js';
 import { SEED_ACCOUNTS } from '../../backend/server/seed.js';
 import { auth, createFixture, loginAs, getAppToken, appAccess } from './helpers.js';
@@ -164,6 +164,74 @@ describe('phone motion decides lift status', () => {
     expect(lift.status_reason).toBe('declared');
     expect(lift.auto_status_at).toBeNull();
     expect(lift.motion_state).toBe('unknown');
+  });
+
+  it('opens a lift marked closed by the resort after two recent rides', async () => {
+    const closed = await request(app)
+      .post('/api/v1/admin/lifts/dodge-ridge/status')
+      .set(auth(superToken))
+      .send({ status: 'closed', active_runs_count: 0 });
+    expect(closed.status).toBe(200);
+    expect(closed.body.lift).toMatchObject({ status: 'closed', declared_status: 'closed', auto_status: false });
+
+    const rider = {
+      visitor_key: 'auto-open-rider-0001', resort_id: 'snoqualmie-west', lift_id: 'dodge-ridge', mode: 'location',
+    };
+    // First ride: one rider on the chair is not enough.
+    const firstRide = await presence({ ...rider, state: 'riding', loaded_at: new Date(Date.now() - 60_000).toISOString() });
+    expect(firstRide.status).toBe(200);
+    expect(firstRide.body.lift_status).toMatchObject({
+      status: 'closed', declared_status: 'closed', auto_status: false, status_reason: 'declared',
+    });
+    // Finish the first ride: one completed ride is still not enough.
+    const firstDone = await presence({ ...rider, lift_id: null, state: 'skiing' });
+    expect(firstDone.status).toBe(200);
+    expect(firstDone.body.recorded_ride_seconds).toBeGreaterThanOrEqual(20);
+    expect(await getBoardLift('snoqualmie-west', 'dodge-ridge')).toMatchObject({
+      status: 'closed', declared_status: 'closed', status_reason: 'declared',
+    });
+
+    // Second ride starts: now two rides are recent, so the closed lift shows open.
+    const secondRide = await presence({ ...rider, state: 'riding', loaded_at: new Date().toISOString() });
+    expect(secondRide.status).toBe(200);
+    expect(secondRide.body.lift_status).toMatchObject({
+      status: 'open', declared_status: 'closed', auto_status: true, status_reason: 'riders_riding', status_source: 'riders',
+    });
+    const boardLift = await getBoardLift('snoqualmie-west', 'dodge-ridge');
+    expect(boardLift).toMatchObject({
+      status: 'open', declared_status: 'closed', auto_status: true, status_reason: 'riders_riding', status_source: 'riders',
+    });
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'snoqualmie-west' });
+    expect(board.body.resorts[0].summary.open_lifts_count).toBeGreaterThanOrEqual(1);
+
+    // After the ride window passes with no more rides, the resort status returns.
+    const later = await updateLiftOperatingState(db, 'dodge-ridge', {
+      now: new Date(Date.now() + 32 * 60_000),
+    });
+    expect(later.lift).toMatchObject({ status: 'closed', declared_status: 'closed', status_reason: 'declared' });
+    expect(later.operating).toMatchObject({ status: 'closed', status_source: 'declared', auto_status: false });
+  });
+
+  it('uses two recent queue load reports to open a closed lift', async () => {
+    const closed = await request(app)
+      .post('/api/v1/admin/lifts/julies/status')
+      .set(auth(superToken))
+      .send({ status: 'closed', active_runs_count: 0 });
+    expect(closed.status).toBe(200);
+    const declaredMs = new Date((await getLift('julies')).declared_at).getTime();
+    const base = declaredMs + 1000;
+    const insertLoad = (offset) => run(
+      db,
+      'INSERT INTO anonymized_queue_observations (observation_id, lift_id, observed_at_utc, wait_seconds, source) VALUES (?, ?, ?, ?, ?)',
+      `julies-load-${offset}`, 'julies', new Date(base + offset).toISOString(), 180, 'passive_geofence'
+    );
+    // One report alone is not enough; two independent load reports open it.
+    await insertLoad(0);
+    const one = await updateLiftOperatingState(db, 'julies', { now: new Date(base + 500) });
+    expect(one.lift).toMatchObject({ status: 'closed', declared_status: 'closed', status_reason: 'declared' });
+    await insertLoad(1000);
+    const two = await updateLiftOperatingState(db, 'julies', { now: new Date(base + 1500) });
+    expect(two.lift).toMatchObject({ status: 'open', declared_status: 'closed', status_reason: 'riders_riding' });
   });
 
   it('validates motion fields and stores no raw sensor values', async () => {

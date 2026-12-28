@@ -48,7 +48,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
           </div>
           {lift.auto_status && (
             <div data-testid={`auto-status-${lift.id}`} className="mt-1 text-[11px] font-semibold text-modtext">
-              Status set from rider phones
+              Status set from rider reports
             </div>
           )}
           {!compact && (

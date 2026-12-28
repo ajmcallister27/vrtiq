@@ -141,12 +141,21 @@ export async function recordPresence(db, payload = {}, { secret = '', now = new 
   const visitorHash = hashVisitorKey(visitorKey, { secret, activityDate });
   const timestamp = nowIso(nowDate);
   const existing = await get(db, 'SELECT first_seen_at, lift_id, resort_id, state, loaded_at FROM app_presence WHERE visitor_hash = ?', visitorHash);
-  // A ride ends when a rider who was on a chair reports skiing after unload.
+  // A ride ends when a rider who was on a chair leaves that chair: reports
+  // skiing after unload, moves to another lift, or starts a new loaded_at.
   // Store only the duration, lift, and timestamps; no visitor key or hash.
   let recordedRide = null;
-  if (existing?.state === 'riding' && existing.lift_id && existing.resort_id && existing.loaded_at && state === 'skiing') {
-    const loadedMs = new Date(existing.loaded_at).getTime();
-    const rideSeconds = Math.round((nowDate.getTime() - loadedMs) / 1000);
+  const newLoadedMs = loadedAt ? new Date(loadedAt).getTime() : null;
+  const existingLoadedMs = existing?.loaded_at ? new Date(existing.loaded_at).getTime() : null;
+  const switchedRide = state === 'riding' && existing?.lift_id && storedLiftId !== existing.lift_id;
+  const restartedRide = state === 'riding' && existing?.lift_id === storedLiftId
+    && Number.isFinite(newLoadedMs) && Number.isFinite(existingLoadedMs)
+    && Math.abs(newLoadedMs - existingLoadedMs) > 30_000;
+  if (existing?.state === 'riding' && existing.lift_id && existing.resort_id && existing.loaded_at
+    && (state !== 'riding' || switchedRide || restartedRide)) {
+    const loadedMs = existingLoadedMs;
+    const endedMs = (switchedRide || restartedRide) && Number.isFinite(newLoadedMs) ? newLoadedMs : nowDate.getTime();
+    const rideSeconds = Math.round((endedMs - loadedMs) / 1000);
     if (Number.isFinite(loadedMs) && rideSeconds >= MIN_RIDE_SECONDS && rideSeconds <= MAX_RIDE_SECONDS) {
       recordedRide = {
         liftId: existing.lift_id,

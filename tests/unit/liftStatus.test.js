@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AUTO_STATUS_TTL_MINUTES, CLOSED_AFTER_STOPPED_SECONDS, HOLD_AFTER_STOPPED_SECONDS, MOTION_FRESH_SECONDS,
-  aggregateMotionReports, deriveLiftOperatingState, serializeLiftOperating,
+  aggregateMotionReports, deriveLiftOperatingState, serializeLiftOperating, summarizeRideEvidence,
 } from '../../backend/server/lib/liftStatus.js';
 
 const NOW = new Date('2026-12-16T18:00:00.000Z');
@@ -91,5 +91,51 @@ describe('lift status from phone motion', () => {
       now: new Date(NOW.getTime() + 60_000),
     });
     expect(changed).toMatchObject({ status: 'closed', status_reason: 'declared', auto_status_at: null });
+  });
+});
+
+describe('lift status from recent rides', () => {
+  it('counts completed rides, active riders, and queue-load observations without double counting one ride', () => {
+    expect(summarizeRideEvidence({
+      completedRides: 1, activeRiders: 1, loadObservations: 2,
+      lastCompletedAt: iso(-60), lastActiveLoadedAt: iso(-10), lastLoadAt: iso(-15),
+    })).toMatchObject({
+      rides: 2, completed_rides: 1, active_riders: 1, load_observations: 2, confirmed: true, last_ride_at: iso(-10),
+    });
+    // One ride can produce one load observation and one completed ride, but it is still one ride.
+    expect(summarizeRideEvidence({ completedRides: 1, loadObservations: 1 })).toMatchObject({ rides: 1, confirmed: false });
+    expect(summarizeRideEvidence({ completedRides: 1, activeRiders: 0 })).toMatchObject({ rides: 1, confirmed: false });
+    expect(summarizeRideEvidence({ completedRides: 2 })).toMatchObject({ rides: 2, confirmed: true });
+    expect(summarizeRideEvidence({ activeRiders: 2 })).toMatchObject({ rides: 2, confirmed: true });
+  });
+
+  it('opens an operator-closed lift after two recent rides and reports rider confirmation', () => {
+    const lift = { status: 'closed', declared_status: 'closed', declared_at: iso(-3600) };
+    const oneRide = deriveLiftOperatingState({ lift, rideEvidence: { rides: 1 }, now: NOW });
+    expect(oneRide).toMatchObject({ status: 'closed', declared_status: 'closed', status_reason: 'declared' });
+
+    const twoRides = deriveLiftOperatingState({ lift, rideEvidence: { rides: 2, confirmed: true }, now: NOW });
+    expect(twoRides).toMatchObject({
+      status: 'open', declared_status: 'closed', status_reason: 'riders_riding', auto_status_at: iso(0),
+    });
+    expect(serializeLiftOperating({ ...lift, ...twoRides })).toMatchObject({
+      status: 'open', declared_status: 'closed', auto_status: true, status_source: 'riders', status_reason: 'riders_riding',
+    });
+  });
+
+  it('lets fresh motion holds and closures override ride confirmation', () => {
+    const motion = {
+      fresh: true, motion_state: 'stopped', motion_source: 'barometer',
+      motion_reported_at: iso(0), stopped_seconds: CLOSED_AFTER_STOPPED_SECONDS, last_moving_at: null,
+    };
+    const openLift = { status: 'open', declared_status: 'open', declared_at: iso(-3600) };
+    expect(deriveLiftOperatingState({ lift: openLift, motion, rideEvidence: { rides: 5, confirmed: true }, now: NOW }))
+      .toMatchObject({ status: 'closed', status_reason: 'chair_stopped_long' });
+
+    // A closed operator status still opens from rides even if a fresh phone reports a stop.
+    const closedLift = { status: 'closed', declared_status: 'closed', declared_at: iso(-3600) };
+    const stoppedShort = { ...motion, stopped_seconds: 10 };
+    expect(deriveLiftOperatingState({ lift: closedLift, motion: stoppedShort, rideEvidence: { rides: 2, confirmed: true }, now: NOW }))
+      .toMatchObject({ status: 'open', declared_status: 'closed', status_reason: 'riders_riding' });
   });
 });

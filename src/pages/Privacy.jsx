@@ -56,7 +56,8 @@ export default function Privacy() {
               <li><strong>Anonymous app key:</strong> your phone creates a random key. Our server turns it into a daily rotating hash and stores only the hash, never the raw key. It is used to count app use and active riders without identifying you.</li>
               <li><strong>Anonymous wait reports:</strong> lift ID, time, wait length in seconds, the source, and whether the report was saved offline. Personal details and raw location are stripped before storage.</li>
               <li><strong>Chair motion summary:</strong> whether the chair is moving or stopped, the source (barometer or GPS), and how long that state lasted. Raw sensor readings are not sent.</li>
-              <li><strong>App state:</strong> resort ID, lift ID if any, and whether you are browsing, waiting, or riding.</li>
+              <li><strong>Ride timing:</strong> lift ID and when you loaded and left the chair, stored without your anonymous app key. These rides help measure ride times and mark a lift open when riders record recent rides.</li>
+              <li><strong>App state:</strong> resort ID, lift ID if any, and whether you are browsing, waiting, or riding. This helps count active riders and mark a lift open when riders record recent rides.</li>
             </ul>
           </Section>
 

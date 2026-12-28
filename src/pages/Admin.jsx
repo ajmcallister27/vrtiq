@@ -1518,7 +1518,7 @@ function AdminHomeContent() {
                               <LiftMotionBadge motion={stat.motion} liftId={`analytics-${stat.id}`} />
                               {stat.auto_status && (
                                 <span data-testid={`analytics-lift-auto-${stat.id}`} className="rounded-full bg-modfill px-2 py-0.5 text-[10px] font-bold text-modtext">
-                                  From phone motion
+                                  From rider reports
                                 </span>
                               )}
                               {stat.active_users?.total > 0 && (
@@ -1783,7 +1783,7 @@ function AdminHomeContent() {
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">Lifts at {insight.resort.name}</h2>
                   <p className="mt-0.5 text-xs text-muted">
-                    {openLiftsCount} of {lifts.length} lifts open. Your setting is the base status. Rider phone motion also sets the board status: moving is open, a stopped chair is on hold, and a long stop is closed.
+                    {openLiftsCount} of {lifts.length} lifts open. Your setting is the base status. Rider phone motion also sets the board status: moving is open, a stopped chair is on hold, and a long stop is closed. Two recent rider trips also make a closed lift show open.
                   </p>
                 </div>
               </div>
@@ -1926,7 +1926,7 @@ function AdminHomeContent() {
                           </span>
                           {lift.auto_status && (
                             <span data-testid={`lift-auto-${lift.id}`} className="rounded-full bg-modfill px-2.5 py-1 text-[11px] font-bold text-modtext">
-                              Status from phone motion
+                              Status set from rider reports
                             </span>
                           )}
                           {liveUsers > 0 && (
