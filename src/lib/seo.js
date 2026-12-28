@@ -27,6 +27,12 @@ const ROUTE_SEO = {
     robots: 'noindex, follow',
     canonical: null,
   },
+  '/rides': {
+    title: 'My rides — vrtIQ',
+    description: 'See the lift you are on now and your private log of rides, wait times, and elevation estimates.',
+    robots: 'noindex, follow',
+    canonical: null,
+  },
   '/privacy': {
     title: 'Privacy Policy — vrtIQ',
     description: 'How vrtIQ handles location, motion, wait reports, and voice data. No account, no ads, and no raw location stored on our servers.',
