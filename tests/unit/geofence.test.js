@@ -183,15 +183,17 @@ describe('3-zone geofence state machine', () => {
     expect(loaded.events.find((e) => e.type === 'wait_observation').wait_seconds).toBe(120);
   });
 
-  it('ignores queue corrals of closed and held lifts', () => {
+  it('tracks rider lift state even when the board marks the lift closed or on hold', () => {
     for (const status of ['closed', 'hold', 'wind_hold']) {
       const { resort, lift } = makeWorld();
       const engine = new GeofenceEngine({ resorts: [resort], lifts: [{ ...lift, status }] });
       engine.process(sample(ENTRY, 0));
-      const result = engine.process(sample(QUEUE, 10));
-      expect(result.snapshot.state).toBe(STATES.IN_RESORT);
-      expect(result.snapshot.lift_id).toBeNull();
-      expect(result.events.some((e) => e.type === 'queue_entered')).toBe(false);
+      const queued = engine.process(sample(QUEUE, 10));
+      expect(queued.snapshot.state).toBe(STATES.IN_QUEUE);
+      expect(queued.snapshot.lift_id).toBe('test-express');
+      const loaded = engine.process(sample(LOAD, 130, BASE_ALT + 12));
+      expect(loaded.snapshot.state).toBe(STATES.RIDING_LIFT);
+      expect(loaded.events.some((e) => e.type === 'wait_observation')).toBe(true);
     }
   });
 

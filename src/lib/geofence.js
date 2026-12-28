@@ -375,7 +375,8 @@ export class GeofenceEngine {
     const moving = [];
     const nowMs = sample.timestampMs;
     for (const lift of resortLifts) {
-      if (lift.status !== 'open') continue;
+      // Personal ride detection does not depend on the board status. A stale
+      // closed status or a short hold must not hide the lift a rider is on.
       const corridor = this.getLiftCorridor(lift);
       if (!corridor) continue;
       const p = this.corridorProgress(lift, sample);
@@ -558,9 +559,13 @@ export class GeofenceEngine {
   nearestQueueLift(resortLifts, sample) {
     let best = null;
     let bestDistance = Infinity;
+    let bestOpen = null;
+    let bestOpenDistance = Infinity;
     const point = { lat: sample.lat, lng: sample.lng };
     for (const lift of resortLifts) {
-      if (lift.status !== 'open') continue;
+      // Keep open lifts as the first choice when corrals overlap, but still
+      // track other lifts: riders can be in line while board status is stale
+      // or on hold.
       const insideQueue = pointInPolygon(sample.lng, sample.lat, lift.queue_entry_geofence);
       const center = geometryCentroid(lift.queue_entry_geofence);
       const distance = center ? distanceMeters(point, center) : Infinity;
@@ -573,8 +578,12 @@ export class GeofenceEngine {
         best = lift;
         bestDistance = distance;
       }
+      if (lift.status === 'open' && distance < bestOpenDistance) {
+        bestOpen = lift;
+        bestOpenDistance = distance;
+      }
     }
-    return best;
+    return bestOpen || best;
   }
 
   process(rawSample) {
@@ -961,7 +970,6 @@ export class GeofenceEngine {
       }
 
       for (const lift of resortLifts) {
-        if (lift.status !== 'open') continue;
         if (!pointInPolygon(sample.lng, sample.lat, lift.chair_load_geofence)) continue;
         const lastAltitudeDelta = sample.altitude !== null && this.lastSample?.altitude !== null && this.lastSample?.altitude !== undefined
           ? sample.altitude - this.lastSample.altitude
