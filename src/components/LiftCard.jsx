@@ -6,7 +6,7 @@
 import React from 'react';
 import { AlertTriangle, ArrowDownToLine, Clock3, Gauge, Snowflake, Star } from 'lucide-react';
 import { LiftMotionBadge, LiftStatusPill, WaitBadge } from './Badges';
-import { LIFT_TYPE_LABELS, provenanceText, snowBasisText, snowEffectText } from '@/lib/format';
+import { LIFT_TYPE_LABELS, formatLiftSchedule, provenanceText, snowBasisText, snowEffectText } from '@/lib/format';
 import { humanizeRunValue, runDifficultyBadge, runGroomedLabel } from '@/lib/runs';
 import { getQueueSideEntries, pickFasterQueueSide, QUEUE_SIDE_HINT } from '@/lib/queue';
 import { sortRuns } from '@/lib/sortLists';
@@ -31,6 +31,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
   const officialRide = formatRideMinutes(rideTime.official_minutes ?? lift.ride_time_minutes);
   const currentRide = formatRideMinutes(rideTime.current_minutes);
   const rideSamples = Number(rideTime.sample_count) || 0;
+  const scheduleText = formatLiftSchedule(lift.schedule);
 
   return (
     <article
@@ -55,6 +56,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
               <span>{LIFT_TYPE_LABELS[lift.lift_type] || 'Lift'}</span>
               {capacity > 0 && <span>· {capacity} seats</span>}
+              {scheduleText && <span data-testid={`lift-schedule-${lift.id}`} title="From the resort report">· {scheduleText}</span>}
             </div>
           )}
         </div>
@@ -82,6 +84,7 @@ export default function LiftCard({ lift, resortName, pinned, onTogglePin, snow }
             <span>· {Number(lift.vertical_feet).toLocaleString()} ft</span>
             <span>· {officialRide || `${lift.ride_time_minutes} min`} official</span>
             {currentRide && <span>· {currentRide} current</span>}
+            {scheduleText && <span data-testid={`lift-schedule-${lift.id}`} title="From the resort report">· {scheduleText}</span>}
           </span>
           <span data-testid={`provenance-${lift.id}`} className="inline-flex items-center gap-1 font-medium">
             <span className={`h-1.5 w-1.5 rounded-full ${state.data_mode === 'live' ? 'bg-walkontext' : state.data_mode === 'blended' ? 'bg-modtext' : 'bg-skytext'}`} />

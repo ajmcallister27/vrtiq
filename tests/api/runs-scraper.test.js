@@ -33,9 +33,9 @@ function makePayload({ version = 1 } = {}) {
             lifts: {
               lift: [
                 { name: 'Alpental Magic', status: 'Open', type: 'Magic Carpet', capacity: 0, liftIcon: 'magic-carpet', featureIcons: [], comment: 'Beginner carpet' },
-                { name: 'Armstrong Express', status: 'Open', type: 'Detachable Chairlift', capacity: 4, liftIcon: 'chairlift', featureIcons: ['highspeed'] },
+                { name: 'Armstrong Express', status: version === 1 ? 'Open' : 'Closed', type: 'Detachable Chairlift', capacity: 4, liftIcon: 'chairlift', featureIcons: ['highspeed'], openTime: version === 1 ? '09:00' : null, closeTime: version === 1 ? '16:00' : null },
                 { name: 'Edelweiss Chair', status: 'Closed', type: 'Chairlift', capacity: 3, liftIcon: 'chairlift', featureIcons: [] },
-                { name: 'Sessel Chair', status: 'Open', type: 'Chairlift', capacity: 3, liftIcon: 'chairlift', featureIcons: [] },
+                { name: 'Sessel Chair', status: 'Open', type: 'Chairlift', capacity: 3, liftIcon: 'chairlift', featureIcons: [], openTime: '09:00', closeTime: '16:00' },
               ],
             },
             trails: { trail: trails },
@@ -201,10 +201,21 @@ describe('open runs from the resort website', () => {
     expect(resort.summary.total_runs_count).toBe(6);
     expect(resort.summary.total_lifts_count).toBe(6);
     const magicLift = resort.lifts.find((lift) => lift.id === 'alpental-magic');
-    expect(magicLift).toMatchObject({ name: 'Alpental Magic', lift_type: 'magic_carpet', status: 'open' });
+    expect(magicLift).toMatchObject({ name: 'Alpental Magic', lift_type: 'magic_carpet', status: 'open', schedule: null });
     expect(magicLift.runs_served.map((run) => run.name)).toEqual(['St. Bernard']);
     expect(resort.lifts.find((lift) => lift.id === 'chair-2').runs_served.map((run) => run.name)).toEqual(expect.arrayContaining(['Adrenaline', 'Powder Bowl']));
     expect(resort.lifts.find((lift) => lift.id === 'sessel').runs_served.map((run) => run.name)).toEqual(['Gala']);
+    // The resort report sets open/closed status and daily hours for app lifts.
+    expect(resort.lifts.find((lift) => lift.id === 'armstrong-express')).toMatchObject({
+      status: 'open', declared_status: 'open', status_source: 'declared',
+      schedule: { opens_at: '09:00', closes_at: '16:00', night_status: null },
+    });
+    expect(resort.lifts.find((lift) => lift.id === 'chair-2')).toMatchObject({
+      status: 'closed', declared_status: 'closed', status_source: 'declared',
+    });
+    expect(resort.lifts.find((lift) => lift.id === 'sessel')).toMatchObject({
+      status: 'open', declared_status: 'open', status_source: 'declared',
+    });
     expect(resort.summary.runs_updated_at).toBe('2026-12-18T07:45:00Z');
     expect(resort.runs.items.find((run) => run.name === 'Halfpipe')).toMatchObject({
       kind: 'pipe', status: 'open', difficulty: 'terrain_park',
@@ -233,6 +244,9 @@ describe('open runs from the resort website', () => {
     expect(synced.body.runs.items.find((run) => run.name === 'Adrenaline').served_lift_keys).toEqual(['edelweiss-chair']);
     expect(synced.body.runs.items.find((run) => run.name === 'Nash Chute').served_lift_keys).toEqual([]);
     expect(await all(db, 'SELECT id FROM lifts WHERE id = ?', 'alpental-magic')).toHaveLength(1);
+    const board = await request(app).get('/api/v1/board').set(appAccess(appToken)).query({ resorts: 'alpental' });
+    const armstrong = board.body.resorts[0].lifts.find((lift) => lift.id === 'armstrong-express');
+    expect(armstrong).toMatchObject({ status: 'closed', declared_status: 'closed', status_source: 'declared', schedule: null });
   });
 
   it('keeps the last good runs when a sync fails and marks the report stale', async () => {

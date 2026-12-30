@@ -5,7 +5,7 @@ import { hydrateLiftRow, recalculateLiftWaitState } from './forecast.js';
 import { serializeLiftOperating } from './liftStatus.js';
 import { getDayType, getLocalParts, nowIso } from './util.js';
 import { normalizeQueueMode, serializeQueueLines } from './queue.js';
-import { getResortLiftsPayload, getResortRunsPayload, runServesLift, serializeRunServed, terrainValuesForRuns } from './runs.js';
+import { getResortLiftsPayload, getResortRunsPayload, runServesLift, serializeLiftSchedule, serializeRunServed, terrainValuesForRuns } from './runs.js';
 import { RIDE_TIME_WINDOW_DAYS, summarizeRideTimes } from './liftRideTimes.js';
 
 export function hydrateResortRow(row) {
@@ -122,6 +122,7 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
     }
     const reportLift = reportByLiftId.get(lift.id) || null;
     const liftKey = reportLift?.lift_key || null;
+    const schedule = serializeLiftSchedule(parseJsonColumn(reportLift?.details, {}) || {});
     const servedRuns = runItems.filter((run) => runServesLift(run, { liftId: lift.id, liftKey }));
     const terrain = terrainValuesForRuns(servedRuns);
     liftCards.push({
@@ -146,6 +147,7 @@ export async function buildResortBoard(db, resortRow, { now = new Date() } = {})
       }),
       uphill_capacity_per_hour: lift.uphill_capacity_per_hour,
       runs_served: servedRuns.map(serializeRunServed),
+      schedule,
       report_lift: reportLift ? {
         lift_key: reportLift.lift_key,
         name: reportLift.name,

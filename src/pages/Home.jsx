@@ -3,7 +3,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BatteryWarning, BellOff, BellRing, Check, ChevronDown, Clock3, Route, Star, WifiOff, X } from 'lucide-react';
+import { ArrowRight, BatteryWarning, BellOff, BellRing, Check, ChevronDown, Clock3, MapPin, Route, Star, WifiOff, X } from 'lucide-react';
 import { api } from '@/api/client';
 import { useDeviceConditions } from '@/lib/DeviceConditions';
 import { useTracking } from '@/lib/TrackingContext';
@@ -12,7 +12,7 @@ import { isOfflineNow, prefersLowData } from '@/lib/deviceState';
 import { startVisibleTimer } from '@/lib/visibleTimer';
 import { getOnboardingMode, getRoutingGoal, setOnboardingMode, setRoutingGoal } from '@/lib/onboarding';
 import { getPinnedLiftIds } from '@/lib/pins';
-import { GOAL_DESCRIPTIONS, GOAL_LABELS, formatClockTime, provenanceText } from '@/lib/format';
+import { GOAL_DESCRIPTIONS, GOAL_LABELS, formatClockTime, formatLiftSchedule, provenanceText } from '@/lib/format';
 import { pickBestOfflineLift } from '@/lib/reachable';
 import { liftStatusRank, sortLifts } from '@/lib/sortLists';
 import { buildAlertsTestCue, buildNextLiftCue } from '@/lib/cues';
@@ -322,6 +322,14 @@ export default function Home() {
     return rows.sort((a, b) => order.get(a.lift.id) - order.get(b.lift.id));
   }, [board, pinned]);
 
+  const atResort = Boolean(trackingResortId);
+  const resortRows = useMemo(() => {
+    if (!atResort) return [];
+    const lifts = sortLifts(Array.isArray(currentResort?.lifts) ? currentResort.lifts : []);
+    return lifts.map((lift) => ({ lift, resort: currentResort }));
+  }, [atResort, currentResort]);
+  const glanceRows = atResort ? resortRows : pinnedRows;
+
   const best = recommendation?.primary || null;
   const nextCueText = useMemo(() => buildNextLiftCue({ primary: recommendation?.primary || null }), [recommendation]);
 
@@ -456,28 +464,38 @@ export default function Home() {
         )}
       </section>
 
-      {/* Pinned lifts only, in large cards. */}
-      <section className="mt-8" aria-label="Pinned lifts">
+      {/* At a resort: all lifts at that resort. Otherwise: pinned lifts. */}
+      <section
+        className="mt-8"
+        aria-label={atResort ? 'Lifts at this resort' : 'Pinned lifts'}
+        data-testid={atResort ? 'glance-resort-lifts' : 'glance-pinned-lifts'}
+      >
         <div className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-[0.18em] text-muted sm:text-base">
-          <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
-          Pinned lifts
+          {atResort
+            ? <MapPin className="h-5 w-5 text-skytext" />
+            : <Star className="h-5 w-5 fill-amber-400 text-amber-400" />}
+          {atResort ? 'Lifts at this resort' : 'Pinned lifts'}
         </div>
-        {pinnedRows.length === 0 ? (
+        {glanceRows.length === 0 ? (
           <div className="rounded-[2rem] border-2 border-dashed border-line bg-surface/60 p-8 text-center text-xl font-semibold leading-snug text-muted sm:p-10 sm:text-2xl">
-            {pinned.length > 0 && !board
-              ? 'Loading pinned lifts…'
-              : 'No pinned lifts yet. Star a lift on Lift times to see it here at a glance.'}
+            {atResort
+              ? (board ? 'No lift data for this resort yet.' : 'Loading lifts…')
+              : (pinned.length > 0 && !board
+                ? 'Loading pinned lifts…'
+                : 'No pinned lifts yet. Star a lift on Lift times to see it here at a glance.')}
           </div>
         ) : (
           <div className="space-y-3">
-            {pinnedRows.map(({ lift, resort }) => {
+            {glanceRows.map(({ lift, resort }) => {
               const state = lift.state || {};
               const open = lift.status === 'open';
               const compact = liftStatusRank(lift.status) > 0;
+              const scheduleText = formatLiftSchedule(lift.schedule);
               const queueSides = open ? getQueueSideEntries(lift) : [];
               const fasterSide = queueSides.length >= 2 ? pickFasterQueueSide(lift) : null;
               if (compact) {
-                // Closed and on-hold pins sit at the bottom in a compact row.
+                // Closed and on-hold lifts sit at the bottom in a compact row.
+                // The wait badge already says Closed or Hold, so no second flag.
                 return (
                   <div
                     key={lift.id}
@@ -490,11 +508,16 @@ export default function Home() {
                         <h2 className="break-words font-display text-xl font-bold leading-tight tracking-tight text-ink sm:text-2xl">
                           {lift.name}
                         </h2>
-                        <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
                         <LiftMotionBadge motion={lift.motion} liftId={`glance-${lift.id}`} />
                       </div>
-                      <div className="mt-1 text-xs font-semibold text-muted sm:text-sm">
-                        {resort.name} · {resort.region}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-muted sm:text-sm">
+                        <span>{resort.name} · {resort.region}</span>
+                        {scheduleText && (
+                          <span data-testid={`glance-schedule-${lift.id}`} className="inline-flex items-center gap-1">
+                            <Clock3 className="h-3.5 w-3.5" />
+                            {scheduleText}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <WaitBadge
@@ -519,8 +542,14 @@ export default function Home() {
                       <LiftStatusPill status={lift.status} liftId={`glance-${lift.id}`} />
                       <LiftMotionBadge motion={lift.motion} liftId={`glance-${lift.id}`} />
                     </div>
-                    <div className="mt-2 text-sm font-semibold text-muted sm:text-lg">
-                      {resort.name} · {resort.region}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-muted sm:text-lg">
+                      <span>{resort.name} · {resort.region}</span>
+                      {scheduleText && (
+                        <span data-testid={`glance-schedule-${lift.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-skytext sm:text-base">
+                          <Clock3 className="h-4 w-4" />
+                          {scheduleText}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 text-xs font-medium text-muted sm:text-sm">
                       {provenanceText(state)}

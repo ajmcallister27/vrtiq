@@ -115,6 +115,27 @@ export function formatHour12(hour) {
   return h > 12 ? `${h - 12} PM` : `${h} AM`;
 }
 
+/** Turn a resort report clock time such as 16:00 into 4:00 PM. */
+export function formatScheduleClock(value) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || '').trim());
+  if (!match) return '';
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return '';
+  const hour12 = hours % 12 || 12;
+  return `${hour12}:${String(minutes).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`;
+}
+
+/** Short daily hours line from the resort report, focused on closing time. */
+export function formatLiftSchedule(schedule) {
+  const opens = formatScheduleClock(schedule?.opens_at);
+  const closes = formatScheduleClock(schedule?.closes_at);
+  if (opens && closes) return `Open ${opens}\u2013${closes}`;
+  if (closes) return `Closes ${closes}`;
+  if (opens) return `Opens ${opens}`;
+  return null;
+}
+
 export function snowEffectText(forecast) {
   const basis = forecast?.snow_basis || 'none';
   if (basis !== 'measured') return 'Snow effect not measured yet';

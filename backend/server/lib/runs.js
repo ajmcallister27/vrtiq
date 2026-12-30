@@ -9,6 +9,7 @@ import { all, batch, get, parseJsonColumn, run, transaction } from './db.js';
 import { assertFeedUrlAllowed, validateFeedUrl } from './feed.js';
 import { httpError, nowIso, slugify, uuid } from './util.js';
 import { recalculateResortWaitStates } from './forecast.js';
+import { updateLiftOperatingState } from './liftStatus.js';
 import {
   AUTO_LIFT_DEFAULTS,
   buildAutoLiftGeofences,
@@ -478,6 +479,16 @@ export function serializeReportLiftRow(row) {
   };
 }
 
+/** Published daily hours for one lift from its resort report details. */
+export function serializeLiftSchedule(details = {}) {
+  const source = details && typeof details === 'object' ? details : {};
+  const opensAt = optionalText(source.open_time);
+  const closesAt = optionalText(source.close_time);
+  const nightStatus = optionalText(source.night_status);
+  if (!opensAt && !closesAt && !nightStatus) return null;
+  return { opens_at: opensAt, closes_at: closesAt, night_status: nightStatus };
+}
+
 function parseRunList(value) {
   if (typeof value === 'string') {
     try {
@@ -793,8 +804,12 @@ function uniqueLiftId(baseId, usedIds) {
   return id;
 }
 
+function reportLiftStatus(status) {
+  return ['open', 'closed', 'hold', 'wind_hold'].includes(status) ? status : null;
+}
+
 function appLiftStatus(status) {
-  return ['open', 'closed', 'hold', 'wind_hold'].includes(status) ? status : 'closed';
+  return reportLiftStatus(status) || 'closed';
 }
 
 /**
@@ -856,6 +871,7 @@ export async function syncResortRuns(db, resortOrId, {
   const perimeter = parseJsonColumn(resort.perimeter_polygon, null);
   const timestamp = nowIso(now);
   const createdLiftIds = [];
+  const changedOperatingLiftIds = [];
 
   await transaction(db, async (txDb) => {
     for (const item of parsedRuns.runs) {
@@ -951,6 +967,22 @@ export async function syncResortRuns(db, resortOrId, {
           timestamp,
           matched.id
         );
+        // The resort report is the operator status source. Only mark a change
+        // when the published status differs, so unchanged reports do not reset
+        // fresh rider evidence or chair motion.
+        const reportedStatus = reportLiftStatus(item.status);
+        const currentDeclared = matched.declared_status || matched.status;
+        if (reportedStatus && reportedStatus !== currentDeclared) {
+          await run(
+            txDb,
+            "UPDATE lifts SET declared_status = ?, declared_at = ?, auto_status_at = NULL, status_reason = 'declared', updated_at = ? WHERE id = ?",
+            reportedStatus,
+            timestamp,
+            timestamp,
+            matched.id
+          );
+          changedOperatingLiftIds.push(matched.id);
+        }
       } else {
         const defaults = AUTO_LIFT_DEFAULTS[facts?.lift_type || item.lift_type] || AUTO_LIFT_DEFAULTS.fixed_grip;
         const liftType = facts?.lift_type || item.lift_type;
@@ -1065,7 +1097,12 @@ export async function syncResortRuns(db, resortOrId, {
     await run(txDb, 'UPDATE resorts SET runs_synced_at = ?, runs_sync_error = NULL WHERE id = ?', timestamp, resort.id);
   });
 
-  if (createdLiftIds.length > 0) {
+  let operatingChanged = false;
+  for (const liftId of changedOperatingLiftIds) {
+    const result = await updateLiftOperatingState(db, liftId, { now });
+    if (result?.changed) operatingChanged = true;
+  }
+  if (createdLiftIds.length > 0 || operatingChanged) {
     await recalculateResortWaitStates(db, resort.id, { now });
   }
 

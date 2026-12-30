@@ -337,6 +337,22 @@ export default function LiftBoard() {
 
   // Routing for the first selected mountain, or from the lift the rider is on.
   const boardResorts = useMemo(() => board?.resorts || [], [board]);
+  const atResortId = tracking.onboardingMode === 'location' && tracking.snapshot?.resort_id
+    && tracking.snapshot.state !== 'OUTSIDE_RESORT'
+    ? tracking.snapshot.resort_id
+    : null;
+  const pinnedLiftRows = useMemo(() => {
+    if (!atResortId) return [];
+    const rows = [];
+    for (const resort of boardResorts) {
+      for (const lift of resort.lifts || []) {
+        if (pinned.includes(lift.id)) rows.push({ lift, resort });
+      }
+    }
+    const sorted = sortLifts(rows.map((row) => row.lift));
+    const order = new Map(sorted.map((lift, index) => [lift.id, index]));
+    return rows.sort((a, b) => order.get(a.lift.id) - order.get(b.lift.id));
+  }, [atResortId, boardResorts, pinned]);
   const liftsById = useMemo(() => buildLiftsById(boardResorts), [boardResorts]);
   const primaryResort = useMemo(() => {
     if (!board?.resorts) return null;
@@ -923,6 +939,27 @@ export default function LiftBoard() {
                     )}
                   </div>
                 </section>
+
+                {atResortId && pinnedLiftRows.length > 0 && (
+                  <section className="mb-5" data-testid="board-pinned-lifts" aria-label="Pinned lifts">
+                    <div className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+                      <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                      Pinned lifts
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                      {pinnedLiftRows.map(({ lift, resort }) => (
+                        <LiftCard
+                          key={lift.id}
+                          lift={lift}
+                          resortName={resort.name}
+                          pinned
+                          onTogglePin={handleTogglePin}
+                          snow={resort.snow}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 {boardResorts.length === 0 ? (
                   <div className="card p-10 text-center">
